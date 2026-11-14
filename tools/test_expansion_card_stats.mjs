@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { EXPANSION_PETALS } from '../web/src/expansion_content.js';
@@ -63,14 +63,14 @@ for(const entry of EXPANSION_PETALS)for(let rarity=1;rarity<RARITY_NAMES.length;
 }
 for(let rarity=1;rarity<RARITY_NAMES.length;rarity++)
   assert.equal(pharaohSummonRarity(rarity),scope.expansion_logic.PharaohSummonLevel(scope.GetLevel(rarity)));
-assert.deepEqual([1,4,5,6,7,8,9,10,11,12].map(pharaohSummonRarity),[1,1,2,3,4,5,6,6,7,1]);
+assert.deepEqual([1,4,5,6,7,8,9,10,11,12].map(pharaohSummonRarity),[1,2,3,4,5,6,7,7,8,1]);
 
 // Exercise the production tooltip adapter as well as its scalar stats helper.
 globalThis.document={getElementById:()=>({getContext:()=>({})})};
 const {buildPetalInfo,recordLivePetalCopyCount}=await import('../web/src/petal_info.js');
 const rows=(key,rarity=1)=>Object.fromEntries(buildPetalInfo(PETAL_IDS[key],rarity).rows.map(row=>[row.label,row.value]));
-assert.equal(rows('pharaoh_crown',10).Summon,'Dying Mythic Bandage Beetle');
-assert.equal(rows('pharaoh_crown',11).Summon,'Dying Ultra Bandage Beetle');
+assert.equal(rows('pharaoh_crown',10).Summon,'Dying Ultra Bandage Beetle');
+assert.equal(rows('pharaoh_crown',11).Summon,'Dying Super Bandage Beetle');
 assert.equal(rows('pharaoh_crown',12).Summon,'Dying Common Bandage Beetle');
 assert.equal(rows('pharaoh_crown',10)['Summon interval'],'1s');
 assert.equal(rows('laser').Damage,'5');assert.equal(rows('laser')['Beam damage'],'50/s');

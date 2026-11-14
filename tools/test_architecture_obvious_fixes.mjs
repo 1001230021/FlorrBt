@@ -29,7 +29,7 @@ assert.deepEqual(writes, [[1, 2, 3]]);
     ownerEntityId: 1, entities: new Map(), ownerLoadoutLocked: false };
   const respawnRequest = { pending: false };
   const blocked = vm.runInNewContext(`${method("loadoutEditingBlocked")}; loadoutEditingBlocked`,
-    { state, respawnRequest, featureAllowed: () => true, FeatureAccess: { Edit: 2 } });
+    { state, respawnRequest, returnMenuPending: false, featureAllowed: () => true, FeatureAccess: { Edit: 2 } });
   assert.equal(blocked(), true, "a missing/respawning owner cannot edit a live loadout");
   state.entities.set(1, { snapshot: { flags: 0 } }); assert.equal(blocked(), false);
   state.ownerLoadoutLocked = true; assert.equal(blocked(), true);

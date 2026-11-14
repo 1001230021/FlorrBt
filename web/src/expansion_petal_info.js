@@ -7,7 +7,7 @@ const levelOf = r => r === RARITY_IDS.exotic ? 1 : r === RARITY_IDS.unique ? 9 :
 const four = new Set(['grapes','sand','peas','blueberries']);
 // GetLevel maps Eternal/Unique to 9 and Exotic to 1 before the subtraction.
 export function pharaohSummonRarity(rarity) {
-  return Math.max(1, levelOf(rarity) - 3);
+  return Math.max(1, levelOf(rarity) - 2);
 }
 export function expansionBaseCopies(type, rarity) {
   const key = byId.get(type);
