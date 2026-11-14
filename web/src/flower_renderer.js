@@ -47,29 +47,36 @@ export function mixFlowerColor(a, b, fraction) {
 
 export function getFlowerPalette({ poisoned = false, undead = false, corrupted = false,
   antiHeal = false, psionic = false, portrait = false, hit = 0, dummy = false,
-  titan = false } = {}) {
-  let fill = titan ? "#666666" : dummy ? "#99918f" : portrait ? "#edD35f" : "#ffe763";
-  let border = titan ? "#535353" : dummy ? "#7b7472" : portrait ? "#c8b24f" : "#cfbc50";
+  titan = false, mechanical = false } = {}) {
+  let fill = mechanical ? "#999999" : titan ? "#666666" : dummy ? "#99918f" : portrait ? "#edD35f" : "#ffe763";
+  let border = mechanical ? "#7c7c7c" : titan ? "#535353" : dummy ? "#7b7472" : portrait ? "#c8b24f" : "#cfbc50";
   // Relic 暗花状态优先于普通灵能浅色，并在存在其他辅助修正时保留。
   if (psionic) { fill = "#3e4748"; border = "#202829"; }
   else if (poisoned) { fill = "#ce76db"; border = "#a55faF"; }
   else if (undead) { fill = "#c5d476"; border = "#9eaa5e"; }
   else if (corrupted) { fill = "#c65165"; border = "#9e4051"; }
   if (antiHeal && !poisoned && !psionic) {
-    const pale = titan ? "#969696" : dummy ? "#c7c2c1" : "#fff1a1";
+    const pale = mechanical ? "#c7c7c7" : titan ? "#969696" : dummy ? "#c7c2c1" : "#fff1a1";
     fill = pale;
-    border = titan ? "#747474" : dummy ? "#9f9b9a" : "#ccc181";
+    border = mechanical ? "#9f9f9f" : titan ? "#747474" : dummy ? "#9f9b9a" : "#ccc181";
   }
   return { fill: mixFlowerColor(fill, "#ff7046", hit * 0.65), border: mixFlowerColor(border, "#ce533a", hit * 0.65) };
 }
 
-export function drawFlowerDisc(ctx, radius, palette, heavyRim = false) {
+export function drawFlowerDisc(ctx, radius, palette, heavyRim = false, outlinePoints = null) {
   const line = radius * (heavyRim ? 0.18 : flowerGeometry.outline / 25);
   ctx.fillStyle = palette.fill;
   ctx.strokeStyle = heavyRim ? "#222222" : palette.border;
   ctx.lineWidth = line;
   ctx.beginPath();
-  ctx.arc(0, 0, Math.max(0, radius - line / 2), 0, Math.PI * 2);
+  const innerRadius = Math.max(0, radius - line / 2);
+  if (outlinePoints?.length >= 3) {
+    ctx.lineJoin = 'round';
+    outlinePoints.forEach((point, index) => index
+      ? ctx.lineTo(point.x * innerRadius, point.y * innerRadius)
+      : ctx.moveTo(point.x * innerRadius, point.y * innerRadius));
+    ctx.closePath();
+  } else ctx.arc(0, 0, innerRadius, 0, Math.PI * 2);
   ctx.fill(); ctx.stroke();
 }
 

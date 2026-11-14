@@ -1,8 +1,11 @@
 import { UI_FONT_FAMILY } from "./ui_typography.js";
+import { proceduralPetalImage } from './procedural_petal_icons.js';
+import { expansionPetalAsset, expansionCardSvg } from './entity_presentation.js';
+import { expansionBaseCopies, addExpansionPetalInfo } from './expansion_petal_info.js';
 import { ASSET_MANIFEST } from "./asset_manifest.js";
-import { loadVisualImage, prepareSvgImage, whenVisualReady, readSvgSource, assignVisualImage } from "./visual_assets.js";
+import { loadVisualImage, prepareSvgImage, whenVisualReady, assignVisualImage } from "./visual_assets.js";
 import { getPetalLabelFontSize, getPetalLabelContainerSize } from "./petal_card_layout.js";
-import { PETAL_ICON_IDS } from "./generated_ids.js";
+import { PETAL_COPY_DISTANCES } from "./generated_petal_copy_metadata.js";
 import { state } from "./app_context.js";
 import {
   PetalIconIds,
@@ -159,8 +162,9 @@ function lastCamelWord(fullName) {
   return words.length > 1 ? words[words.length - 1] : fullName;
 }
 
-export function getPetalDisplayName(petalType) {
-  const full = petalTypeName(petalType);
+export function getPetalDisplayName(petalType, rarity = 0) {
+  const full = petalTypeName(petalType, rarity);
+  if (petalType === petalFragmentType && rarity === 10) return full;
   const en = PETAL_DISPLAY_EN[full] || lastCamelWord(full);
   if (state.locale === "en") return en;
   const slug = displayNameSlug(petalType);
@@ -170,6 +174,8 @@ export function getPetalDisplayName(petalType) {
 }
 
 export function getPetalBaseCopy(petalType, rarity) {
+  const expansionCopies = expansionBaseCopies(petalType, rarity);
+  if (expansionCopies !== null) return expansionCopies;
   const level = rarityLevel(rarity);
   switch (petalType) {
     case petalAntEggType:
@@ -373,7 +379,7 @@ export function renderPetalInfoTooltip(info) {
 
   const title = document.createElement("div");
   title.className = "petal-info-title";
-  title.textContent = petalTypeName(info.petalType);
+  title.textContent = petalTypeName(info.petalType, info.rarity);
   petalInfoTooltip.appendChild(title);
 
   const rarityLine = document.createElement("div");
@@ -394,6 +400,14 @@ export function renderPetalInfoTooltip(info) {
     const value = document.createElement("span");
     value.className = "petal-info-value";
     value.textContent = item.value;
+    if (String(item.value).length > 36) {
+      row.style.gridTemplateColumns = '1fr';
+      row.style.gap = '3px';
+      row.style.marginTop = '5px';
+      value.style.justifySelf = 'start';
+      value.style.textAlign = 'left';
+      value.style.overflowWrap = 'anywhere';
+    }
     row.appendChild(value);
 
     petalInfoTooltip.appendChild(row);
@@ -518,10 +532,11 @@ export function buildPetalInfo(petalType, rarity) {
   };
   const addCombat = (damage, health, reload, options = {}) => {
     const copy = Math.max(1, options.copy || 1);
+    const normalizationCopies = Math.max(1, options.normalizationCopies ?? copy);
     if (copy > 1) addRow("Petals", `x${copy}`);
-    addNumber("Damage", damage / copy);
-    addNumber("Durability", health / copy);
-    addNumber("Armor", (options.armor || 0) / copy);
+    addNumber("Damage", damage / normalizationCopies);
+    addNumber("Durability", health / normalizationCopies);
+    addNumber("Armor", (options.armor || 0) / normalizationCopies);
     addSeconds("Reload", reload);
     if (options.preload && Math.abs(options.preload - reload) > 0.0001)
       addSeconds("Preload", options.preload);
@@ -866,6 +881,7 @@ export function buildPetalInfo(petalType, rarity) {
       break;
   }
 
+  addExpansionPetalInfo(petalType, rarity, {addRow,addNumber,addSeconds,addCombat,rarityName}, effectivePetalCardCopy(petalType, rarity));
   return { petalType, rarity, rows };
 }
 
@@ -1075,7 +1091,7 @@ export function fragmentValue(rarity) {
     case 9:
       return 2187;
     case 10:
-      return 328000;
+        return 328050;
     case 11:
       return 6561;
     default:
@@ -1109,6 +1125,7 @@ export function byRarityWeighted(rarity, values) {
 
 export function formatPetalStat(value) {
   const abs = Math.abs(value);
+  if (abs >= 1000000000) return `${formatCompact(value / 1000000000)}G`;
   if (abs >= 1000000) return `${formatCompact(value / 1000000)}m`;
   if (abs >= 10000) return `${formatCompact(value / 1000)}k`;
   if (abs >= 100) return String(Math.round(value));
@@ -1165,32 +1182,9 @@ export function petalCopyMaxRadius(visualCopies, petalType, singleRadius) {
 }
 
 // 多副本环距来自 SVG 根的 data-copy-distance，以 110 单位画框计；零表示使用动态布局。
-const petalCopyDistanceByType = new Map();
-
 export function petalCopyDistanceOverride(petalType) {
-  const value = petalCopyDistanceByType.get(petalType);
+  const value = PETAL_COPY_DISTANCES[getPetalIconPath(petalType)];
   return Number.isFinite(value) ? value : 0;
-}
-
-let petalCopyDistanceLoadStarted = false;
-
-export async function ensurePetalCopyDistanceData() {
-  if (petalCopyDistanceLoadStarted) return;
-  petalCopyDistanceLoadStarted = true;
-  try {
-    for (let petalType = 0; petalType < PETAL_ICON_IDS.length; petalType += 1) {
-      if (!PETAL_ICON_IDS[petalType]) continue;
-      const url = getPetalIconPath(petalType);
-      const text = await readSvgSource(url).catch(() => "");
-      const match = text.match(/data-copy-distance\s*=\s*"?([\d.]+)/);
-      if (!match) continue;
-      const value = Number(match[1]);
-      if (Number.isFinite(value) && value > 0)
-        petalCopyDistanceByType.set(petalType, value);
-    }
-  } catch {
-    // 加载失败时继续用动态半径公式。
-  }
 }
 
 export function getPetalCopyLayout(copy, petalType = 0) {
@@ -1274,7 +1268,7 @@ export function makePetalStack(
     }
     stack.appendChild(icon);
   }
-  stack.appendChild(makePetalDisplayName(iconPetalType));
+  stack.appendChild(makePetalDisplayName(iconPetalType, rarity));
   // 单卡隐藏数量角标，保留网格复用节点以避免数量变化时重建。
   if (count > 1 || options.showCount === true) {
     const badge = document.createElement("span");
@@ -1287,10 +1281,10 @@ export function makePetalStack(
 }
 
 // 标签按参考卡片单位计算，随实际堆叠缩放。
-function makePetalDisplayName(petalType) {
+function makePetalDisplayName(petalType, rarity) {
   const span = document.createElement("span");
   span.className = "petal-card-name";
-  span.textContent = getPetalDisplayName(petalType);
+  span.textContent = getPetalDisplayName(petalType, rarity);
   applyPetalLabelSize(span);
   return span;
 }
@@ -1377,14 +1371,16 @@ export function makePetalIcon(petalType, rarity = 0, options = {}) {
   if (petalType === petalLinkerType) image.classList.add("petal-linker-card");
   image.alt = "";
   image.draggable = false;
-  if (options.stripped) setStrippedPetalIconSource(image, src);
+  const generated = proceduralPetalImage(petalType, rarity);
+  if (generated) image.src = generated.src;
+  else if (options.stripped) setStrippedPetalIconSource(image, src);
   else assignVisualImage(image, assetImage(src));
   image.addEventListener("error", () => image.remove(), { once: true });
   return image;
 }
 
 export function setStrippedPetalIconSource(image, src) {
-  assignVisualImage(image, prepareSvgImage(src, "card-stripped", stripLivePetalLabel));
+  assignVisualImage(image, prepareSvgImage(src, "card-stripped", svg => expansionCardSvg(svg, src)));
 }
 
 export function makeMimicLabelIcon() {
@@ -1412,6 +1408,8 @@ export function getPetalBasePath(rarity) {
 }
 
 export function getPetalIconPath(petalType, rarity = 0, options = {}) {
+  const expansionAsset = expansionPetalAsset(petalType, rarity);
+  if (expansionAsset) return expansionAsset;
   // 刷子和橡皮没有专属素材，卡片使用基础外观。
   if (petalType === petalBrushType || petalType === petalEraserType)
     petalType = petalBasicType;

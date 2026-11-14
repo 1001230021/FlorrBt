@@ -15,17 +15,24 @@ export function calculateUiLayout({ width = 1910, height = 884, mobile = false,
     : clamp(Math.min(usableH / 884, usableW / 1280), 0.65, 1.6);
   const s = scale;
   const top = { x: safe.left + 8 * s, y: safe.top + 8 * s,
-    size: mobile ? Math.max(40, 48 * s) : 48 * s, gap: 7 * s };
+    size: mobile ? Math.max(44, 48 * s) : 48 * s, gap: 7 * s };
   const quick = { x: safe.left + 8 * s, bottom: safe.bottom + 10 * s,
     size: mobile ? Math.max(44, 64 * s) : 64 * s, gap: 10 * s };
   const pCount = clamp(Math.floor(number(primaryCount, 10)), 1, 32);
   const rCount = clamp(Math.floor(number(secondaryCount, pCount)), 1, 32);
+  const mobilePadding = Object.fromEntries(Object.entries(safe).map(([side, value]) => [side, Math.max(10, value)]));
+  const action = { primary: clamp(Math.min(width, height) * 0.16, 76, 108),
+    secondary: clamp(Math.min(width, height) * 0.10, 52, 68), gap: 10 };
+  action.width = action.primary + action.secondary + action.gap;
   const slotLeft = mobile ? quick.x + quick.size + 10 * s : safe.left + 16 * s;
   const toggleRoom = mobile ? 50 : 0;
-  const available = Math.max(80, mobile ? width - safe.right - slotLeft - toggleRoom - 8 : usableW - 32 * s);
+  const actionsBeside = mobile && width >= height && usableW >= 480;
+  const actionRoom = actionsBeside ? action.width + 10 : 0;
+  const available = Math.max(80, mobile ? width - mobilePadding.right - slotLeft - toggleRoom - actionRoom - 8 : usableW - 32 * s);
   const natural = Math.max(rowWidth(pCount, 77, 3), rowWidth(rCount, 55, 2));
   // 保留全部真实槽位，过长移动端行通过滚动访问。
-  const slotScale = Math.max(mobile ? 26 / 77 : 32 / 77, Math.min(s, available / natural));
+  // Both rows retain their actual count. Never shrink the secondary touch target below 44px.
+  const slotScale = mobile ? Math.max(44 / 55, s) : Math.max(32 / 77, Math.min(s, available / natural));
   const primary = 77 * slotScale, secondary = 55 * slotScale;
   const primaryGap = 3 * slotScale, secondaryGap = 2 * slotScale;
   const primaryWidth = rowWidth(pCount, primary, primaryGap);
@@ -36,6 +43,7 @@ export function calculateUiLayout({ width = 1910, height = 884, mobile = false,
   const loadout = { x: mobile ? slotLeft : safe.left + (usableW - loadoutWidth) / 2,
     bottom: safe.bottom + 7 * s, width: loadoutWidth, height: loadoutHeight,
     primary, secondary, primaryGap, secondaryGap, primaryWidth, secondaryWidth, rowGap, keyHeight,
+    primaryCount: pCount, secondaryCount: rCount,
     scroll: primaryWidth > loadoutWidth + 0.5 || secondaryWidth > loadoutWidth + 0.5 };
 
   const chatX = quick.x + quick.size + 28 * s;
@@ -53,10 +61,23 @@ export function calculateUiLayout({ width = 1910, height = 884, mobile = false,
     y: safe.top + 18 * s, size: minimapSize };
   const fullSize = Math.min(272 * s, usableW * 0.38, usableH * 0.48);
   const fullMinimap = { x: width - safe.right - 20 * s - fullSize, y: minimap.y, size: fullSize };
+  const contentWidth = width - mobilePadding.left - mobilePadding.right;
+  const contentHeight = height - mobilePadding.top - mobilePadding.bottom;
+  // Inventory exposes both real rows even when the gameplay secondary row is collapsed.
+  const dockWidth = Math.min(contentWidth, Math.max(primaryWidth, secondaryWidth));
+  const inventoryDock = { x: mobilePadding.left + (contentWidth - dockWidth) / 2,
+    width: dockWidth, bottom: mobilePadding.bottom, height: primary + rowGap + secondary };
+  inventoryDock.clearance = inventoryDock.bottom + inventoryDock.height + 8;
+  const splitCraft = mobile && width > height && contentWidth >= 520;
+  const compactCraft = contentWidth < 340 || splitCraft;
+  const craftStageHeight = splitCraft ? clamp(contentHeight - 135, 140, 190) : compactCraft ? 190 : 218;
 
-  return { width, height, mobile, scale, safe, top, quick, loadout, chat, minimap, fullMinimap,
+  return { width, height, mobile, scale, safe, top, quick, loadout, chat, minimap, fullMinimap, action, inventoryDock,
     portraitOrigin: { x: safe.left, y: top.y + top.size + 20 * s },
     panel: { left: panelLeft, bottom: panelBottom, maxHeight: panelMaxHeight,
+      fullWidth: width, fullHeight: height, mobilePadding, contentWidth, contentHeight,
+      splitCraft, craftStageHeight, craftCardSize: compactCraft ? 44 : 48,
+      craftOrbitRadius: compactCraft ? 58 : 68, craftActionWidth: compactCraft ? 64 : 80,
       craftWidth: panelWidth(536), craftHeight: Math.min(596 * s, panelMaxHeight),
       talentWidth: panelWidth(576), talentHeight: Math.min(576 * s, panelMaxHeight),
       inventoryWidth: panelWidth(360), inventoryHeight: Math.min(520 * s, panelMaxHeight),
@@ -65,7 +86,7 @@ export function calculateUiLayout({ width = 1910, height = 884, mobile = false,
       settingsHeight: Math.min(520 * s, usableH - top.size - 32 * s),
       codexWidth: Math.min(528 * s, usableW - 16 * s),
       codexHeight: Math.min(520 * s, usableH - top.size - 32 * s) },
-    actionBottom: mobile && width < height ? loadout.bottom + loadout.height + 58 * s : safe.bottom + 10,
+    actionBottom: mobile && !actionsBeside ? loadout.bottom + loadout.height + 64 : safe.bottom + 10,
   };
 }
 
@@ -90,6 +111,11 @@ export function writeUiLayoutVariables(root, layout) {
     "--slot-row-gap": `${slots.rowGap}px`, "--slot-key-height": `${slots.keyHeight}px`,
     "--loadout-left": `${slots.x}px`, "--loadout-bottom": `${slots.bottom}px`,
     "--loadout-width": `${slots.width}px`, "--loadout-height": `${slots.height}px`,
+    "--inventory-dock-left": `${layout.inventoryDock.x}px`,
+    "--inventory-dock-width": `${layout.inventoryDock.width}px`,
+    "--inventory-dock-bottom": `${layout.inventoryDock.bottom}px`,
+    "--inventory-dock-height": `${layout.inventoryDock.height}px`,
+    "--inventory-dock-clearance": `${layout.inventoryDock.clearance}px`,
     "--top-action-left": `${top.x}px`, "--top-action-top": `${top.y}px`,
     "--top-action-size": `${top.size}px`, "--top-action-gap": `${top.gap}px`,
     "--quick-left": `${quick.x}px`, "--quick-bottom": `${quick.bottom}px`,
@@ -102,6 +128,17 @@ export function writeUiLayoutVariables(root, layout) {
     "--settings-width": `${panel.settingsWidth}px`, "--settings-height": `${panel.settingsHeight}px`,
     "--codex-width": `${panel.codexWidth}px`, "--codex-height": `${panel.codexHeight}px`,
     "--touch-action-bottom": `${layout.actionBottom}px`,
+    "--mobile-a-size": `${layout.action.primary}px`, "--mobile-small-size": `${layout.action.secondary}px`,
+    "--panel-full-width": `${panel.fullWidth}px`, "--panel-full-height": `${panel.fullHeight}px`,
+    "--mobile-left": `${panel.mobilePadding.left}px`, "--mobile-right": `${panel.mobilePadding.right}px`,
+    "--mobile-top": `${panel.mobilePadding.top}px`, "--mobile-bottom": `${panel.mobilePadding.bottom}px`,
+    "--mobile-craft-columns": panel.splitCraft ? "minmax(0, 1fr) minmax(0, 1fr)" : "minmax(0, 1fr)",
+    "--mobile-craft-rows": panel.splitCraft ? "auto minmax(140px, 1fr) auto" : "auto auto auto minmax(52px, 1fr)",
+    "--mobile-craft-areas": panel.splitCraft ? '"title title" "bench list" "notes list"' : '"title" "bench" "notes" "list"',
+    "--mobile-craft-stage-height": `${panel.craftStageHeight}px`,
+    "--mobile-craft-card-size": `${panel.craftCardSize}px`,
+    "--mobile-craft-orbit-radius": `${panel.craftOrbitRadius}px`,
+    "--mobile-craft-action-width": `${panel.craftActionWidth}px`,
   };
   for (const [name, value] of Object.entries(values)) {
     if (root.style.getPropertyValue(name) !== value) root.style.setProperty(name, value);

@@ -4,6 +4,7 @@
 #include "../../Shared/tools.h"
 #include "../Game/gamecontext.h"
 #include "../Game/player.h"
+#include "../Game/entities/flower.h"
 #include "../Game/gamecontrollers/world_controller_factory.h"
 #include "../Game/gamecontrollers/waitingcontroller.h"
 #include <algorithm>
@@ -76,6 +77,7 @@ bool IWorldModule::SetMainWorld(std::uint32_t world_id)
         if (candidate && (candidate->IsTransitionActive() || candidate->IsTicking() || candidate->IsCombatEventActive())) return false;
     CGameWorld* world = FindWorldById(world_id);
     if (!world) return false;
+    if (m_mounts.contains(world_id)) return false;
     const SWorldRef ref = MakeWorldRef(world);
     for (const auto& [code, active] : m_rooms) if (active == ref) return false;
     for (const auto& [code, waiting] : m_room_waiting_worlds) if (waiting == ref) return false;
@@ -117,6 +119,8 @@ IWorldModule::STopologySnapshot IWorldModule::CaptureTopology() const
         result.rooms.push_back(room);
     }
     std::sort(result.rooms.begin(), result.rooms.end(), [](const auto& a, const auto& b) { return a.code < b.code; });
+    for (const auto& [id, mount] : m_mounts) result.mounts.push_back(mount);
+    std::sort(result.mounts.begin(), result.mounts.end(), [](const auto& a, const auto& b) { return a.child.id < b.child.id; });
     return result;
 }
 
@@ -126,7 +130,7 @@ bool IWorldModule::ValidateTopology(const STopologySnapshot& snapshot, std::stri
     for (const auto& world : m_worlds)
         if (world && (world->IsTransitionActive() || world->IsTicking() || world->IsCombatEventActive()))
         { error = "Cannot replace topology during a transition or simulation"; return false; }
-    if (snapshot.worlds.empty() || snapshot.worlds.size() > 1024 || snapshot.rooms.size() > 1024)
+    if (snapshot.worlds.empty() || snapshot.worlds.size() > 1024 || snapshot.rooms.size() > 1024 || snapshot.mounts.size() > 256)
     { error = "Invalid world topology size"; return false; }
     std::unordered_set<std::uint32_t> ids;
     std::unordered_set<std::uint64_t> generations;
@@ -152,6 +156,26 @@ bool IWorldModule::ValidateTopology(const STopologySnapshot& snapshot, std::stri
             (room.waiting_world != SWorldRef::invalid_id && room.waiting_world != room.active_world &&
              !room_worlds.insert(room.waiting_world).second))
         { error = "Room worlds must be exclusive and cannot own the main world"; return false; }
+    }
+    std::unordered_map<std::uint32_t, std::uint32_t> parents;
+    std::unordered_set<SEntityHandle, SEntityHandleHash> entrances;
+    for (const auto& mount : snapshot.mounts)
+    {
+        const auto known = [&](SWorldHandle ref) { return std::any_of(snapshot.worlds.begin(), snapshot.worlds.end(), [&](const auto& w) { return w.id == ref.id && w.generation == ref.generation; }); };
+        if (!known(mount.parent) || !known(mount.child) || mount.parent == mount.child || mount.child.id == snapshot.main_world || room_worlds.contains(mount.child.id) ||
+            !mount.entrance.IsValid() || mount.entrance.world_id != mount.parent.id || mount.entrance.world_instance_generation != mount.parent.generation ||
+            !std::isfinite(mount.return_position.x) || !std::isfinite(mount.return_position.y) || !std::isfinite(mount.empty_seconds) ||
+            mount.empty_seconds < 0.f || mount.participants.size() > 1024 || !entrances.insert(mount.entrance).second || !parents.emplace(mount.child.id, mount.parent.id).second)
+        { error = "Invalid mounted-world identity"; return false; }
+    }
+    for (const auto& [child, parent] : parents)
+    {
+        auto next = parent;
+        for (std::size_t depth = 0; depth <= parents.size(); ++depth)
+        {
+            if (next == child || depth >= 32) { error = "Mounted-world cycle or excessive depth"; return false; }
+            const auto it = parents.find(next); if (it == parents.end()) break; next = it->second;
+        }
     }
     return true;
 }
@@ -192,6 +216,8 @@ bool IWorldModule::RestoreTopology(const STopologySnapshot& snapshot, std::strin
     m_rooms.clear();
     m_room_waiting_worlds.clear();
     m_room_empty_seconds.clear();
+    m_mount_entries.clear(); m_mount_closes.clear(); m_mounts.clear();
+    for (const auto& mount : snapshot.mounts) m_mounts.emplace(mount.child.id, mount);
     for (const auto& room : snapshot.rooms)
     {
         m_rooms.emplace(room.code, MakeWorldRef(FindWorldById(room.active_world)));
@@ -224,9 +250,24 @@ void IWorldModule::Tick(float dt)
         for (const auto& candidate : source->GameContext()->Players())
             if (candidate && candidate->MatchesSession(request.player)) { player = candidate.get(); break; }
         if (!player || !player->GetEntity() || player->GetEntity()->GetHandle() != request.entity) continue;
+        if (request.revive_on_commit)
+        {
+            auto* corpse = dynamic_cast<CPlayerFlower*>(player->GetEntity());
+            if (!corpse || !corpse->m_is_dead || corpse->IsMarkedForDes()) continue;
+        }
         const auto result = CWorldTransfer::Move(*player, *source, *destination, request.position);
         if (!result) LOG_WARN("world", "Deferred world transfer rejected: " + result.error);
+        else if (request.revive_on_commit)
+        {
+            auto* revived = dynamic_cast<CPlayerFlower*>(player->GetEntity());
+            if (revived && revived->ReviveFromYggdrasil(1.f))
+            {
+                if (request.world_stay_seconds > 0.f) player->RestrictWorldStay(request.destination, request.world_stay_seconds);
+                destination->GameContext()->Scenes().NotifyPlayerWorldChanged(*player);
+            }
+        }
     }
+    UpdateMountedWorlds(dt);
     UpdateRoomLifecycle(dt);
 }
 
@@ -403,14 +444,40 @@ bool IWorldModule::DestroyWorldById(std::uint32_t world_id)
         // 双方控制器和源句柄仍有效时迁移；已在移除的实体则安排玩家重生。
         CGameContext* context = world->GameContext();
         CGameWorld* destination = GetMainWorld();
+        std::optional<florrbt::Vector2f> return_position;
+        if (auto mounted = m_mounts.find(world_id); mounted != m_mounts.end())
+        {
+            auto* parent = FindWorldById(mounted->second.parent.id);
+            if (parent && parent->GetInstanceGeneration() == mounted->second.parent.generation)
+            { destination = parent; return_position = mounted->second.return_position; }
+        }
+        std::vector<std::uint32_t> children;
+        for (const auto& [child, mount] : m_mounts) if (mount.parent.id == world_id && mount.parent.generation == world->GetInstanceGeneration()) children.push_back(child);
+        for (const auto child : children) if (!DestroyWorldById(child)) return false;
+        // 子世界清理会改变容器位置；按身份重新寻找当前世界。
+        for (i = 0; i < m_worlds.size() && m_worlds[i].get() != world; ++i) {}
+        if (i == m_worlds.size()) return false;
         if (context)
         {
             for (const auto& player : context->Players())
             {
                 if (!player) continue;
+                if (player->IsInStartMenu() && player->MenuResumeWorld() == SWorldHandle{world->GetId(), world->GetInstanceGeneration()})
+                {
+                    const bool after_death = player->MenuResumeAfterDeath();
+                    if (destination && destination != world && !player->SynchronizeGameplayScope(*destination)) return false;
+                    player->ClearMenuResume();
+                    if (destination && destination != world)
+                    {
+                        player->RestoreStartMenuState(true, {destination->GetId(), destination->GetInstanceGeneration()}, after_death);
+                    }
+                    continue;
+                }
                 CEntity* entity = player->GetEntity();
                 if (!entity || entity->GameWorld() != world) continue;
-                if (destination && world->TransferPlayerEntityToWorld(*player, *destination)) continue;
+                if (player->WorldStayScope() == SWorldHandle{world->GetId(), world->GetInstanceGeneration()})
+                    player->RestrictWorldStay({}, 0.f);
+                if (destination && world->TransferPlayerEntityToWorld(*player, *destination, return_position)) continue;
                 // 强制销毁世界单独提交离开事件；被拒绝的迁移尚未修改成员关系。
                 if (IGameController* controller = world->GetController())
                     controller->OnPlayerDepartureCommitted(*world, *player, entity);
@@ -442,6 +509,7 @@ bool IWorldModule::DestroyWorldById(std::uint32_t world_id)
             if (it->second == destroyed_ref) it = m_room_waiting_worlds.erase(it);
             else ++it;
         }
+        m_mounts.erase(world_id);
         m_worlds.erase(m_worlds.begin() + static_cast<std::ptrdiff_t>(i));
         LOG_INFO("world", "Destroyed world id=" + std::to_string(world_id) + " (" + map_path + ")");
         // 等待世界沿用相同迁移清理路径；离开钩子后重新校验世界代数。
@@ -476,8 +544,8 @@ void IWorldModule::UpdateRoomLifecycle(float dt)
         CGameWorld* waiting_world = waiting_it != m_room_waiting_worlds.end() ? ResolveWorld(waiting_it->second) : nullptr;
 
         const bool has_separate_waiting = waiting_world && waiting_world != active_world;
-        const size_t waiting_players = has_separate_waiting ? waiting_world->GetPlayerCount() : 0;
-        const size_t player_count = (active_world ? active_world->GetPlayerCount() : 0) + waiting_players;
+        const size_t waiting_players = has_separate_waiting ? AffiliatedPlayerCount(*waiting_world) : 0;
+        const size_t player_count = (active_world ? AffiliatedPlayerCount(*active_world) : 0) + waiting_players;
 
         // 空等待房间可独立回收，但不能清理仍有玩家的等待房间。
         if (has_separate_waiting && waiting_players == 0) retired_waiting_worlds.push_back(room_code);
@@ -514,10 +582,7 @@ void IWorldModule::DestroyRoomWaitingWorld(int room_code)
     if (!waiting_world) return;
     const std::uint32_t waiting_world_id = waiting_world->GetId();
 
-    auto it = std::find_if(m_worlds.begin(), m_worlds.end(), [waiting_world](const std::unique_ptr<CGameWorld>& candidate) {
-        return candidate.get() == waiting_world;
-    });
-    if (it != m_worlds.end()) m_worlds.erase(it);
+    DestroyWorldById(waiting_world_id);
     LOG_INFO("world", "Room " + std::to_string(room_code) + " waiting world " +
                           std::to_string(waiting_world_id) + " retired");
 }
@@ -547,9 +612,7 @@ void IWorldModule::DestroyRoom(int room_code)
             LOG_ERROR("world", "Refusing to destroy the main world through a room reference");
             continue;
         }
-        auto it = std::find_if(m_worlds.begin(), m_worlds.end(),
-                               [world](const std::unique_ptr<CGameWorld>& candidate) { return candidate.get() == world; });
-        if (it != m_worlds.end()) m_worlds.erase(it);
+        DestroyWorldById(world->GetId());
     }
     LOG_INFO("world", "Room " + std::to_string(room_code) + " destroyed (empty for " +
                           std::to_string(game_config::room_idle_destroy_seconds) + "s)");

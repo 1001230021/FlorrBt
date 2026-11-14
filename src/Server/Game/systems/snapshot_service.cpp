@@ -1,12 +1,16 @@
 #include "snapshot_service.h"
+#include "observer_snapshot.h"
 #include "../../../Shared/game_config.h"
 #include "../../../Shared/tools.h"
 #include "../controllers/melee_controller.h"
 #include "../entities/blood_sacrifice_ritual.h"
 #include "../entities/drop.h"
 #include "../entities/flower.h"
+#include "../entities/ghost_flower.h"
 #include "../entities/mob.h"
+#include "../entities/expansion_mobs.h"
 #include "../entities/petals/petal.h"
+#include "../entities/petals/expansion_petals.h"
 #include "../entities/portal.h"
 #include "../entities/projectile.h"
 #include "../chain.h"
@@ -83,18 +87,23 @@ void PopulateOwnerPetalRuntime(const CEntity& owner, ServerEntitySnap& snap)
         }
         if (runtime_type == EPetalType::Compass)
             slot_snap.visual_type = SOwnerPetalSlot::EVisualType::Angle;
-        else if (runtime_type == EPetalType::Tomato)
+        else if (runtime_type == EPetalType::Tomato || runtime_type == EPetalType::Clay)
             slot_snap.visual_type = SOwnerPetalSlot::EVisualType::Size;
         // Lightning 的接触累计次数是内部战斗状态，不是客户端资源数量。
-        else if (runtime_type == EPetalType::Battery || runtime_type == ToPetalType(EModPetalType::Linker))
+        else if (runtime_type == EPetalType::Battery || runtime_type == EPetalType::Sponge ||
+                 runtime_type == EPetalType::Root || runtime_type == EPetalType::Totem ||
+                 runtime_type == ToPetalType(EModPetalType::Linker))
             slot_snap.visual_type = SOwnerPetalSlot::EVisualType::Counter;
         else
             slot_snap.visual_type = SOwnerPetalSlot::EVisualType::None;
+        if (runtime_type == EPetalType::Sponge) slot_snap.visual_type = SOwnerPetalSlot::EVisualType::CounterFloat;
+        if (runtime_type == EPetalType::Dice || runtime_type == EPetalType::Domino)
+            slot_snap.visual_type = SOwnerPetalSlot::EVisualType::Variant;
 
         const float tomato_max_radius_multiplier =
             std::max(1.f, game_config::default_tomato_max_radius_multiplier);
         const uint16_t tomato_spawn_size = static_cast<uint16_t>(std::round(
-            std::clamp(1.f / tomato_max_radius_multiplier, 0.f, 1.f) * static_cast<float>(UINT16_MAX)));
+            std::clamp(1.f / (runtime_type == EPetalType::Clay ? std::sqrt(20.f) : tomato_max_radius_multiplier), 0.f, 1.f) * static_cast<float>(UINT16_MAX)));
         slot_snap.copies.clear();
         slot_snap.copies.reserve(std::min<size_t>(slot.m_p_petals.size(), UINT8_MAX));
         for (size_t copy_index = 0; copy_index < slot.m_p_petals.size() && copy_index < UINT8_MAX; ++copy_index)
@@ -105,7 +114,7 @@ void PopulateOwnerPetalRuntime(const CEntity& owner, ServerEntitySnap& snap)
             {
                 copy_snap.state = SOwnerPetalSlot::ECopyState::Alive;
                 const float max_health = petal->m_final_petal_stats.health;
-                copy_snap.progress = PackPercent(max_health > 0.f ? petal->Health() / max_health : 0.f);
+                copy_snap.progress = PackPercent(max_health > 0.f ? petal->Health() / max_health : (petal->IsDead() ? 0.f : 1.f));
                 if (slot_snap.visual_type == SOwnerPetalSlot::EVisualType::Angle)
                 {
                     copy_snap.visual_value = static_cast<uint16_t>(PackAngle(petal->FacingAngle()));
@@ -115,21 +124,35 @@ void PopulateOwnerPetalRuntime(const CEntity& owner, ServerEntitySnap& snap)
                         petal->m_growth_base_radius > game_config::entity_collision_epsilon
                             ? petal->m_growth_base_radius
                             : petal->m_final_petal_stats.radius;
-                    const float max_radius = base_radius * tomato_max_radius_multiplier;
+                    const float max_radius = base_radius * (runtime_type == EPetalType::Clay ? std::sqrt(20.f) : tomato_max_radius_multiplier);
                     const float size_ratio = max_radius > game_config::entity_collision_epsilon
                                                  ? petal->Radius() / max_radius
                                                  : 1.f;
                     copy_snap.visual_value = static_cast<uint16_t>(std::round(
                         std::clamp(size_ratio, 0.f, 1.f) * static_cast<float>(UINT16_MAX)));
+                } else if (slot_snap.visual_type == SOwnerPetalSlot::EVisualType::Variant)
+                {
+                    if (const auto* expansion = dynamic_cast<const CExpansionPetal*>(petal))
+                        copy_snap.visual_value = expansion->GetRuntimeVisual().variant;
+                } else if (slot_snap.visual_type == SOwnerPetalSlot::EVisualType::CounterFloat)
+                {
+                    if (!slot.IsBanned() && !petal->IsMarkedForDes() && !petal->IsDead())
+                        if (const auto* expansion = dynamic_cast<const CExpansionPetal*>(petal))
+                            copy_snap.visual_number = std::max(0.f, expansion->GetRuntimeVisual().damage);
                 } else if (slot_snap.visual_type == SOwnerPetalSlot::EVisualType::Counter)
                 {
                     int count = 0;
-                    if (!slot.IsBanned() && !petal->IsMarkedForDes() && petal->Health() > 0.f)
+                    if (!slot.IsBanned() && !petal->IsMarkedForDes() && !petal->IsDead())
                     {
                         if (const auto* battery = dynamic_cast<const CBatteryPetal*>(petal))
                             count = battery->m_charges_remaining;
                         else if (const auto* linker = dynamic_cast<const CLinkerPetal*>(petal))
                             count = linker->m_charges_remaining;
+                        else if (const auto* expansion = dynamic_cast<const CExpansionPetal*>(petal))
+                        {
+                            const auto visual = expansion->GetRuntimeVisual();
+                            count = static_cast<int>(std::min(65535.f, runtime_type == EPetalType::Sponge ? visual.damage : static_cast<float>(visual.counter)));
+                        }
                     }
                     copy_snap.visual_value = static_cast<uint16_t>(std::clamp(count, 0, static_cast<int>(UINT16_MAX)));
                 }
@@ -418,6 +441,9 @@ bool CSnapshotService::BuildSnapshot(CPlayer& player, std::uint32_t snapshot_id,
     const cached_snapshot_entity& owner_cached = CachedSnapshotEntity(frame, *this, *owner->GameWorld(), *owner, snapshot_id);
     auto* controller = owner->GameWorld()->GetController();
     const auto can_observe = [&](const CEntity* entity) {
+        if (FindGhostOwner(entity) && !CanSeeGhost(owner)) return false;
+        if (const auto* missile = dynamic_cast<const CExpansionMissile*>(entity);
+            missile && missile->Kind() == EExpansionMissileKind::GhostPetal && !CanSeeGhost(owner)) return false;
         return entity && entity->GameWorld() == owner->GameWorld() && !entity->IsMarkedForDes() && entity->IsVisible() &&
             (!controller || controller->SnapshotEntityVisibleToPlayer(*owner->GameWorld(), player, *entity));
     };
@@ -554,6 +580,11 @@ bool CSnapshotService::BuildSnapshot(CPlayer& player, std::uint32_t snapshot_id,
         if (msg.entities.size() >= effective_entity_budget) break;
 
         ServerEntitySnap snap = cached->snap;
+        // 此标记属于收件人，不能写入多个玩家共用的帧缓存。
+        if (candidate.owner_related)
+            if (const auto* petal = dynamic_cast<const CPetal*>(entity);
+                petal && petal->GetOwner() == owner && !petal->m_detach_from_slot)
+                snap.flags |= static_cast<uint16_t>(ServerEntityFlag::OwnedPetal);
         size_t snap_size = ServerEntitySnap::GetPackedSize(snap, snapshot_origin, owner_id, true);
         if (packed_size + snap_size > packet_budget_for_owner) break;
         packed_size += snap_size;
@@ -614,13 +645,36 @@ ServerEntitySnap CSnapshotService::BuildEntitySnap(const CEntity& entity, const 
             snap.hp_percent = GetHealthPercent(*root);
     snap.name = GetEntityName(entity);
     snap.angle = PackAngle(entity.FacingAngle());
+    snap.presentation = entity.Presentation();
+    if (const auto* petal = dynamic_cast<const CExpansionPetal*>(&entity))
+    {
+        const auto visual = petal->GetRuntimeVisual();
+        const auto type = petal->GetPetalType();
+        if (type == EPetalType::Dice || type == EPetalType::Domino || type == EPetalType::Coral)
+        {
+            snap.presentation.variant = type == EPetalType::Coral ?
+                static_cast<uint8_t>(petal->generation == 0 ? 0 : std::min(253, (petal->generation-1)*2)+(petal->roll_a&1)+1) : visual.variant;
+            if (!snap.presentation.sequence) snap.presentation.sequence = 1;
+        }
+        if (type == EPetalType::Sponge) snap.runtime_value = std::max(0.f, visual.damage);
+        if (type == EPetalType::Root || type == EPetalType::Totem) snap.runtime_value = static_cast<float>(visual.counter);
+        if (type == EPetalType::Laser) { snap.runtime_value = visual.length; snap.presentation.action = EEntityAnimation::Attack; }
+        if (type == EPetalType::ElectricWeb || type == EPetalType::Monstera) snap.radius = visual.radius;
+    }
 
-    if (const auto* mob = dynamic_cast<const CMobBase*>(&entity)) snap.rarity = static_cast<uint8_t>(mob->GetRarity());
+    if (const auto* mob = dynamic_cast<const CMobBase*>(&entity)) {
+        snap.rarity = static_cast<uint8_t>(mob->GetRarity());
+        if (mob->GetMobType() == EMobType::MechaCrab)
+            snap.runtime_value = std::min(mob->GetFinalStats()->horizon, game_config::WorldUnits(650.f));
+    }
     if (const auto* body = dynamic_cast<const IMultiSegmentBodyMob*>(&entity))
     {
         std::uint8_t variant = static_cast<std::uint8_t>(std::clamp(body->SegmentIndex(), 0, 7));
         if (const CMobBase* root = ResolveMultiSegmentRoot(entity.GameWorld(), body->RootHandle()))
         {
+            if (root->GetMobType() == EMobType::Leech && body->SegmentIndex() > 0)
+                snap.segment = SEntitySegmentSnap{static_cast<net_entity_id>(root->Id()), root->Generation(),
+                    static_cast<std::uint16_t>(std::min(body->SegmentIndex(), static_cast<int>(UINT16_MAX)))};
             if (const CMobPrototype* prototype = FindMobPrototype(root->GetMobType());
                 prototype && prototype->m_segment_visual_variant_factory)
             {
@@ -655,6 +709,12 @@ ServerEntitySnap CSnapshotService::BuildEntitySnap(const CEntity& entity, const 
     } else if (const auto* missile = dynamic_cast<const CMissile*>(&entity))
     {
         if (missile->IsAttachedToOwner()) snap.flags |= static_cast<uint16_t>(ServerEntityFlag::Attached);
+        if (const auto* expansion = dynamic_cast<const CExpansionMissile*>(missile))
+        {
+            snap.rarity = static_cast<std::uint8_t>(expansion->Rarity());
+            if (expansion->Kind() == EExpansionMissileKind::HelWasp)
+                snap.runtime_value = static_cast<float>(expansion->MountSlot());
+        }
     }
 
     if (&entity == &owner) snap.flags |= static_cast<uint16_t>(ServerEntityFlag::Owner);
@@ -720,5 +780,15 @@ ServerEntitySnap CSnapshotService::BuildEntitySnap(const CEntity& entity, const 
             pickup && pickup->GetCarried(mob))
             snap.flags |= static_cast<uint16_t>(ServerEntityFlag::CarryingLeafPiece);
     }
+    return snap;
+}
+
+ServerEntitySnap BuildObserverSnapshot(const CSnapshotService& service,const CEntity& entity)
+{
+    auto snap=service.BuildEntitySnap(entity,entity);
+    if(const auto* flower=dynamic_cast<const CFlower*>(&entity))
+        snap.primary_slots=CSnapshotService::BuildPrimarySlots(*flower);
+    PopulateOwnerPetalRuntime(entity,snap);
+    snap.flags&=~static_cast<std::uint16_t>(ServerEntityFlag::Owner);
     return snap;
 }

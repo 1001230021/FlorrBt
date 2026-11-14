@@ -301,11 +301,16 @@ florrbt::Vector2f PickRespawnAreaPosition(const CPlayer& player, CGameWorld& wor
     return { game_config::player_respawn_x, game_config::player_respawn_y };
 }
 
-florrbt::Vector2f PickRespawnPosition(CPlayer& player, CGameWorld& world)
+florrbt::Vector2f PickRespawnPosition(CPlayer& player, CGameWorld& world, bool consume_checkpoint = true)
 {
     if (const FlorrBtMap* map = world.GetMap())
     {
         florrbt::Vector2f saved_pos;
+        if (!consume_checkpoint) {
+            for (auto it = player.m_cp_stack.rbegin(); it != player.m_cp_stack.rend(); ++it)
+                if (PickCheckpointRespawnPosition(player, world, *map, *it, saved_pos)) return saved_pos;
+            return PickRespawnAreaPosition(player, world);
+        }
         if (PickStackCheckpointRespawnPosition(player, world, *map, saved_pos)) return saved_pos;
     }
     return PickRespawnAreaPosition(player, world);
@@ -329,6 +334,7 @@ void CPlayerLifecycleService::ProcessDropPickups(const std::vector<std::unique_p
 
 CEntity* CPlayerLifecycleService::SpawnPlayer(CPlayer& player, CGameWorld& world, EPlayerSpawnReason reason) const
 {
+    if (!player.CanEnterWorld(world)) return nullptr;
     if (world.IsRecovering()) return nullptr;
     const bool entering_world = player.GetWorld() != &world;
     std::vector<SPlayerCheckpointEntry> checkpoint_stack_before;
@@ -338,7 +344,8 @@ CEntity* CPlayerLifecycleService::SpawnPlayer(CPlayer& player, CGameWorld& world
     if (auto* controller = world.GetController()) spawn_pos = controller->SelectPlayerSpawn(world, player, reason);
     if (!spawn_pos)
     {
-        spawn_pos = reason == EPlayerSpawnReason::Respawn ? PickRespawnPosition(player, world)
+        spawn_pos = reason == EPlayerSpawnReason::MenuResume ? PickRespawnPosition(player, world, false)
+                  : reason == EPlayerSpawnReason::Respawn ? PickRespawnPosition(player, world)
                                                           : PickRespawnAreaPosition(player, world);
     }
 

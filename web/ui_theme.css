@@ -87,6 +87,12 @@ body.florr-ui #accountPanel.game-panel {
 .florr-ui .quick-action-talent { background-color: #d85a5e; border-color: #ad484a; }
 .florr-ui .quick-action-craft { background-color: #d99c58; border-color: #b58148; }
 .florr-ui .top-action-settings { background-color: #aaa; border-color: #858887; }
+.top-action-exit {
+  display: grid; place-items: center; background-color: #9a7979; border-color: #795f5f;
+  color: #f17d7d; font: 900 32px/1 var(--ui-font-family); text-shadow: none;
+}
+.top-action-exit svg { display: block; width: 80%; height: 80%; }
+.top-action-exit:focus-visible { outline: 2px solid white; outline-offset: 3px; }
 .florr-ui .top-action-settings .top-action-icon { filter: brightness(0) invert(1); }
 .florr-ui .top-action-codex { background-color: #dddb4c; border-color: #b5b13e; }
 .florr-ui .backpack-panel::before {
@@ -94,6 +100,12 @@ body.florr-ui #accountPanel.game-panel {
   color: white; text-shadow: -1px -1px #344, 1px 1px #344; grid-row: 2;
 }
 html[lang^="zh"] .florr-ui .backpack-panel::before { content: "拖动花瓣以装备"; }
+.florr-ui.mobile-ui .backpack-panel::before { display: none; }
+.florr-ui.mobile-ui.mobile-inventory-open .backpack-panel[data-mobile-instruction]:not([data-mobile-instruction=""])::before {
+  display: block; content: attr(data-mobile-instruction);
+  min-width: 0; font-size: 13px; line-height: 1.3; overflow-wrap: anywhere;
+  max-height: 2.6em; overflow-y: auto;
+}
 .florr-ui:not(.mobile-ui) .backpack-panel { height: var(--inventory-height); grid-template-rows: auto auto auto minmax(0, 1fr); }
 .florr-ui:not(.mobile-ui) .inventory-list { max-height: none; }
 .florr-ui:not(.mobile-ui) .inventory-grid { grid-template-columns: repeat(auto-fill, calc(58px * var(--ui-scale))); gap: calc(4px * var(--ui-scale)); }
@@ -152,3 +164,9 @@ body.florr-ui:not(.mobile-ui) .inventory-stacking { font-size: max(13px, calc(16
 .florr-ui .talent-tree { overflow: clip; }
 .florr-ui .talent-node,
 .florr-ui .talent-root { rotate: var(--talent-counter-rotation, 0rad); }
+/* Keep native glyphs and counter-rotation. Touch feedback uses the card and status text. */
+.florr-ui.mobile-ui .talent-node.holding { transform: none; filter: brightness(1.2); }
+.florr-ui.mobile-ui .talent-hold-ring { display: none; }
+.florr-ui.mobile-ui .talent-help { font-size: 13px; }
+.florr-ui.mobile-ui .slot.selected { filter: brightness(1.2); }
+.florr-ui.mobile-ui .slot:active { filter: brightness(1.3); }

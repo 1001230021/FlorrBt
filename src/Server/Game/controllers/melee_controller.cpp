@@ -1,4 +1,7 @@
+#include "../../../Shared/mob_skill_rules.h"
+#include "../entities/expansion_mobs.h"
 #include "melee_controller.h"
+#include "ranged_motion.h"
 #include "../../../Shared/circle_contact.h"
 #include "../../../Shared/game_config.h"
 #include "../../HotReload/snapshot_archive.h"
@@ -129,20 +132,6 @@ float ComputeHornetSkill2OrbitRadius(const CMobBase& mob)
                     game_config::entity_collision_epsilon);
 }
 
-float JellyfishLightningDamage(ERarity rarity)
-{
-    const int level = std::max(1, static_cast<int>(GetRaritySortRank(rarity)));
-    return std::max(0.f, game_config::mob_jellyfish_lightning_damage) *
-           std::pow(std::max(0.f, game_config::mob_jellyfish_lightning_damage_scale),
-                    static_cast<float>(level - 1));
-}
-
-int JellyfishLightningBounces(ERarity rarity)
-{
-    return std::max(0, game_config::mob_jellyfish_lightning_bounces) +
-           std::max(0, static_cast<int>(GetRaritySortRank(rarity)) - 1);
-}
-
 float HornetSkill2AngularSpeed(float speed, float orbit_radius)
 {
     float angular_speed = speed / std::max(game_config::entity_collision_epsilon, orbit_radius);
@@ -215,6 +204,8 @@ bool IsInvalidMeleeTarget(const CMobBase* mob, const CEntity* target, SEntityHan
     if (target == mob) return true;
     if (ignored_ref.RefersTo(target->GetHandle()) || ignored_owner_ref.RefersTo(target->GetHandle())) return true;
     const auto* target_mob = dynamic_cast<const CMobBase*>(target);
+    if (target_mob && target_mob->GetMobType() == EMobType::Ghost &&
+        !CanPerceiveGhost(mob, target_mob->GetRarity())) return true;
     if (mob->GetMobType() == EMobType::Bee && target_mob && target_mob->GetMobType() == EMobType::AntHole)
         return true;
     if (CheckTeam(target->Team(), mob->Team())) return true;
@@ -278,7 +269,8 @@ bool IsCurrentMeleeTargetUnavailable(CMobBase* mob, const CEntity* target, float
     {
         if (auto* flower = dynamic_cast<const CFlower*>(target))
         {
-            retention_range *= std::max(0.f, flower->m_final_stats.detection_multiplier);
+            // 隐蔽只限制新索敌，不缩短已有目标的保留距离。
+            retention_range *= std::max(1.f, flower->m_final_stats.detection_multiplier);
             retention_range += std::max(0.f, flower->m_final_stats.detection_range_bonus);
         }
     }
@@ -1113,8 +1105,8 @@ void CFireflyLarvaController::OnActions(CMobBase* mob, float dt)
     if (!mob || !mob->GameWorld() || mob->IsDead() || mob->IsMarkedForDes()) return;
 
     // 控制器只提交意图，技能统一判断接触、阵营、冷却与当前状态。
-    if (auto* skill_caster = dynamic_cast<ISkillCasterMob*>(mob))
-        skill_caster->TryCastSkill(0, ResolveTarget(mob));
+    if (auto* attackable = dynamic_cast<IAttackableMob*>(mob))
+        attackable->TryAttack(ResolveTarget(mob));
 }
 
 CEntity* CLeafcutterSoldierController::ResolveLeafPieceReference(const CMobBase* mob,
@@ -1502,7 +1494,7 @@ struct overmind_ban_profile
 
 overmind_ban_profile OvermindBanProfile(ERarity rarity)
 {
-    switch (rarity)
+    switch (SkillProfileRarity(rarity))
     {
     case ERarity::Super:
         return { std::max(0.f, game_config::mob_termite_overmind_ban_interval_super),
@@ -1542,6 +1534,7 @@ void CTermiteOvermindController::OnActions(CMobBase* mob, float dt)
     const float remainder = std::fmod(std::max(0.f, -m_ban_skill_timer), profile.interval);
     m_ban_skill_timer = profile.interval - remainder;
     if (m_ban_skill_timer <= game_config::entity_collision_epsilon) m_ban_skill_timer = profile.interval;
+    mob->BeginPresentation(EEntityAnimation::Attack, .5f, mob->FacingAngle());
     ApplyBanSkill(mob, profile.duration);
 }
 
@@ -1557,7 +1550,7 @@ void CTermiteOvermindController::ApplyBanSkill(CMobBase* mob, float duration) co
     mob->GameWorld()->GetSpatialGrid().ForEachInRange(mob->Pos(), range, [&](CEntity* entity) {
         if (!entity || entity == mob || entity->IsMarkedForDes() || entity->IsDead()) return;
         auto* flower = dynamic_cast<CFlower*>(entity);
-        if (!flower || !CheckTeam(flower->Team(), mob->Team())) return;
+        if (!flower || CheckTeam(flower->Team(), mob->Team())) return;
         if (DistanceSq(flower->Pos(), mob->Pos()) > range_sq) return;
         targets.push_back(flower);
     });
@@ -1679,7 +1672,7 @@ void CQueenAntController::OnActions(CMobBase* mob, float dt)
 void CSpiderController::OnActions(CMobBase* mob, float dt)
 {
     if (!mob || !mob->GameWorld()) return;
-    if (GetLevel(mob->GetRarity()) < GetLevel(ERarity::Legendary)) return;
+    if (!SupportsMobSkillAtLeast(mob->GetRarity(), ERarity::Legendary)) return;
     CEntity* target = ResolveTarget(mob);
     if (!target || target->IsMarkedForDes() || target->IsDead()) return;
 
@@ -1951,11 +1944,7 @@ void CHornetRangedController::OnTick(CMobBase* mob, float dt)
     m_target_radius = target->Radius();
     FaceTarget(mob, target);
 
-    florrbt::Vector2f to_target = target->Pos() - mob->Pos();
-    float target_dist = Length(to_target);
-    float stop_distance = game_config::mob_hornet_stop_distance + mob->Radius();
-    if (target_dist <= stop_distance) mob->MoveTowards(mob->Pos(), dt);
-    else mob->MoveTowards(m_target_pos, dt, m_target_radius);
+    MoveRangedKeepingDistance(*mob,*target,dt);
 
 }
 
@@ -1968,24 +1957,19 @@ void CHornetRangedController::OnActions(CMobBase* mob, float)
     if (TargetEdgeDistanceSq(mob, target) <=
         missile_range * missile_range * game_config::mob_hornet_missile_close_range_squared_multiplier)
     {
-        if (auto* skill_caster = dynamic_cast<ISkillCasterMob*>(mob)) skill_caster->TryCastSkill(0, target);
+        if (auto* attackable = dynamic_cast<IAttackableMob*>(mob)) attackable->TryAttack(target);
     }
 }
 
 
 void CJellyfishController::OnActions(CMobBase* mob, float dt)
 {
-    // 水母只执行独立的被动脉冲，不继承导弹动作。
+    // 旧快照中的控制器冷却耗尽后，由生物统一维护放电冷却。
     if (!mob || !mob->GameWorld() || mob->IsDead() || mob->IsMarkedForDes()) return;
 
     m_lightning_timer = std::max(0.f, m_lightning_timer - std::max(0.f, dt));
     if (m_lightning_timer > 0.f) return;
-    m_lightning_timer = std::max(game_config::server_fixed_dt, game_config::mob_jellyfish_lightning_interval);
-
-    // 脉冲范围内的玩家均可被命中，不受当前仇恨目标限制。
-    mob->GameWorld()->ChainLightning(
-        *mob, JellyfishLightningDamage(mob->GetRarity()), JellyfishLightningBounces(mob->GetRarity()), mob,
-        [](const CMobBase& candidate) { return dynamic_cast<const CPlayerFlower*>(&candidate) != nullptr; });
+    if (auto* attackable = dynamic_cast<IAttackableMob*>(mob)) attackable->TryAttack(nullptr);
 }
 
 void CJellyfishController::CaptureSnapshot(CSnapshotWriter& writer) const
@@ -2260,6 +2244,7 @@ void CHornetSkillActions::TickActions(CMobBase* mob, float dt)
         if (m_state_timer <= 0.f)
         {
             PerformSkill1(mob);
+            mob->BeginPresentation(EEntityAnimation::Summon, .5f, mob->FacingAngle());
             FinishCurrentAction(mob);
         }
         return;
@@ -2293,6 +2278,7 @@ void CHornetSkillActions::TickActions(CMobBase* mob, float dt)
             float angular_speed = HornetSkill2AngularSpeed(speed, m_skill2_orbit_radius);
             m_state_timer = m_skill2_remaining_angle / std::max(game_config::entity_collision_epsilon, angular_speed);
             m_action_timer = m_state_timer;
+            mob->BeginPresentation(EEntityAnimation::Attack, m_state_timer, mob->FacingAngle(), 2);
             m_fire_timer = 0.f;
         }
         return;
@@ -2308,6 +2294,7 @@ void CHornetSkillActions::TickActions(CMobBase* mob, float dt)
         {
             m_state = EState::Skill2Pause;
             m_state_timer = std::max(0.f, game_config::mob_hornet_skill2_pause_time);
+            mob->BeginPresentation(EEntityAnimation::Recover, m_state_timer, mob->FacingAngle());
         } else
         {
             m_state_timer = std::max(0.f, m_state_timer - dt);
@@ -2411,7 +2398,7 @@ void CSpecialHornetController::OnActions(CMobBase* mob, float)
     }
 
     bool fired = false;
-    if (IsAtLeastRarity(mob->GetRarity(), ERarity::Eternal))
+    if (SupportsMobSkillAtLeast(mob->GetRarity(), ERarity::Eternal))
     {
         auto* hornet = dynamic_cast<IHornetMob*>(mob);
         if (hornet)
@@ -2426,7 +2413,7 @@ void CSpecialHornetController::OnActions(CMobBase* mob, float)
                 fired = hornet->TryCastMissileInDirection(aim_direction);
         }
     }
-    if (!fired) fired = skill_caster->TryCastSkill(0, target);
+    if (!fired) if(auto* attackable=dynamic_cast<IAttackableMob*>(mob))fired=attackable->TryAttack(target);
     if (fired)
     {
         if (phase_skill_attempted)
@@ -2495,11 +2482,7 @@ void CSpecialHornetController::TickMovementAndTarget(CMobBase* mob, float dt)
     m_target_radius = target->Radius();
     FaceTarget(mob, target);
 
-    florrbt::Vector2f to_target = target->Pos() - mob->Pos();
-    float target_dist = Length(to_target);
-    float stop_distance = game_config::mob_hornet_stop_distance + mob->Radius();
-    if (target_dist <= stop_distance) mob->MoveTowards(mob->Pos(), dt);
-    else mob->MoveTowards(m_target_pos, dt, m_target_radius);
+    MoveRangedKeepingDistance(*mob,*target,dt);
 }
 
 bool CHornetSkillActions::TryStart(CMobBase* mob, int skill_index, CEntity* target)
@@ -2516,12 +2499,14 @@ bool CHornetSkillActions::TryStart(CMobBase* mob, int skill_index, CEntity* targ
 bool CHornetSkillActions::TryStartSkill1(CMobBase* mob)
 {
     if (!mob || !mob->GameWorld()) return false;
+    if (!mob->IsPlayerControlled() && !SupportsMobSkillAtLeast(mob->GetRarity(), ERarity::Super)) return false;
     if (CountNearbyPlayers(mob, game_config::mob_hornet_skill1_view_range) <=
         game_config::mob_hornet_skill1_min_nearby_players)
         return false;
 
     m_state = EState::Skill1Windup;
     m_state_timer = game_config::mob_hornet_skill_windup_time;
+    mob->BeginPresentation(EEntityAnimation::Windup, m_state_timer, mob->FacingAngle(), 1);
     return true;
 }
 
@@ -2536,20 +2521,20 @@ void CHornetSkillActions::PerformSkill1(CMobBase* mob)
                                                              game_config::mob_hornet_skill1_players_per_summon) +
                                                 game_config::mob_hornet_skill1_summon_rounding_offset)));
     int summon_cap = game_config::mob_hornet_skill1_summon_cap_super;
-    if (mob->GetRarity() == ERarity::Primordial) summon_cap = game_config::mob_hornet_skill1_summon_cap_primordial;
+    if (SkillProfileRarity(mob->GetRarity()) == ERarity::Primordial) summon_cap = game_config::mob_hornet_skill1_summon_cap_primordial;
     else if (mob->GetRarity() == ERarity::Eternal || mob->GetRarity() == ERarity::Unique)
         summon_cap = game_config::mob_hornet_skill1_summon_cap_eternal;
     summon_count = std::min(summon_count, std::max(0, summon_cap));
-    int et_limit = mob->GetRarity() == ERarity::Primordial
+    int et_limit = SkillProfileRarity(mob->GetRarity()) == ERarity::Primordial
                        ? std::max(0, game_config::mob_hornet_skill1_et_cap -
                                          CountExistingHornets(mob->GameWorld(), ERarity::Eternal))
                        : 0;
-    int s_cap = mob->GetRarity() == ERarity::Primordial ? game_config::mob_hornet_skill1_super_cap : 1;
+    int s_cap = SkillProfileRarity(mob->GetRarity()) == ERarity::Primordial ? game_config::mob_hornet_skill1_super_cap : 1;
     int s_limit = std::max(0, s_cap - CountExistingHornets(mob->GameWorld(), ERarity::Super));
 
     for (int i = 0; i < summon_count; ++i)
     {
-        ERarity rarity = PickSkill1SummonRarity(mob->GetRarity(), et_limit, s_limit);
+        ERarity rarity = PickSkill1SummonRarity(SkillProfileRarity(mob->GetRarity()), et_limit, s_limit);
         for (int attempt = 0; attempt < std::max(1, game_config::mob_hornet_skill1_spawn_position_attempts); ++attempt)
         {
             float angle = GetLimitedRng(-game_config::pi, game_config::pi);
@@ -2571,16 +2556,18 @@ void CHornetSkillActions::PerformSkill1(CMobBase* mob)
 bool CHornetSkillActions::TryStartSkill2(CMobBase* mob)
 {
     if (!mob || !mob->GameWorld()) return false;
+    if (!mob->IsPlayerControlled() && !SupportsMobSkillAtLeast(mob->GetRarity(), ERarity::Super)) return false;
 
     m_state = EState::Skill2Windup;
     m_state_timer = game_config::mob_hornet_skill_windup_time;
+    mob->BeginPresentation(EEntityAnimation::Windup, m_state_timer, mob->FacingAngle(), 2);
     return true;
 }
 
 bool CHornetSkillActions::TryStartSkill3(CMobBase* mob, CEntity* target)
 {
     if (!mob || !mob->GameWorld()) return false;
-    if (!IsAtLeastRarity(mob->GetRarity(), ERarity::Eternal)) return false;
+    if (!SupportsMobSkillAtLeast(mob->GetRarity(), ERarity::Eternal)) return false;
 
     if (!target || target->IsMarkedForDes() || target->IsDead()) return false;
 
@@ -2602,6 +2589,7 @@ CEntity* captured =
     m_skill3_target_ref = target->GetHandle();
     m_state = EState::Skill3Charge;
     m_state_timer = game_config::mob_hornet_skill3_charge_time;
+    mob->BeginPresentation(EEntityAnimation::Windup, m_state_timer, std::atan2(launch_direction.y, launch_direction.x), 3);
     return true;
 }
 
@@ -2754,6 +2742,7 @@ int CHornetSkillActions::CountExistingHornets(CGameWorld* world, ERarity rarity)
 
 ERarity CHornetSkillActions::PrevHornetRarity(ERarity rarity)
 {
+    rarity = SkillProfileRarity(rarity);
     if (rarity == ERarity::Primordial) return ERarity::Eternal;
     if (rarity == ERarity::Unique || rarity == ERarity::Eternal) return ERarity::Super;
     if (rarity == ERarity::Exotic) return ERarity::Common;
@@ -2788,7 +2777,7 @@ ERarity CHornetSkillActions::PickSkill1SummonRarity(ERarity caster_rarity, int& 
 float CHornetSkillActions::HornetMissileRadius(CMobBase* mob, ERarity)
 {
     if (!mob) return game_config::mob_hornet_missile_radius;
-    int level = std::max(1, GetLevel(mob->GetRarity()) - 1);
+    int level = std::max(1, GetLevel(SkillProfileRarity(mob->GetRarity())) - 1);
     float radius_scale = game_config::GetMobRadiusScaleForLevel(level);
     return game_config::mob_hornet_missile_radius * radius_scale;
 }
@@ -2927,7 +2916,7 @@ void CFireflyController::OnActions(CMobBase* mob, float dt)
     if (!mob || !mob->GameWorld() || mob->IsDead() || mob->IsMarkedForDes()) return;
 
     if (m_summoning_disabled) return;
-    const ERarity rarity = mob->GetRarity();
+    const ERarity rarity = SkillProfileRarity(mob->GetRarity());
     if (rarity != ERarity::Eternal && rarity != ERarity::Unique && rarity != ERarity::Primordial) return;
     m_skill_timer -= std::max(0.f, dt);
     if (m_skill_timer > 0.f) return;
@@ -2965,7 +2954,7 @@ void CFireflyController::TrySummonSkill(CMobBase* mob)
     if (!world) return;
 
     const ERarity minion_rarity = mob->GetRarity();
-    const int limit = mob->GetRarity() == ERarity::Primordial ? game_config::mob_firefly_summon_limit_primordial
+    const int limit = SkillProfileRarity(mob->GetRarity()) == ERarity::Primordial ? game_config::mob_firefly_summon_limit_primordial
                                                               : game_config::mob_firefly_summon_limit_eternal;
     if (CountNearbySummons(mob, minion_rarity) >= limit) return;
 
@@ -3005,12 +2994,16 @@ void CFireflyController::TrySummonSkill(CMobBase* mob)
     if (!found_spawn) return;
     created->Pos() = spawn_pos;
     created->PrevPos() = spawn_pos;
+    // 插入实体时会组装体节，必须提前设置奖励策略，避免召唤体的身体段掉落奖励。
+    created->AddTag(EEntityTag::NoDefeatRewards);
+    created->AddTag(EEntityTag::FireflySkillSummon);
 
     CMobBase* raw_mob = dynamic_cast<CMobBase*>(world->InsertEntity(std::move(created)));
     if (!raw_mob) return;
     raw_mob->SetTeam(mob->Team());
     raw_mob->AddTag(EEntityTag::NoDefeatRewards);
     raw_mob->AddTag(EEntityTag::FireflySkillSummon);
+    mob->BeginPresentation(EEntityAnimation::Summon, .5f, mob->FacingAngle());
 
     if (auto* controller = dynamic_cast<CFireflyController*>(raw_mob->GetController()))
     {

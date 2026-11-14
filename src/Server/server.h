@@ -82,6 +82,10 @@ class CServer : public IGameEventSink, public IGameWorldResolver, public IUnique
     CGameWorld* GetMainWorld() const override;
     CGameWorld* FindWorldById(std::uint32_t world_id) const override;
     bool DeferWorldTransfer(const SDeferredWorldTransfer&) override;
+    bool EnterMountedWorld(CPlayer&, const SEntityHandle&) override;
+    bool RequestCloseMountedWorld(SWorldHandle child, bool completed = true) override;
+    bool HasMountedWorldForEntrance(const SEntityHandle&) const override;
+    CGameWorld* AffiliationWorld(CGameWorld&) const override;
     std::vector<CGameWorld*> GetWorlds() const override;
     CGameWorld* CreateRoomGameWorld(int room_code) override;
     IWorldModule* GetWorldModule() const { return m_p_world_module; }

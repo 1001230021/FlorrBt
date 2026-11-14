@@ -2339,6 +2339,15 @@ INetworkModule::EPlayerBufferResult INetworkModule::ProcessPlayerBuffer(CPlayer&
             continue;
         }
 
+        if (player.m_receive_buffer[0] == client_mob_info_packet_type)
+        {
+            if (player.m_receive_buffer.size() < client_mob_info_packet_size) return flush_slot_state();
+            const auto request = ClientMobInfoRequest::parse(player.m_receive_buffer.data(), client_mob_info_packet_size);
+            player.m_receive_buffer.erase(player.m_receive_buffer.begin(), player.m_receive_buffer.begin() + client_mob_info_packet_size);
+            if (!player.IsAuthenticated() || !QueueMobInfo(player, request)) return EPlayerBufferResult::RequestedDisconnect;
+            continue;
+        }
+
         if (player.m_receive_buffer[0] == client_state_request_packet_type)
         {
             player.m_receive_buffer.erase(player.m_receive_buffer.begin());
@@ -2450,6 +2459,23 @@ void INetworkModule::HandleTalentRequest(CPlayer& player, const ClientTalentRequ
 
 INetworkModule::EPlayerBufferResult INetworkModule::HandleAuthRequest(CPlayer& player, const ClientAuthRequest& request)
 {
+    if (request.mode == ClientAuthRequest::Mode::ReturnToMenu)
+    {
+        std::string error;
+        if (!player.IsAuthenticated() || player.GetAccountName() != request.name ||
+            !m_player_lifecycle_service.ReturnToStartMenu(player, error))
+        {
+            QueueAuthResult(player, EAuthResultCode::Failed, error.empty() ? "Unable to return to the menu" : error);
+            return EPlayerBufferResult::Continue;
+        }
+        ResetSceneForStartMenu(player);
+        if (!QueueAuthResult(player, EAuthResultCode::ReturnedToMenu, "Returned to the start menu") || !QueueInventory(player))
+        {
+            // 身体退场已提交，保留 CPlayer 和 cp；重连后重新发送菜单基线。
+            player.DetachSocket();
+        }
+        return EPlayerBufferResult::Continue;
+    }
     if (request.mode == ClientAuthRequest::Mode::EnterGame)
     {
         if (!player.IsAuthenticated() || player.GetAccountName() != request.name || player.GetEntity())
@@ -2457,7 +2483,15 @@ INetworkModule::EPlayerBufferResult INetworkModule::HandleAuthRequest(CPlayer& p
             QueueAuthResult(player, EAuthResultCode::Failed, "Login before entering the game");
             return EPlayerBufferResult::Continue;
         }
-        return ApplyAuthentication(player, player.GetAccountName(), player.GetUseNewPlayerSpawn());
+        std::string error;
+        if (!m_player_lifecycle_service.StartFromMenu(player, m_server, error))
+        {
+            QueueAuthResult(player, EAuthResultCode::Failed, error);
+            return EPlayerBufferResult::Continue;
+        }
+        QueueAuthResult(player, EAuthResultCode::Authenticated, "Entered game");
+        m_player_lifecycle_service.NotifyPlayerLogin(player, *this);
+        return EPlayerBufferResult::Continue;
     }
     const bool account_only = request.mode == ClientAuthRequest::Mode::AccountLogin ||
                               request.mode == ClientAuthRequest::Mode::AccountRegister;
@@ -2677,6 +2711,23 @@ INetworkModule::EPlayerBufferResult INetworkModule::ApplyAuthentication(CPlayer&
 
     if (account_only)
     {
+        if (CPlayer* previous = FindReconnectablePlayer(account_name, &player))
+        {
+            std::string error;
+            if (!m_player_lifecycle_service.ReturnToStartMenu(*previous, error))
+            {
+                QueueAuthResult(player, EAuthResultCode::Failed, error);
+                return EPlayerBufferResult::Continue;
+            }
+            previous->SetRemoteAddress(player.GetRemoteAddress());
+            previous->AttachSocket(std::move(player.GetSocket()));
+            ResetSceneForStartMenu(*previous);
+            if (!commit_trusted_ip(*previous) ||
+                !QueueAuthResult(*previous, result_code, "Logged in", authentication) || !QueueInventory(*previous) ||
+                !FlushSendBuffer(*previous)) previous->DetachSocket();
+            m_auth_deadlines.erase(player.GetId());
+            return EPlayerBufferResult::RemovePendingPlayer;
+        }
         // 登录后的 CPlayer 持有账号和背包，显式入场前不生成身体。
         if (!commit_trusted_ip(player)) return EPlayerBufferResult::RequestedDisconnect;
         player.Authenticate(account_name);
@@ -2692,9 +2743,9 @@ INetworkModule::EPlayerBufferResult INetworkModule::ApplyAuthentication(CPlayer&
     {
         reconnect_player->SetRemoteAddress(player.GetRemoteAddress());
         reconnect_player->AttachSocket(std::move(player.GetSocket()));
-        CGameWorld* main = reconnect_player->GetWorld() ? reconnect_player->GetWorld() : m_server.GetMainWorld();
+        std::string resume_error;
         if (!reconnect_player->GetEntity() &&
-            (!main || !m_player_lifecycle_service.SpawnPlayer(*reconnect_player, *main, EPlayerSpawnReason::Login)))
+            !m_player_lifecycle_service.StartFromMenu(*reconnect_player, m_server, resume_error))
         {
             QueueAuthResult(*reconnect_player, EAuthResultCode::Failed, "Failed to enter world");
             FlushSendBuffer(*reconnect_player);
@@ -2763,10 +2814,21 @@ bool INetworkModule::InsertPlayer(std::unique_ptr<CPlayer> player)
     return true;
 }
 
+void INetworkModule::ResetSceneForStartMenu(CPlayer& player)
+{
+    DropQueuedSnapshots(player);
+    ResetSnapshotState(player);
+    m_pending_scene_syncs.erase(player.GetId());
+    m_feature_states.erase(player.GetId());
+    m_mob_info_budgets.erase(player.GetId());
+    player.m_logged_missing_entity = false;
+}
+
 void INetworkModule::ClearPlayersForRestore()
 {
     m_server.AccountLinks().ShutDown();
     m_feature_states.clear();
+    m_mob_info_budgets.clear();
     m_economy_replies.clear();
     for (const auto& player : m_players)
         if (player && player->IsTransitionActive()) throw std::logic_error("Cannot replace sessions during a transition");
@@ -3002,6 +3064,7 @@ void INetworkModule::DropPlayer(size_t index, const std::string& reason)
     m_players_by_id.erase(player.GetId());
     m_server.AccountLinks().CancelSession(player.SessionRef());
     m_feature_states.erase(player.GetId());
+    m_mob_info_budgets.erase(player.GetId());
     m_players.erase(m_players.begin() + index);
 }
 

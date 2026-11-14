@@ -424,10 +424,18 @@ export function drawDandelion(
   ctx.restore();
 }
 
-export function drawSandstorm(ctx, pos, radius, entityId, time) {
+function sandstormImage(summoned) {
+  if (!summoned) return baseImage("./assets/sandstorm.svg", "sandstorm", "plain");
+  // 只替换原图三层沙色，几何、描边透明度及动画参数共用普通沙尘暴。
+  return prepareSvgImage("./assets/sandstorm.svg", "garden-sandstorm-summoned-yellow", text =>
+    stripAnimatedSvg(text, "plain").replace(/#d5c7a6/gi, "#ead36e")
+      .replace(/#bfb295/gi, "#d2bc60").replace(/#a99e84/gi, "#bba651"));
+}
+
+export function drawSandstorm(ctx, pos, radius, entityId, time, summoned = false) {
   if (!(radius > 0) || !Number.isFinite(radius)) return;
 
-  const image = baseImage("./assets/sandstorm.svg", "sandstorm", "plain");
+  const image = sandstormImage(summoned);
   const basePhase = (entityId || 0) * 0.41;
   const t = time || 0;
   const layers = [
@@ -648,6 +656,7 @@ export function prepareGardenSprites() {
     ["portal", "portal", "raw"], ["firefly", "firefly-body", "firefly-body"],
     ["firefly_cyan", "firefly-cyan-body", "firefly-body"]])
     jobs.push(whenVisualReady(baseImage(`./assets/${name}.svg`, key, mode)));
+  jobs.push(whenVisualReady(sandstormImage(true)));
   svgParts("./assets/firefly.svg", "wings");
   jobs.push(PART_CACHE.get("wings:./assets/firefly.svg").ready);
   svgParts("./assets/firefly_cyan.svg", "wings");

@@ -2,6 +2,7 @@
 #include "mob_type.h"
 #include "petal_type.h"
 #include "rarity.h"
+#include "expansion_drop_rates.h"
 #include "tools.h"
 #include <algorithm>
 #include <cstddef>
@@ -1426,6 +1427,8 @@ inline void RegisterDropRates()
     CopyDropRateTable(EMobType::SoldierAnt, EPetalType::Wing, EMobType::MagicFirefly,
                       ToPetalType(EModPetalType::MagicLightning));
     RegisterDerivedSuperAndEternalDropRates();
+    // Expansion rows are appended after legacy derivation so existing rewards stay intact.
+    expansion_drop_rates::Register(RegisterDropRate);
 }
 
 inline const std::vector<SDropRate>& QueryDropRates(EMobType mob_type, ERarity rarity)

@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="zh-Hans"><head><meta charset="utf-8"><base href="/"><title>Cactus · 原 SVG 对照</title>
+<style>body{margin:0;background:#dfcfa5;color:#202b20;font:15px system-ui}header{padding:18px 24px;background:#24372d;color:#eef4df;display:flex;gap:24px;align-items:center}header strong{font-size:20px}main{max-width:1440px;margin:auto;padding:18px}p{line-height:1.5}canvas{display:block;width:100%;height:auto}code{font-size:12px}#status{margin-left:auto}</style></head>
+<body><header><strong>Cactus 原生尖刺核验</strong><span>同一套原始路径 · 固定世界尺寸</span><span id="status">加载原 SVG…</span></header>
+<main><p>上排：原始 Wiki SVG、程序生成 Common、两者叠加。尖刺使用前十个 <code>fill="#292929"</code> 的原始路径；不加描边，先画黑刺，再画绿色身体。该 SVG 没有内部尖刺或散点。</p>
+<canvas id="comparison" width="1320" height="1050"></canvas>
+<p id="geometry"></p><p><a href="./assets/expansion/mobs/cactus.svg">查看未经修改的原始 SVG</a> · <a href="./tools/expansion-preview.html">实体预览</a></p>
+<code id="source"></code></main><script type="module" src="./src/cactus_preview.js"></script></body></html>

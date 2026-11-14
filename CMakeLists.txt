@@ -5,7 +5,7 @@ if(POLICY CMP0091)
     # 旧子项目重设最低版本时也须沿用同一 CRT 策略。
     set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
 endif()
-project(FlorrBt VERSION 1.0.9)
+project(FlorrBt VERSION 1.1.4)
 include(cmake/MsvcIncludePrefix.cmake)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -149,7 +149,8 @@ if(FLORRBT_BUILD_RUNTIME_TESTS)
     enable_testing()
     add_test(NAME account_transactions COMMAND FlorrBt_AccountTests)
     set_tests_properties(account_transactions PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-    add_executable(FlorrBt_RuntimeTests tests/test_main.cpp tests/test_runtime_repairs.cpp)
+    add_executable(FlorrBt_RuntimeTests tests/test_main.cpp tests/test_runtime_repairs.cpp
+        tests/test_expansion_petals_server.cpp tests/test_expansion_mobs_runtime.cpp tests/test_expansion_rewards.cpp)
     target_include_directories(FlorrBt_RuntimeTests PRIVATE src tests)
     target_link_libraries(FlorrBt_RuntimeTests PRIVATE ${PROJECT_NAME}_ServerCore)
     target_sources(FlorrBt_RuntimeTests PRIVATE src/Server/commands.cpp)

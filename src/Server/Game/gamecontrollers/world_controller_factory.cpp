@@ -6,6 +6,7 @@
 #include "pvp_controller.h"
 #include "sandbox_controller.h"
 #include "waitingcontroller.h"
+#include "../controllers/termite_mound_controller.h"
 #include "../../../Engine/logger.h"
 #include <stdexcept>
 
@@ -15,6 +16,7 @@ std::unique_ptr<IGameController> CreateWorldController(std::string_view snapshot
     try
     {
         if (snapshot_key == world_controller_keys::open) return std::make_unique<COpenController>();
+        if (snapshot_key == "world_controller.termite_mound") return CreateTermiteMoundController(params);
         if (snapshot_key == "world_controller.weather_diurnal_open") return std::make_unique<COpenController>();
         if (snapshot_key == world_controller_keys::waiting) return std::make_unique<CWaitingController>();
         if (snapshot_key == world_controller_keys::mutable_terrain)

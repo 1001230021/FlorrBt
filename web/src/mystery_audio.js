@@ -33,7 +33,12 @@ export function createMysteryAudio(options = {}) {
   );
   const playerEntityType = options.playerEntityType;
   const douliPetalType = options.douliPetalType;
-  const audioFactory = options.audioFactory || ((source) => new Audio(source));
+  const audioFactory = options.audioFactory || ((source) => {
+    const audio = new Audio();
+    audio.preload = "none";
+    audio.src = source;
+    return audio;
+  });
   const setTimer = options.setTimer || globalThis.setTimeout.bind(globalThis);
   const clearTimer =
     options.clearTimer || globalThis.clearTimeout.bind(globalThis);
@@ -339,7 +344,8 @@ function entityPosition(entity) {
 
 function prepareAudio(audio, loop, volume) {
   audio.loop = loop;
-  audio.preload = "auto";
+  // 彩蛋音频只在真正触发播放时获取，不与登录和首屏地图争抢带宽。
+  audio.preload = "none";
   audio.volume = volume;
   return audio;
 }

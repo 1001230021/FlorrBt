@@ -44,6 +44,7 @@ struct CDamageData
 };
 
 class CMobBase;
+float GetExpansionArmorReduction(const CMobBase& target);
 bool TrySharePsionicDamage(CMobBase* receiver, float dmg, CEntity* attacker, EDamageType dmg_type);
 bool ShouldBlockDiggingDamage(CMobBase* receiver, CEntity* attacker, EDamageType dmg_type);
 
@@ -87,6 +88,7 @@ class CMobBase : public CEntity
     void SynchronizeEnvironment(std::optional<florrbt::Vector2f> movement_start = std::nullopt);
     void SynchronizeEnvironmentAfterDisplacement();
     void IntegrateMovement(float dt);
+    void RetreatFrom(const florrbt::Vector2f& source, float dt, float speed_multiplier = 1.f);
     void SetShortcutContact(bool touching);
     void RestoreShortcutContact(bool touching, float probe_radius = 0.f)
     {
@@ -100,6 +102,24 @@ class CMobBase : public CEntity
     virtual void MoveTowards(const florrbt::Vector2f& target_pos, float dt, float target_radius,
                              float full_speed_distance);
     void ApplyDamageDirect(float dmg, CEntity* attacker, EDamageType damage_type = EDamageType::Normal);
+    void ApplyArmorBreak(float amount, float seconds)
+    {
+        if (!std::isfinite(amount) || !std::isfinite(seconds) || amount <= 0.f || seconds <= 0.f) return;
+        m_armor_break = std::max(m_armor_break, amount);
+        m_armor_break_timer = std::max(m_armor_break_timer, seconds);
+    }
+    void AddArmorBreak(float amount, float seconds)
+    {
+        if (!std::isfinite(amount) || !std::isfinite(seconds) || amount <= 0.f || seconds <= 0.f) return;
+        const double previous = m_armor_break_timer > 0.f ? m_armor_break : 0.f;
+        m_armor_break = static_cast<float>(std::min(previous + amount, static_cast<double>(std::numeric_limits<float>::max())));
+        m_armor_break_timer = std::max(m_armor_break_timer, seconds);
+    }
+    float CombatArmor(float armor) const
+    { return armor - (m_armor_break_timer > 0.f ? m_armor_break : 0.f) - GetExpansionArmorReduction(*this); }
+    void CaptureExpansionCombatSnapshot(CSnapshotWriter&) const;
+    void RestoreExpansionCombatSnapshot(const CSnapshotReader&);
+    void TransferCombatStatesTo(CMobBase& destination);
 
     virtual const SMobStats* GetBaseStats() const = 0;
     virtual const SMobStats* GetFinalStats() const = 0;
@@ -258,6 +278,7 @@ class CMobBase : public CEntity
     int m_control_return_team = 0;
     float m_inactive_seconds = 0.f;
     bool m_naturally_spawned = false;
+    float m_armor_break = 0.f, m_armor_break_timer = 0.f;
 };
 
 template <typename TStats = SMobStats> class CMob : public CMobBase
@@ -291,7 +312,7 @@ template <typename TStats = SMobStats> class CMob : public CMobBase
     void OnTakeDamage(float dmg, CEntity* attacker, EDamageType dmg_type) override
     {
         if (ShouldBlockDiggingDamage(this, attacker, dmg_type)) return;
-        if (dmg_type == EDamageType::Normal) dmg = std::max(0.f, dmg - m_base_stats.armor);
+        if (dmg_type == EDamageType::Normal) dmg = std::max(0.f, dmg - CombatArmor(m_base_stats.armor));
         if (dmg <= 0.f) return;
         if (TrySharePsionicDamage(this, dmg, attacker, dmg_type)) return;
 
@@ -481,7 +502,7 @@ class CMultiSegmentBodyMob : public CMob<TStats>, public IMultiSegmentBodyMob
     CMobBase* ResolveRoot() const { return ResolveMultiSegmentRoot(this->GameWorld(), m_root_ref); }
     bool IsDead() const override
     {
-        if (m_root_ref.IsValid())
+        if (m_root_ref.IsValid() && SharesMultiSegmentRootHealth(*this))
         {
             const auto* root = ResolveRoot();
             if (!root || root->IsDead()) return true;
@@ -544,6 +565,7 @@ class IAttackableMob
     virtual void SetAttacking(bool attacking) = 0;
     virtual void SetDefending(bool defending) = 0;
     virtual bool TryAttack(CEntity* target) = 0;
+    virtual bool TryAttackInDirection(florrbt::Vector2f) { return TryAttack(nullptr); }
 
     void ClearAttackState()
     {

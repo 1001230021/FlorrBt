@@ -98,3 +98,12 @@ export function stepEntityGait(entity, dt, now, snapshotInterval = 0.05) {
   const current = entity.motionBlend || 0;
   entity.motionBlend = current + (target - current) * (1 - Math.exp(-(target > current ? 18 : 14) * dt));
 }
+
+// 两种观察视图使用同一份位置采样估算动作强度；这里只驱动动画，不外推位置。
+export function sampleEntityVelocity(entity,snap,previousSnapshot) {
+  if(!entity||!snap?.pos||!previousSnapshot?.pos)return;
+  const dt=Math.max(.005,(entity.snapshotAt||0)-(entity.lastSnapshotAt||0));
+  const sample={x:(snap.pos.x-previousSnapshot.pos.x)/dt,y:(snap.pos.y-previousSnapshot.pos.y)/dt};
+  const previous=entity.snapshotVelocity||sample,blend=clientRuntimeConfig.entitySnapshotVelocityBlend;
+  entity.snapshotVelocity={x:previous.x+(sample.x-previous.x)*blend,y:previous.y+(sample.y-previous.y)*blend};
+}

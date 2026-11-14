@@ -1,4 +1,9 @@
 import { dom, state } from "./app_context.js";
+import { createVirtualRows } from "./virtual_rows.js";
+import { mobInfo } from './codex_mob_info.js';
+import { renderMobStats } from './mob_info_view.js';
+import { mobPresentations, presentationImage } from './entity_presentation.js';
+import { nazarGuardSeconds } from './expansion_petal_info.js';
 import {
   antEggMobType,
   antHoleType,
@@ -77,8 +82,31 @@ let detailContentKey = "";
 let detailLoot = null;
 let detailHideTimer = null;
 const proceduralIcons = new Map();
+let codexRows = null;
+let detailSelection = null;
+let detailStats = null;
+
+mobInfo.subscribe(() => {
+  if (!detailSelection || !detailStats) return;
+  renderMobStats(detailStats, mobInfo.get(detailSelection.mobType, detailSelection.rarity), t);
+  positionCodexDetail(detailSelection.cell);
+});
+
+function positionCodexDetail(cell) {
+  const rect = cell.getBoundingClientRect();
+  const detailWidth = codexDetail.offsetWidth || 340;
+  let x = rect.right + 8;
+  if (x + detailWidth > window.innerWidth - 8) x = Math.max(8, rect.left - detailWidth - 8);
+  let y = rect.top;
+  if (y + (codexDetail.offsetHeight || 120) > window.innerHeight - 8)
+    y = Math.max(8, window.innerHeight - (codexDetail.offsetHeight || 120) - 8);
+  codexDetail.style.left = `${x}px`;
+  codexDetail.style.top = `${y}px`;
+}
 
 function codexMobImage(mobType) {
+  const presentation = mobPresentations.get(mobType);
+  if (presentation) return presentationImage(presentation);
   const iconName = codexMobIcons[mobType];
   if (iconName) return assetImage(`./assets/${iconName}`);
   if (![rockType, dummyType, titanType].includes(mobType)) return null;
@@ -117,9 +145,9 @@ export function bindCodexDetailEvents() {
   codexPanel.addEventListener('pointerdown', event => {
     if (event.pointerType === 'touch') moveCodexDetail(event);
   });
-  codexPanel.addEventListener('pointerleave', scheduleHideCodexDetail);
+  codexPanel.addEventListener('pointerleave', event => { if (event.pointerType !== 'touch') scheduleHideCodexDetail(); });
   codexDetail.addEventListener('pointerenter', keepCodexDetail);
-  codexDetail.addEventListener('pointerleave', scheduleHideCodexDetail);
+  codexDetail.addEventListener('pointerleave', event => { if (event.pointerType !== 'touch') scheduleHideCodexDetail(); });
   codexGrid.addEventListener('scroll', hideCodexDetail);
   window.addEventListener('resize', hideCodexDetail);
   document.addEventListener('pointerdown', event => {
@@ -128,6 +156,7 @@ export function bindCodexDetailEvents() {
 }
 
 export const codexMobOrder = [
+  ...mobPresentations.keys(),
   beetleType, bandageBeetleType, normalLadybugType, mechaFlowerType, normalFlowerType,
   soldierAntType, soldierFireAntType, soldierTermiteType, summonedBeetleType,
   summonedSoldierAntType, beeType, hornetType, bumbleBeeType, rockType, bubbleType,
@@ -152,11 +181,16 @@ export function codexKillCount(mobType, rarity) {
   return count;
 }
 
-export function codexMobDescription(mobType) {
+export function codexMobDescription(mobType, rarity = 0) {
   const fallback = MobNames[mobType] || "Mob" + mobType;
-  return t(`codex.descriptions.${translationSlug(fallback)}`, {}, {
+  const description = t(`codex.descriptions.${translationSlug(fallback)}`, {}, {
     defaultValue: "",
   });
+  const entry = mobPresentations.get(mobType);
+  if (!entry) return description;
+  if (entry.key === 'nazar_beetle') return `${description} Guard: ${nazarGuardSeconds(rarity)}s. Super 0.5s; Eternal/Unique 1s; Primordial 3s. Ultra and below, and Exotic: disabled.`.trim();
+  const extra = entry.key === 'tomb' ? 'After death, leaves a decorative client-only tomb with no collision. ' : '';
+  return `${description} ${extra}Exotic can use all rarity skills; its normal stats are unchanged.`.trim();
 }
 
 export function codexKey(mobType, rarity) {
@@ -169,6 +203,7 @@ export function toggleCodex(force) {
   if (next === state.codexOpen) return next;
   state.codexOpen = next;
   transitionPanel(codexPanel, state.codexOpen);
+  codexRows?.setVisible(next);
   codexBtn?.setAttribute("aria-pressed", String(state.codexOpen));
   if (state.codexOpen) {
     toggleBackpack(false);
@@ -189,20 +224,26 @@ export function codexKilledMobTypes() {
 }
 
 export function renderCodexPanel() {
-  if (!state.codexOpen || !codexGrid) return;
-  // 只更新图鉴格子，保留滚动条及其观察者，避免留下脱离文档的节点。
-  const previous = new Map(Array.from(codexGrid.children)
-    .filter(cell => cell.classList.contains("codex-cell"))
-    .map(cell => [cell.dataset.codexKey, cell]));
+  if (!codexGrid) return;
+  if (!state.codexOpen) { codexRows?.setVisible(false); return; }
   codexGrid.style.setProperty("--codex-columns", String(codexRarityOrder.length));
-  const ordered = [];
+  if (!codexRows) codexRows = createVirtualRows({ root: codexGrid, itemClass: "codex-cell card-base",
+    isOpen: () => state.codexOpen,
+    keyOf: item => `${item.mobType}:${item.rarity}`,
+    createGroup: () => ({ element: codexGrid, grid: codexGrid }),
+    createItem(item) {
+      const cell = document.createElement("button");
+      cell.type = "button";
+      cell.dataset.codexKey = `${item.mobType}:${item.rarity}`;
+      cell.dataset.mobType = String(item.mobType); cell.dataset.rarity = String(item.rarity);
+      return { element: cell };
+    },
+    updateItem: updateCodexCell,
+  });
+  const items = [];
   const mobTypes = codexKilledMobTypes().sort((a, b) =>
     mobTypeName(a).localeCompare(mobTypeName(b)),
   );
-  if (mobTypes.length === 0) {
-    for (const cell of previous.values()) cell.remove();
-    return;
-  }
   // 横轴稀有度共 11 列，纵轴按名称排列生物，跳过无击杀记录的行。
   for (const mobType of mobTypes) {
     let anyKill = false;
@@ -214,62 +255,51 @@ export function renderCodexPanel() {
     }
     if (!anyKill) continue;
     for (const rarity of codexRarityOrder) {
-      const count = codexKillCount(mobType, rarity);
-      const key = `${mobType}:${rarity}`;
-      let cell = previous.get(key);
-      previous.delete(key);
-      if (!cell) cell = document.createElement("button");
-      cell.dataset.codexKey = key;
-      cell.setAttribute('aria-label', `${mobTypeName(mobType)} · ${rarityName(rarity)}`);
-      ordered.push(cell);
-      if (cell.dataset.killCount === String(count)) continue;
-      cell.dataset.killCount = String(count);
-      // 更新数量时保留图片节点，避免背景闪现。
-      if (count <= 0) cell.replaceChildren();
-      cell.className = `codex-cell card-base${count > 0 ? "" : " empty"}`;
-      cell.type = "button";
-      cell.dataset.mobType = String(mobType);
-      cell.dataset.rarity = String(rarity);
-      if (count > 0) {
-        const base = petalBaseImage(rarity);
-        if (base && !cell.querySelector(".card-bg-layer")) {
-          const baseLayer = document.createElement("img");
-          assignVisualImage(baseLayer, base);
-          baseLayer.className = "card-bg-layer";
-          baseLayer.alt = "";
-          baseLayer.draggable = false;
-          cell.appendChild(baseLayer);
-        }
-        if (!cell.querySelector(".card-icon-layer")) {
-          const image = codexMobImage(mobType);
-          if (image) {
-            const iconLayer = document.createElement("img");
-            assignVisualImage(iconLayer, image);
-            iconLayer.className = "card-icon-layer";
-            iconLayer.alt = "";
-            iconLayer.decoding = "async";
-            iconLayer.draggable = false;
-            cell.appendChild(iconLayer);
-          }
-        }
-        if (count > 1) {
-          const badge = cell.querySelector(".petal-count") || document.createElement("span");
-          badge.className = "petal-count";
-          badge.textContent = `x${formatShortCount(count)}`;
-          cell.appendChild(badge);
-        } else cell.querySelector(".petal-count")?.remove();
-      }
+      items.push({ mobType, rarity, count: codexKillCount(mobType, rarity) });
     }
   }
-  for (const cell of previous.values()) cell.remove();
-  let cursor = codexGrid.firstElementChild;
-  for (const cell of ordered) {
-    if (cell === cursor) cursor = cursor.nextElementSibling;
-    else codexGrid.insertBefore(cell, cursor);
+  codexRows.setVisible(true);
+  codexRows.render([{ key: "codex", items }]);
+}
+
+function updateCodexCell(record, { mobType, rarity, count }, prepare) {
+  const cell = record.element;
+  const label = `${mobTypeName(mobType)} · ${rarityName(rarity)}`;
+  if (cell.getAttribute("aria-label") !== label) cell.setAttribute("aria-label", label);
+  if (cell.dataset.killCount === String(count)) return true;
+  // Creating native image layers is budgeted, while live badge changes remain synchronous.
+  if (count > 0 && !(Number(cell.dataset.killCount) > 0) && !prepare) return false;
+  cell.dataset.killCount = String(count);
+  if (count <= 0) cell.replaceChildren();
+  cell.className = `codex-cell card-base${count > 0 ? "" : " empty"}`;
+  if (count > 0) {
+    if (!cell.querySelector(".card-bg-layer")) {
+      const base = petalBaseImage(rarity);
+      if (base) {
+        const layer = document.createElement("img");
+        assignVisualImage(layer, base); layer.className = "card-bg-layer";
+        layer.alt = ""; layer.draggable = false; cell.appendChild(layer);
+      }
+    }
+    if (!cell.querySelector(".card-icon-layer")) {
+      const resource = codexMobImage(mobType);
+      if (resource) {
+        const layer = document.createElement("img");
+        assignVisualImage(layer, resource); layer.className = "card-icon-layer";
+        layer.alt = ""; layer.decoding = "async"; layer.draggable = false; cell.appendChild(layer);
+      }
+    }
+    if (count > 1) {
+      let badge = cell.querySelector(".petal-count");
+      if (!badge) { badge = document.createElement("span"); badge.className = "petal-count"; cell.appendChild(badge); }
+      badge.textContent = `x${formatShortCount(count)}`;
+    } else cell.querySelector(".petal-count")?.remove();
   }
+  return true;
 }
 
 export const codexMobIcons = {
+  ...Object.fromEntries([...mobPresentations].map(([id, entry]) => [id, entry.asset.replace('./assets/', '')])),
   [beetleType]: "beetle.svg",
   [bandageBeetleType]: "bandage_beetle.svg",
   [normalLadybugType]: "normal_ladybug.svg",
@@ -335,9 +365,11 @@ export function moveCodexDetail(event) {
   }
 
   const loot = state.codexLoot.get(codexKey(mobType, rarity)) || null;
+  detailSelection = { mobType, rarity, cell };
+  mobInfo.select(mobType, rarity);
   keepCodexDetail();
   const name = mobTypeName(mobType);
-  const description = codexMobDescription(mobType);
+  const description = codexMobDescription(mobType, rarity);
   const contentKey = `${mobType}:${rarity}:${count}:${name}:${rarityName(rarity)}:${description}`;
   // 同一卡片上移动只改提示位置，不重复重建全部掉落卡。
   if (contentKey !== detailContentKey || loot !== detailLoot) {
@@ -359,6 +391,11 @@ export function moveCodexDetail(event) {
     desc.className = "codex-detail-desc";
     desc.textContent = description;
     codexDetail.appendChild(desc);
+
+    detailStats = document.createElement('div');
+    detailStats.className = 'codex-stats';
+    renderMobStats(detailStats, mobInfo.get(mobType, rarity), t);
+    codexDetail.appendChild(detailStats);
 
     if (loot?.length > 0) {
       const byPetal = new Map();
@@ -389,19 +426,13 @@ export function moveCodexDetail(event) {
   }
 
   setAnimatedVisibility(codexDetail, true, { duration: 140 });
-  const rect = cell.getBoundingClientRect();
-  const detailWidth = codexDetail.offsetWidth || 340;
-  let x = rect.right + 8;
-  if (x + detailWidth > window.innerWidth - 8) x = Math.max(8, rect.left - detailWidth - 8);
-  let y = rect.top;
-  if (y + (codexDetail.offsetHeight || 120) > window.innerHeight - 8)
-    y = Math.max(8, window.innerHeight - (codexDetail.offsetHeight || 120) - 8);
-  codexDetail.style.left = `${x}px`;
-  codexDetail.style.top = `${y}px`;
+  positionCodexDetail(cell);
 }
 
 export function hideCodexDetail() {
   keepCodexDetail();
+  mobInfo.clearSelection();
+  detailSelection = null;
   setAnimatedVisibility(codexDetail, false, { duration: 120 });
 }
 

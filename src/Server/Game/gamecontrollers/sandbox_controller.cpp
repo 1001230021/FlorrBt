@@ -175,7 +175,8 @@ void CSandboxController::PruneAdmins(CGameWorld& world)
     const auto* context = world.GameContext();
     std::erase_if(m_admin_sessions, [&](const auto& entry) {
         CPlayer* member = context ? context->PlayerDirectory().FindPlayerById(entry.first) : nullptr;
-        return !member || member->SessionGeneration() != entry.second || !IsMember(world, *member);
+        return !member || member->SessionGeneration() != entry.second || !member->IsAuthenticated() ||
+            member->GetAffiliationWorld() != &world || !member->HasIsolatedProgress();
     });
 }
 
@@ -187,8 +188,9 @@ void CSandboxController::OnPlayerArrivalCommitted(CGameWorld& world, CPlayer& pl
         m_admin_sessions[player.GetId()] = player.SessionGeneration();
 }
 
-void CSandboxController::OnPlayerDepartureCommitted(CGameWorld&, CPlayer& player, CEntity*)
+void CSandboxController::OnPlayerDepartureCommitted(CGameWorld& world, CPlayer& player, CEntity*)
 {
+    if (player.GetAffiliationWorld() == &world) return;
     if (IsAdmin(player)) m_admin_sessions.erase(player.GetId());
 }
 

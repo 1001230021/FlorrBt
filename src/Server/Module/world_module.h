@@ -30,7 +30,12 @@ class IWorldModule : public IModule
     bool Init() override;
     void Tick(float dt) override;
     bool DeferWorldTransfer(const SDeferredWorldTransfer& request);
-    bool IsSimulationActive() const { return m_simulating_worlds || !m_deferred_transfers.empty(); }
+    bool EnterMountedWorld(CPlayer&, const SEntityHandle& entrance);
+    bool RequestCloseMountedWorld(SWorldHandle child, bool completed = true);
+    bool HasMountedWorldForEntrance(const SEntityHandle& entrance) const;
+    CGameWorld* AffiliationWorld(CGameWorld& world) const;
+    bool IsSimulationActive() const
+    { return m_simulating_worlds || !m_deferred_transfers.empty() || !m_mount_entries.empty() || !m_mount_closes.empty(); }
     void ShutDown() override;
     const std::vector<std::unique_ptr<CGameWorld>>& GetWorlds() const { return m_worlds; }
     CGameWorld* GetMainWorld() const;
@@ -74,6 +79,15 @@ class IWorldModule : public IModule
         std::uint32_t main_world = SWorldRef::invalid_id;
         std::vector<SWorldBlueprint> worlds;
         std::vector<SRoomBlueprint> rooms;
+        struct SMount
+        {
+            SWorldHandle parent, child;
+            SEntityHandle entrance;
+            florrbt::Vector2f return_position{};
+            std::vector<SPlayerSessionRef> participants;
+            float empty_seconds = 0.f;
+        };
+        std::vector<SMount> mounts;
     };
     STopologySnapshot CaptureTopology() const;
     bool ValidateTopology(const STopologySnapshot& snapshot, std::string& error) const;
@@ -85,10 +99,17 @@ class IWorldModule : public IModule
     void UpdateRoomLifecycle(float dt);
     void DestroyRoom(int room_code);
     void DestroyRoomWaitingWorld(int room_code);
+    void UpdateMountedWorlds(float dt);
+    std::size_t AffiliatedPlayerCount(const CGameWorld&) const;
 
     std::vector<std::unique_ptr<CGameWorld>> m_worlds;
     bool m_simulating_worlds = false;
     std::vector<SDeferredWorldTransfer> m_deferred_transfers;
+    struct SMountEntryRequest { SPlayerSessionRef player; SEntityHandle entrance; };
+    struct SMountCloseRequest { SWorldHandle child; bool completed; };
+    std::vector<SMountEntryRequest> m_mount_entries;
+    std::vector<SMountCloseRequest> m_mount_closes;
+    std::unordered_map<std::uint32_t, STopologySnapshot::SMount> m_mounts;
     SWorldRef m_main_world_ref;
     std::unordered_map<int, SWorldRef> m_rooms;
     std::unordered_map<int, SWorldRef> m_room_waiting_worlds;

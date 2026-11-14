@@ -18,6 +18,8 @@ class CPetal;
 class CPetalPrototype;
 class CPetalSlot;
 
+enum class EPetalDamageStage { BeforeMitigation, Absorb, Defer, AfterDamage };
+
 enum class EPetalBonusMode
 {
     AliveOnly,
@@ -79,7 +81,15 @@ class CPetalBehavior
     virtual void OnTick(CPetal* owner, ERarity rarity, CFlower* flower, float dt) = 0;
     virtual void OnFlowerTakeDamage(CPetal* owner, ERarity rarity, CFlower* flower, float& dmg, EDamageType damage_type,
                                     CEntity* attacker) = 0;
+    virtual EPetalDamageStage GetFlowerDamageStage() const { return EPetalDamageStage::BeforeMitigation; }
+    // 同阶段按优先级升序调用；闪避先于有限次数减伤，专属吸收先于通用吸收。
+    virtual int GetFlowerDamagePriority() const { return 0; }
+    virtual EDamageType GetPetalDamageType(const CPetal*) const { return EDamageType::Normal; }
     virtual void OnPetalHit(CPetal*, ERarity, CEntity*, float&) {}
+    // 结算后传入实际扣除生命值（排除过量伤害），只通知造成该次伤害的花瓣。
+    virtual void OnPetalDamageDealt(CPetal*, ERarity, CFlower*, CEntity*, float, EDamageType) {}
+    // 最后一击确认后通知击杀者所有有效花瓣，不以目标移除代替击杀事件。
+    virtual void OnFlowerKilledEntity(CPetal*, ERarity, CFlower*, CEntity*) {}
     virtual void OnPetalSpawned(CPetal* owner, ERarity rarity, CFlower* flower) = 0;
     virtual void OnPetalCleared(CPetal*, ERarity, CFlower*) {}
     virtual void OnPetalDestroyed(CPetal* owner, ERarity rarity, CFlower* flower) = 0;

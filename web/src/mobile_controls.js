@@ -15,6 +15,18 @@ export function getJoystickVector(dx, dy, radius, deadzone = 6) {
   return { x: dx / length * strength, y: dy / length * strength };
 }
 
+// Call after an explicit selection change, never on every snapshot: a user may
+// be scrolling to another slot. Only the row moves; selection remains game-owned.
+export function revealMobileSlot(slot) {
+  if (!document.body.classList.contains("mobile-ui")) return;
+  const row = slot?.closest(".slot-row");
+  if (!row || row.clientWidth <= 0) return;
+  const bounds = row.getBoundingClientRect(), card = slot.getBoundingClientRect();
+  const delta = card.left < bounds.left ? card.left - bounds.left
+    : card.right > bounds.right ? card.right - bounds.right : 0;
+  if (delta) row.scrollLeft = Math.max(0, Math.min(row.scrollWidth - row.clientWidth, row.scrollLeft + delta));
+}
+
 function isMobileInputMode() {
   return !!window.matchMedia?.("(pointer: coarse)")?.matches || window.innerWidth <= 720;
 }
@@ -75,10 +87,13 @@ export function createMobileControls({ isUiTarget, movementSurface, onAction, on
   const usesMobileLayout = () => mode !== "off" && (mode === "on" || isMobileInputMode());
   const isActive = () => enabled && usesMobileLayout();
   const canPlay = () => isActive() && !blocked && !slotMenuOpen;
+  // Inventory editing is allowed while gameplay remains blocked by its panel.
+  const canEditSlots = () => isActive() && (!blocked || document.body.classList.contains("mobile-inventory-open"));
 
   function closeSlotMenu() {
     slotMenuOpen = false; slotMenu.classList.add("hidden");
     root.classList.remove("menu-open");
+    slotMenu.replaceChildren();
   }
 
   function runAction(action) {
@@ -114,7 +129,6 @@ export function createMobileControls({ isUiTarget, movementSurface, onAction, on
 
   function updateVisibility() {
     const layout = usesMobileLayout(), active = enabled && layout;
-    document.body.style.setProperty("--mob-scale", String(Math.max(0.566, Math.min(0.848, window.innerWidth / 678))));
     root.classList.toggle("force-mobile", mode === "on");
     document.body.classList.toggle("mobile-mode-forced", active && mode === "on");
     document.body.classList.toggle("mobile-ui", layout);
@@ -216,16 +230,22 @@ export function createMobileControls({ isUiTarget, movementSurface, onAction, on
     setBlocked(value) {
       if (blocked === !!value) return;
       blocked = !!value; root.classList.toggle("gameplay-blocked", blocked);
-      if (blocked) { closeSlotMenu(); reset(); }
+      if (blocked) {
+        if (!document.body.classList.contains("mobile-inventory-open")) closeSlotMenu();
+        reset();
+      }
     },
+    closeSlotActions: closeSlotMenu,
     showSlotActions({ title, onSwap, onRemove }) {
-      if (!canPlay()) return;
+      if (!canEditSlots() || slotMenuOpen) return;
       closeSlotMenu(); reset(); slotMenuOpen = true;
-      slotMenu.replaceChildren();
       const heading = document.createElement("strong"); heading.textContent = title; slotMenu.appendChild(heading);
       for (const [label, callback] of [["slotSwap", onSwap], ["unequip", onRemove], ["cancel", null]]) {
         const button = createButton(`ui.mobile.${label}`, "mobile-menu-button");
-        button.addEventListener("click", () => { closeSlotMenu(); callback?.(); });
+        button.addEventListener("click", () => {
+          if (!slotMenuOpen || !canEditSlots()) return;
+          closeSlotMenu(); callback?.();
+        });
         slotMenu.appendChild(button);
       }
       slotMenu.classList.remove("hidden"); root.classList.add("menu-open");

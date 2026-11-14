@@ -2,7 +2,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { createMapChunkCache } from "../web/src/map_chunk_cache.js";
+import { createMapChunkCache, getMapRasterBounds } from "../web/src/map_chunk_cache.js";
+import * as geometry from "../web/src/map_geometry.js";
+import { createMapResourceCache } from "../web/src/map_resources.js";
+import { prepareMapGeometry } from "../web/src/map_geometry_jobs.js";
+import { enqueuePreparation } from "../web/src/preparation_queue.js";
+import { sceneRasterBudget } from "../web/src/raster_budget.js";
 import { mapLayerRole, shortcutReveal } from "../web/src/terrain_rules.js";
 import { drawRasterImage } from "../web/src/map_raster_geometry.js";
 
@@ -20,7 +25,7 @@ class FakeImage {
   async decode() {}
 }
 const scope = {
-  createMapChunkCache,
+  ...geometry, createMapChunkCache, getMapRasterBounds,prepareMapGeometry,enqueuePreparation,sceneRasterBudget,AbortController,
   mapLayerRole, shortcutReveal, drawRasterImage,
   loadVisualImage: src => { const image = new FakeImage(); image.src = src; return image; },
   whenVisualReady: async image => image.complete && image.naturalWidth > 0,
@@ -37,6 +42,7 @@ const scope = {
     return { ok: data !== undefined, status: data === undefined ? 404 : 200, json: async () => structuredClone(data) };
   },
 };
+scope.loadMapResource=createMapResourceCache({fetcher:scope.fetch}).load;
 const { createMapRenderer, normalizeMapPath } = vm.runInNewContext(`${source}\n;({createMapRenderer, normalizeMapPath})`, scope);
 for (const [input, expected] of [
   [undefined, ""], ["", ""], ["   ", ""],
@@ -80,6 +86,7 @@ const raceScope = { ...scope, fetch: async path => {
   if (path === "/data/maps/garden.tmj" && ++mapRequests === 1) await firstGate;
   return scope.fetch(path);
 } };
+raceScope.loadMapResource=createMapResourceCache({fetcher:raceScope.fetch}).load;
 const { createMapRenderer: createRaceRenderer } = vm.runInNewContext(`${source}\n;({createMapRenderer})`, raceScope);
 const raceState = newState();
 const raceRenderer = createRaceRenderer({ state: raceState, worldScale: () => 1, worldToScreen: p => p });
@@ -143,3 +150,23 @@ assert.equal(gridRenderer.applyTerrainDelta(0, 1, 0, 0), false);
 assert.equal(grid.terrainRevision, 1);
 gridRenderer.dispose();
 console.log("PASS terrain coordinate validation and successful-mutation revision");
+
+// 未使用的资源不能阻断首屏；辅助数据更新不能把旧房间的修改写回基线。
+resources.set('/data/maps/lazy.tmj',mapFixture);
+resources.set('/data/tiles/tileset.tsj',{tiles:[
+  {id:0,image:'grass.svg',imagewidth:16,imageheight:16,objectgroup:{objects:[{x:0,y:0,width:16,height:16}]}},
+  {id:9,image:'unused-broken.svg',imagewidth:16,imageheight:16},
+]});
+const lazyState=newState();
+const lazyRenderer=createMapRenderer({state:lazyState,worldScale:()=>1,worldToScreen:p=>p});
+const a=await lazyRenderer.loadMap('lazy');
+assert(a);assert(!imagePaths.some(p=>p.includes('unused-broken')));
+lazyRenderer.applyWallRemove({x:0,y:0},{x:16,y:16});
+let attempts=0;
+while((!a.geometryReady || a.geometryPending) && attempts++<100)await new Promise(r=>setTimeout(r,5));
+assert.equal(a.collisionWalls.length,0);
+const b=await lazyRenderer.loadMap('lazy',{freshInstance:true});
+await b.geometryReadyPromise;
+assert.equal(b.collisionWalls.length,1,'fresh room retains untouched wall baseline');
+lazyRenderer.dispose();assert.equal(a._disposed,true);
+console.log('PASS unused assets do not block entry, pending geometry preserves wall removals and fresh-room baselines');

@@ -1,6 +1,6 @@
 // 积分角速度，避免速度变化使肢体相位跳变；同一时间各绘制通道共享姿态。
 const TAU = Math.PI * 2;
-const phases = new Map();
+let phases = new Map();
 const MAX_ENTITIES = 2048;
 
 export function getSpritePhase(entityId, channel, time, rate, offset = 0) {
@@ -30,5 +30,9 @@ export function getLimbMotionAmount(motion) {
   return value < 0.12 ? 0 : value;
 }
 
-export function clearSpriteMotion(entityId) { phases.delete(entityId); }
+export function createSpriteMotionScope() { return new Map(); }
+export function withSpriteMotionScope(scope,draw) {
+  const previous=phases;try{phases=scope;return draw();}finally{phases=previous;}
+}
+export function clearSpriteMotion(entityId,scope=phases) { scope.delete(entityId); }
 export function resetSpriteMotion() { phases.clear(); }

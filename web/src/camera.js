@@ -2,6 +2,7 @@ import { state, ui } from "./app_context.js";
 import { normalizeViewZoomPercent } from "./client_config.js";
 import { clamp } from "./protocol.js";
 import { stepRenderZoom } from "./render_timing.js";
+import { radiusForViewZoom } from "./view_zoom.js";
 
 // 相机纯数学：缩放、坐标转换和缓动；模拟及画布尺寸分别由其他模块管理。
 export {
@@ -59,7 +60,7 @@ export function effectiveViewRadius() {
   if (!Number.isFinite(serverRadius) || serverRadius <= 0) return 0;
   const deathFocus = clamp(Number(state.deathViewFactor) || 1, 0.45, 1);
   const zoom = Number.isFinite(state.renderViewZoomPercent) ? state.renderViewZoomPercent : viewZoomPercent();
-  return serverRadius * (zoom / 100) * deathFocus;
+  return radiusForViewZoom(serverRadius, zoom) * deathFocus;
 }
 
 let cachedScale = 1, cachedWidth, cachedHeight, cachedRadius, cachedZoom, cachedZoomTarget, cachedDeath;

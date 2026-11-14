@@ -4,7 +4,7 @@ import { slotHasItem, state } from "./app_context.js";
 import { worldToScreen } from "./camera.js";
 import { stepFlowerFace } from "./flower_renderer.js";
 import { clientRuntimeConfig } from "./client_config.js";
-import { stepEntityAppearance, stepEntityGait } from "./entity_motion.js";
+import { stepEntityAppearance, stepEntityGait, sampleEntityVelocity } from "./entity_motion.js";
 import { clearSpriteMotion } from "./sprite_motion.js";
 import { beginDeathMotion, stepDeathMotion, getDeathTilt, stepDeathViewFactor } from "./death_motion.js";
 import {
@@ -27,7 +27,6 @@ import {
 
 // 位置只向最新权威快照插值；没有输入预测、速度外推或延迟追帧。
 const {
-  entitySnapshotVelocityBlend,
   hurtFlashDuration,
   serverFixedDt,
 } = clientRuntimeConfig;
@@ -103,20 +102,7 @@ export function hasPlayerSnapPetal(snap, petalType) {
 }
 
 export function updateEntitySnapshotVelocity(entity, snap, previousSnapshot) {
-  if (!entity || !snap?.pos || !previousSnapshot?.pos) return;
-  const dt = Math.max(
-    0.005,
-    (entity.snapshotAt || 0) - (entity.lastSnapshotAt || 0),
-  );
-  const sample = {
-    x: (snap.pos.x - previousSnapshot.pos.x) / dt,
-    y: (snap.pos.y - previousSnapshot.pos.y) / dt,
-  };
-  const previous = entity.snapshotVelocity || { x: sample.x, y: sample.y };
-  entity.snapshotVelocity = {
-    x: previous.x + (sample.x - previous.x) * entitySnapshotVelocityBlend,
-    y: previous.y + (sample.y - previous.y) * entitySnapshotVelocityBlend,
-  };
+  sampleEntityVelocity(entity,snap,previousSnapshot);
 }
 
 function transformHallucinationVector(vector, parameters) {

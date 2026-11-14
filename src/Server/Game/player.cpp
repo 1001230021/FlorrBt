@@ -174,8 +174,12 @@ std::unique_ptr<CPlayer::SPreparedGameplayScope> CPlayer::PrepareGameplayScope(
     CGameWorld& destination, const IGameController* rules, CEntity* target, std::string& error)
 {
     auto result = std::make_unique<SPreparedGameplayScope>(*this);
+    CGameWorld* scope_world = &destination;
+    if (auto* context = destination.GameContext())
+        if (auto* root = context->Worlds().AffiliationWorld(destination)) scope_world = root;
+    if (scope_world != &destination) rules = scope_world->GetController();
     const bool isolated = rules && rules->UsesIsolatedProgress();
-    const SWorldHandle world{destination.GetId(), destination.GetInstanceGeneration()};
+    const SWorldHandle world{scope_world->GetId(), scope_world->GetInstanceGeneration()};
     const bool scope_changes = !((!isolated && !HasIsolatedProgress()) ||
         (isolated && HasIsolatedProgress() && m_progress_world == world));
     if (!scope_changes && target == GetEntity() && (!GetWorld() || !GetWorld()->IsRecovering())) return result;
@@ -325,10 +329,31 @@ void CPlayer::RestoreDisconnectedSession(const std::string& remote_address, floa
 void CPlayer::TickTimeout(float dt)
 {
     if (!std::isfinite(dt) || dt < 0.f) return;
+    if (m_world_stay_seconds > 0.f)
+    {
+        m_world_stay_seconds = std::max(0.f, m_world_stay_seconds - dt);
+        if (m_world_stay_seconds == 0.f) m_world_stay = {};
+    }
     if (m_mute_timer > 0.f) m_mute_timer = std::max(0.f, m_mute_timer - dt);
     if (m_second_chance_cooldown > 0.f) m_second_chance_cooldown = std::max(0.f, m_second_chance_cooldown - dt);
     if (m_connected || m_timeout_left <= 0.f) return;
     m_timeout_left -= dt;
+}
+
+void CPlayer::RestrictWorldStay(SWorldHandle world, float seconds)
+{
+    m_world_stay_seconds = std::isfinite(seconds) ? std::clamp(seconds, 0.f, 3600.f) : 0.f;
+    m_world_stay = m_world_stay_seconds > 0.f ? world : SWorldHandle{};
+}
+
+bool CPlayer::CanEnterWorld(const CGameWorld& destination) const
+{
+    if (m_world_stay_seconds <= 0.f) return true;
+    const auto* context = GameContext();
+    const auto* locked = context ? context->Worlds().FindWorldById(m_world_stay.id) : nullptr;
+    // 世界已销毁或代数变化时撤销约束，避免把玩家困在不存在的房间。
+    if (!locked || locked->GetInstanceGeneration() != m_world_stay.generation) return true;
+    return locked == &destination;
 }
 
 void CPlayer::MuteFor(float seconds)
@@ -882,6 +907,10 @@ void CPlayer::CommitOwnedEntity(CEntity* entity)
     m_entity_ref = handle;
     m_needs_respawn = false;
 
+    m_in_start_menu = false;
+    m_menu_resume_world = {};
+    m_menu_resume_after_death = false;
+
     if (auto* new_flower = dynamic_cast<CFlower*>(entity)) new_flower->MarkFinalStatsDirty();
 }
 
@@ -934,6 +963,13 @@ CEntity* CPlayer::GetEntity() const
 }
 
 CGameContext* CPlayer::GameContext() const { return m_p_world ? m_p_world->GameContext() : nullptr; }
+
+CGameWorld* CPlayer::GetAffiliationWorld() const
+{
+    if (!m_p_world) return nullptr;
+    if (auto* context = GameContext()) return context->Worlds().AffiliationWorld(*m_p_world);
+    return m_p_world;
+}
 
 void CPlayer::SaveTalentState() const
 {

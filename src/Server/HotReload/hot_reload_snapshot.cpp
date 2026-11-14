@@ -14,8 +14,11 @@
 #include "../Game/entities/blood_sacrifice_ritual.h"
 #include "../Game/entities/drop.h"
 #include "../Game/entities/flower.h"
+#include "../Game/entities/ghost_flower.h"
 #include "../Game/entities/mob.h"
+#include "../Game/entities/expansion_mobs.h"
 #include "../Game/entities/petals/petal.h"
+#include "../Game/entities/petals/expansion_petals.h"
 #include "../Game/entities/portal.h"
 #include "../Game/entities/projectile.h"
 #include "../Game/gamecontrollers/world_controller_factory.h"
@@ -55,6 +58,8 @@ constexpr std::size_t max_snapshot_damage_entries = 65536;
 constexpr std::size_t max_snapshot_checkpoints = 4096;
 
 bool HasSerializedWorldIdentity(const CSnapshotReader& reader, std::string_view prefix);
+void CaptureHandle(const CSnapshotWriter& writer, std::string_view prefix, const SEntityHandle& handle);
+SEntityHandle RestoreHandle(const CSnapshotReader& reader, std::string_view prefix, CGameWorld* world);
 
 bool ReadKnownRarity(const CSnapshotReader& reader, std::string_view key, ERarity& rarity,
                      std::string_view context, std::string& error, bool allow_null = false)
@@ -201,6 +206,15 @@ void CaptureEntityCommon(const CEntity& entity, CSnapshotWriter& writer)
     writer.Field("facing_angle", entity.FacingAngle());
     writer.Field("has_facing", entity.HasFacing());
     writer.Field("extra_hit_num", entity.EntityStats().extra_hit_num);
+    CaptureHandle(writer, "last_damage_source", entity.LastDamageSource());
+    writer.Field("defeat_notified", entity.DefeatNotified());
+    const auto& visual = entity.Presentation();
+    writer.Field("visual_action", static_cast<int>(visual.action));
+    writer.Field("visual_variant", static_cast<int>(visual.variant));
+    writer.Field("visual_sequence", static_cast<int>(visual.sequence));
+    writer.Field("visual_elapsed", visual.elapsed);
+    writer.Field("visual_duration", visual.duration);
+    writer.Field("visual_aim", visual.aim_angle);
 }
 
 void RestoreEntityCommon(CEntity& entity, const CSnapshotReader& reader)
@@ -224,6 +238,16 @@ void RestoreEntityCommon(CEntity& entity, const CSnapshotReader& reader)
     entity.HasFacing() = reader.Bool("has_facing", entity.HasFacing());
     entity.EntityStats().extra_hit_num =
         std::max(0, reader.Int("extra_hit_num", std::max(0, entity.EntityStats().extra_hit_num)));
+    SEntityPresentation visual;
+    visual.action = static_cast<EEntityAnimation>(reader.Int("visual_action", 0));
+    visual.variant = static_cast<std::uint8_t>(std::clamp(reader.Int("visual_variant", 0), 0, 255));
+    visual.sequence = static_cast<std::uint16_t>(std::clamp(reader.Int("visual_sequence", 0), 0, 65535));
+    visual.elapsed = reader.Float("visual_elapsed", 0.f);
+    visual.duration = reader.Float("visual_duration", 0.f);
+    visual.aim_angle = reader.Float("visual_aim", 0.f);
+    entity.RestorePresentation(visual);
+    entity.RestoreDamageAttribution(RestoreHandle(reader, "last_damage_source", entity.GameWorld()),
+                                    reader.Bool("defeat_notified", false));
 }
 
 CJsonOwner CaptureController(const IController* controller)
@@ -264,6 +288,7 @@ bool RestoreController(CMobBase& mob, const json_t* value, std::string& error)
     // 旧萤火虫幼虫使用通用近战控制器；移动字段兼容，迁移类型标识以恢复专属技能调度。
     if (mob.GetMobType() == EMobType::FireflyLarva && key == "controller.melee")
         key = "controller.firefly_larva";
+    if (mob.GetMobType() == EMobType::Ghost && key == "controller.expansion") key = "controller.ghost";
 
     IController* controller = mob.GetController();
     if (!controller || controller->SnapshotKey() != key)
@@ -296,7 +321,20 @@ CJsonOwner CaptureState(const CState& state, std::string& error)
     writer.Field("timer", state.m_timer);
     writer.Field("rarity", static_cast<int>(state.m_rarity));
 
-    if (const auto* poison = dynamic_cast<const CPoisonState*>(&state))
+    if (const auto* debt = dynamic_cast<const CSpongeDebtState*>(&state))
+    {
+        writer.Field("type", "state.sponge_debt");
+        CJsonOwner runtime = MakeJsonObject();
+        CSnapshotWriter runtime_writer(runtime.get());
+        debt->CaptureSnapshot(runtime_writer);
+        writer.Node("debt_runtime", runtime.release());
+    }
+    else if (const auto* bur = dynamic_cast<const CBurArmorState*>(&state))
+    {
+        writer.Field("type", "state.bur_armor");
+        writer.Field("reduction", bur->reduction);
+    }
+    else if (const auto* poison = dynamic_cast<const CPoisonState*>(&state))
     {
         writer.Field("type", "state.poison");
         writer.Field("basic_damage", poison->GetBasicDmg());
@@ -334,6 +372,8 @@ CJsonOwner CaptureState(const CState& state, std::string& error)
         writer.Field("type", "state.no_revive");
     else if (dynamic_cast<const CInvincibleState*>(&state))
         writer.Field("type", "state.invincible");
+    else if (dynamic_cast<const CSummonEmergenceState*>(&state))
+        writer.Field("type", "state.summon_emergence");
     else if (dynamic_cast<const CDiggingState*>(&state))
         writer.Field("type", "state.digging");
     else if (dynamic_cast<const CPsionicConnectionState*>(&state))
@@ -374,6 +414,20 @@ std::unique_ptr<CState> RestoreState(CMobBase& owner, const json_t* value, std::
     ERarity rarity = ERarity::Null;
     if (!ReadKnownRarity(reader, "rarity", rarity, "Runtime state", error)) return {};
 
+    if (type == "state.sponge_debt")
+    {
+        auto state = std::make_unique<CSpongeDebtState>(&owner, rarity);
+        const CSnapshotReader runtime(reader.Node("debt_runtime"));
+        if (!runtime.IsValid() || !state->RestoreSnapshot(runtime, error))
+        {
+            if (error.empty()) error = "Invalid sponge debt state";
+            return {};
+        }
+        state->m_timer = timer;
+        return state;
+    }
+    if (type == "state.bur_armor")
+        return std::make_unique<CBurArmorState>(&owner, std::max(0.f, reader.Float("reduction")), rarity, timer);
     if (type == "state.poison")
     {
         SEntityHandle applier_ref;
@@ -409,6 +463,7 @@ std::unique_ptr<CState> RestoreState(CMobBase& owner, const json_t* value, std::
     if (type == "state.no_revive") return std::make_unique<CNoReviveState>(&owner, timer, rarity);
     if (type == "state.invincible") return std::make_unique<CInvincibleState>(&owner, timer, rarity);
     if (type == "state.digging") return std::make_unique<CDiggingState>(&owner, timer, rarity);
+    if (type == "state.summon_emergence") return std::make_unique<CSummonEmergenceState>(&owner, timer, rarity);
     if (type == "state.psionic_connection")
         return std::make_unique<CPsionicConnectionState>(&owner, timer, rarity);
     if (type == "state.hallucinogenic")
@@ -447,6 +502,7 @@ CJsonOwner CaptureFlower(const CFlower& flower)
         slot_writer.Field("petal_key", GetPetalTypeName(type));
         slot_writer.Field("rarity", static_cast<int>(slot.m_stored_rarity));
         slot_writer.Field("slot_index", slot.m_slot_index);
+        slot_writer.UInt64("lifecycle_epoch", slot.GetLifecycleEpoch());
         slot_writer.Field("start_copy_index", slot.m_start_copy_index);
         slot_writer.Field("runtime_type", static_cast<int>(slot.m_runtime_type));
         slot_writer.Field("available", slot.m_available);
@@ -515,6 +571,7 @@ bool RestoreFlower(CFlower& flower, const json_t* value, std::string& error)
         }
         // 槽位是结构信息，不能让快照任意指定并把脱槽花瓣挂到其他槽位。
         slot.m_slot_index = static_cast<int>(i);
+        slot.RestoreLifecycleEpoch(slot_reader.UInt64("lifecycle_epoch", slot.GetLifecycleEpoch()));
         slot.m_start_copy_index = std::clamp(slot_reader.Int("start_copy_index"), -1,
                                              static_cast<int>(max_snapshot_array_entries) - 1);
         if (slot_reader.Has("runtime_type"))
@@ -671,6 +728,10 @@ CJsonOwner CaptureMob(const CMobBase& mob, std::string& error)
     writer.Field("naturally_spawned", mob.IsNaturallySpawned());
     writer.Field("shortcut_contact", mob.IsInShortcut());
     writer.Field("shortcut_probe_radius", mob.ShortcutProbeRadius());
+    CJsonOwner combat = MakeJsonObject();
+    CSnapshotWriter combat_writer(combat.get());
+    mob.CaptureExpansionCombatSnapshot(combat_writer);
+    writer.Node("combat_runtime", combat.release());
     writer.Field("velocity", mob.m_vel);
     if (const SMobStats* stats = mob.GetBaseStats()) writer.Node("base_stats", CaptureMobBaseStats(*stats).release());
 
@@ -788,6 +849,13 @@ CJsonOwner CapturePetal(const CPetal& petal)
     }
     writer.Field("linked_to_slot", linked_to_slot);
     writer.Node("hit_credits", CaptureEntityFloatMap(petal.m_hit_credits).release());
+    if (const auto* expansion = dynamic_cast<const CExpansionPetal*>(&petal))
+    {
+        CJsonOwner runtime = MakeJsonObject();
+        CSnapshotWriter runtime_writer(runtime.get());
+        expansion->CaptureExpansionRuntime(runtime_writer);
+        writer.Node("expansion", runtime.release());
+    }
 
     if (const auto* moon = dynamic_cast<const CMoonPetal*>(&petal))
     {
@@ -940,6 +1008,8 @@ CJsonOwner CaptureEntity(const CEntity& entity, bool& ephemeral, std::string& er
         data_writer.Field("age", missile->m_age);
         data_writer.Field("decay_base_health", missile->m_decay_base_health);
         data_writer.Field("attached", missile->IsAttachedToOwner());
+        if (const auto* expansion = dynamic_cast<const CExpansionMissile*>(missile))
+            expansion->CaptureExpansionSnapshot(data_writer);
     } else if (const auto* trap = dynamic_cast<const CTrapProjectile*>(&entity))
     {
         writer.Field("kind", "trap_projectile");
@@ -1090,9 +1160,15 @@ bool RestoreMobInitialState(CMobBase& mob, const CSnapshotReader& data, std::str
     }
     if (auto* flower = dynamic_cast<CFlower*>(&mob))
     {
-        if (!RestoreFlower(*flower, data.Node("flower"), error)) return false;
+        auto* ghost = dynamic_cast<CGhostFlower*>(flower);
+        const CSnapshotReader old_runtime(data.Node("runtime"));
+        const bool legacy_ghost = ghost && !data.Has("flower") && data.UInt32("runtime_version", 1) == 1 &&
+            json_is_integer(old_runtime.Node("phase")) && old_runtime.Int("phase") == 0 && json_is_array(old_runtime.Node("pearls"));
+        if (legacy_ghost) ghost->MarkLegacySnapshotLayout();
+        else if (!RestoreFlower(*flower, data.Node("flower"), error)) return false;
     }
     CSnapshotReader runtime(data.Node("runtime"));
+    mob.RestoreExpansionCombatSnapshot(CSnapshotReader(data.Node("combat_runtime")));
     if (!runtime.IsValid())
     {
         error = "Mob runtime snapshot is invalid";
@@ -1358,7 +1434,25 @@ bool CreateDependentEntity(CGameWorld& world, const json_t* record, std::string&
     }
     std::unique_ptr<CEntity> entity;
 
-    if (kind == "chain")
+    const bool legacy_ghost_petal = kind == "missile" &&
+        data.Int("expansion_kind", -1) == static_cast<int>(EExpansionMissileKind::GhostPetal) &&
+        dynamic_cast<CGhostFlower*>(owner);
+    if (legacy_ghost_petal)
+    {
+        auto* ghost = static_cast<CGhostFlower*>(owner);
+        const int index = data.Int("orbit_index", -1);
+        if (index < 0 || index >= static_cast<int>(ghost->GetSlots().size()))
+        { error = "Invalid legacy Ghost petal slot"; return false; }
+        const auto& slot = ghost->GetSlots()[index];
+        if (!slot.m_p_proto || slot.m_p_proto->m_type != EPetalType::Basic)
+        { error = "Legacy Ghost petal does not match its Basic slot"; return false; }
+        const auto* basic = FindPetalPrototype(EPetalType::Basic);
+        if (!basic || !basic->m_factory) { error = "Missing Basic petal factory"; return false; }
+        auto petal = basic->m_factory(ghost, index, ghost->GetRarity());
+        petal->m_copy_index = 0; petal->m_max_slot_num = 1; petal->RefreshOrbitAnchor(ghost);
+        entity = std::move(petal);
+    }
+    else if (kind == "chain")
     {
         const SEntityHandle first_ref = RestoreHandle(data, "first", &world);
         const SEntityHandle second_ref = RestoreHandle(data, "second", &world);
@@ -1407,12 +1501,27 @@ bool CreateDependentEntity(CGameWorld& world, const json_t* record, std::string&
                                      ? requested_slot
                                      : -1;
         std::unique_ptr<CPetal> petal = prototype->m_factory(flower, factory_slot, rarity);
+        // 王冠授予的 Basic 保留宿主外的伤害归属及租约，因此也使用扩展实体。
+        if (data.Has("expansion") && !dynamic_cast<CExpansionPetal*>(petal.get()))
+        {
+            const auto stats = prototype->m_p_behavior->GetPetalStats(rarity);
+            petal = std::make_unique<CExpansionPetal>(stats.radius, flower, factory_slot, stats, type);
+        }
         if (!petal)
         {
             error = "Petal factory failed for " + data.String("petal_key", "unknown");
             return false;
         }
         RestorePetalRuntime(*petal, data, type, rarity);
+        if (data.Has("expansion"))
+        {
+            CSnapshotReader runtime(data.Node("expansion"));
+            if (!runtime.IsValid() || !static_cast<CExpansionPetal*>(petal.get())->RestoreExpansionRuntime(runtime, error))
+            {
+                if (error.empty()) error = "Invalid expansion petal runtime";
+                return false;
+            }
+        }
         entity = std::move(petal);
     } else if (kind == "missile" || kind == "dandelion_missile")
     {
@@ -1427,6 +1536,22 @@ bool CreateDependentEntity(CGameWorld& world, const json_t* record, std::string&
             entity = std::make_unique<CDandelionMissile>(
                 &world, pos, common.Float("radius"), data.Float("attach_angle"), data.Float("damage"),
                 common.Float("health", 1.f), data.Float("lifetime"), rarity, owner);
+        } else if (data.Has("expansion_kind"))
+        {
+            const int kind_id = data.Int("expansion_kind", -1);
+            ERarity rarity = ERarity::Null;
+            if (kind_id < 0 || kind_id > static_cast<int>(EExpansionMissileKind::HelWasp) ||
+                !ReadKnownRarity(data, "expansion_rarity", rarity, "Expansion missile", error))
+            {
+                if (error.empty()) error = "Invalid expansion missile kind";
+                return false;
+            }
+            auto missile = std::make_unique<CExpansionMissile>(
+                &world, pos, common.Float("radius"), direction, 0.f, data.Float("damage"),
+                common.Float("health", 1.f), data.Float("lifetime"), owner,
+                static_cast<EExpansionMissileKind>(kind_id), rarity);
+            if (!missile->RestoreExpansionSnapshot(data, error)) return false;
+            entity = std::move(missile);
         } else
         {
             entity = std::make_unique<CMissile>(&world, pos, common.Float("radius"), direction, 0.f,
@@ -1490,7 +1615,7 @@ bool CreateDependentEntity(CGameWorld& world, const json_t* record, std::string&
         return false;
     }
 
-    if (kind == "petal" && data.Bool("linked_to_slot"))
+    if ((kind == "petal" && data.Bool("linked_to_slot")) || legacy_ghost_petal)
     {
         auto* petal = static_cast<CPetal*>(inserted);
         auto* flower = dynamic_cast<CFlower*>(petal->GetOwner());
@@ -1518,6 +1643,12 @@ bool CreateDependentEntity(CGameWorld& world, const json_t* record, std::string&
             return false;
         }
         slot.m_p_petals[copy_index] = petal;
+        if (legacy_ghost_petal)
+        {
+            slot.m_reload_timers[copy_index] = slot.m_reload_durations[copy_index] = 0.f;
+            slot.m_bonus_active[copy_index] = true;
+            slot.RefreshPetalState(flower);
+        }
     }
     return true;
 }
@@ -1657,6 +1788,7 @@ bool RestoreMobState(CServer& server, CGameWorld& world, const json_t* record, s
         CSnapshotReader saved_controller(saved);
         auto key = saved_controller.String("type");
         if (mob->GetMobType() == EMobType::FireflyLarva && key == "controller.melee") key = "controller.firefly_larva";
+        if (mob->GetMobType() == EMobType::Ghost && key == "controller.expansion") key = "controller.ghost";
         suspended = CreateController(key);
         CSnapshotReader saved_data(saved_controller.Node("data"));
         if (!suspended || !saved_data.IsValid() || suspended->IsPlayerControlled())
@@ -1690,7 +1822,12 @@ bool RestoreMobState(CServer& server, CGameWorld& world, const json_t* record, s
     if (!mob->RestorePlayerControlLease(data.Bool("player_control_lease"), data.Int("control_return_team"),
                                        std::move(suspended), error, std::move(equipment))) return false;
     CSnapshotReader runtime(data.Node("runtime"));
-    if (!mob->RestoreRuntimeSnapshot(runtime, data.UInt32("runtime_version", 1), error)) return false;
+    if (!mob->RestoreRuntimeSnapshot(runtime, data.UInt32("runtime_version", 1), error))
+    {
+        error = "Mob " + std::string(GetMobTypeName(mob->GetMobType())) + " " + std::to_string(id) +
+            " runtime " + std::to_string(data.UInt32("runtime_version", 1)) + "/" + std::to_string(mob->RuntimeSnapshotVersion()) + ": " + error;
+        return false;
+    }
     if (dynamic_cast<CTitanFlower*>(mob) && runtime.Has("forge_cooldown_timer"))
         server.MergeLegacyTitanForgeCooldownForRestore(runtime.Float("forge_cooldown_timer"));
     if (auto* hornet = dynamic_cast<IHornetMob*>(mob); hornet && !runtime.Has("special_actions"))
@@ -1919,6 +2056,18 @@ bool RestoreWorlds(CServer& server, const json_t* data, std::uint32_t version, E
                     return false;
                 }
                 RestoreEntityCommon(*entity, common);
+                const CSnapshotReader data(record.Node("data"));
+                if (record.String("kind") == "missile" && data.Int("expansion_kind", -1) == static_cast<int>(EExpansionMissileKind::GhostPetal))
+                    if (auto* petal = dynamic_cast<CPetal*>(entity); petal && dynamic_cast<CGhostFlower*>(petal->GetOwner()))
+                    {
+                        // 公共字段最后恢复；此处再换算旧模拟花瓣的耐久比例和新 Basic 的碰撞属性。
+                        const auto* ghost = static_cast<CGhostFlower*>(petal->GetOwner());
+                        const float previous_max = 5.f * std::pow(3.f, static_cast<float>(GetLevel(ghost->GetRarity()) - 1));
+                        petal->Health() = petal->m_final_petal_stats.health * std::clamp(common.Float("health", previous_max) / previous_max, 0.f, 1.f);
+                        petal->Radius() = petal->m_final_petal_stats.radius;
+                        petal->Mass() = petal->m_final_petal_stats.mass;
+                        petal->SetTeam(ghost->Team());
+                    }
             }
             if (!RestoreWorldController(*world, world_reader.Node("controller"), error)) return false;
             continue;
@@ -2002,7 +2151,10 @@ bool RestoreProgressScope(CPlayer& player, CGameWorld* world, const CSnapshotRea
                            bool npc_inventory = false)
 {
     const SWorldHandle scope{reader.UInt32("world_id"), reader.UInt64("world_generation")};
-    if (!reader.IsValid() || !world || scope != SWorldHandle{world->GetId(), world->GetInstanceGeneration()})
+    CGameWorld* scope_world = world;
+    if (!npc_inventory && world && world->GameContext())
+        scope_world = world->GameContext()->Worlds().AffiliationWorld(*world);
+    if (!reader.IsValid() || !scope_world || scope != SWorldHandle{scope_world->GetId(), scope_world->GetInstanceGeneration()})
     { error = "Invalid isolated progress world identity"; return false; }
     SPlayerAccount state;
     state.level = reader.Int("level", -1); state.exp = reader.Int64("exp", -1);
@@ -2049,8 +2201,17 @@ bool RestoreProgressScope(CPlayer& player, CGameWorld* world, const CSnapshotRea
             state.codex.push_back({std::uint8_t(type), std::uint8_t(rarity), std::uint32_t(count)}); return true;
         }))
     { error = "Invalid isolated inventory/talent/codex state"; return false; }
-    return npc_inventory ? player.RestoreNpcInventory(state, reader.String("scope_key")) :
-        player.RestoreIsolatedProgress(scope, state, reader.String("scope_key"));
+    if (npc_inventory)
+    {
+        if (const auto* ghost = dynamic_cast<const CGhostFlower*>(player.GetEntity()); ghost && ghost->NeedsLegacyInventoryMigration())
+        {
+            if (!state.slots.empty()) { error = "Legacy Ghost inventory unexpectedly contains an equipment layout"; return false; }
+            for (const auto& slot : ghost->GetSlots())
+                state.slots.push_back({static_cast<uint8_t>(slot.m_p_proto->m_type), static_cast<uint8_t>(slot.m_stored_rarity), 1});
+        }
+        return player.RestoreNpcInventory(state, reader.String("scope_key"));
+    }
+    return player.RestoreIsolatedProgress(scope, state, reader.String("scope_key"));
 }
 
 CJsonOwner CapturePlayers(CServer& server, std::string& error)
@@ -2088,8 +2249,15 @@ CJsonOwner CapturePlayers(CServer& server, std::string& error)
         writer.Field("report_disabled", player->IsReportDisabled());
         writer.Field("invalid_report_count", player->GetInvalidReportCount());
         writer.Field("second_chance_cooldown", player->GetSecondChanceCooldown());
+        writer.Field("world_stay_id", player->WorldStayScope().id);
+        writer.UInt64("world_stay_generation", player->WorldStayScope().generation);
+        writer.Field("world_stay_seconds", player->WorldStayRemaining());
         writer.Field("use_new_player_spawn", player->GetUseNewPlayerSpawn());
         writer.Field("talent_points", player->GetTalentPoints());
+        writer.Field("in_start_menu", player->IsInStartMenu());
+        writer.Field("menu_resume_world_id", player->MenuResumeWorld().id);
+        writer.UInt64("menu_resume_world_generation", player->MenuResumeWorld().generation);
+        writer.Field("menu_resume_after_death", player->MenuResumeAfterDeath());
 
         CEntity* entity = player->GetEntity();
         const SEntityHandle entity_ref = entity ? entity->GetHandle() : SEntityHandle{};
@@ -2118,7 +2286,7 @@ CJsonOwner CapturePlayers(CServer& server, std::string& error)
 bool RestorePlayers(CServer& server, const json_t* data, std::uint32_t version, ESnapshotRestorePhase phase,
                     std::string& error)
 {
-    if (version < 1 || version > 2)
+    if (version < 1 || version > 3)
     {
         error = "Unsupported players section version " + std::to_string(version);
         return false;
@@ -2164,6 +2332,8 @@ bool RestorePlayers(CServer& server, const json_t* data, std::uint32_t version, 
             if (reader.Has("session_generation") && !player->RestoreSessionGeneration(reader.UInt64("session_generation")))
             { error = "Invalid player session generation"; return false; }
             player->Authenticate(account_name);
+            player->RestrictWorldStay({reader.UInt32("world_stay_id"), reader.UInt64("world_stay_generation")},
+                                      reader.Float("world_stay_seconds"));
             const auto auth_device_id = reader.String("auth_device_id");
             if (!auth_device_id.empty() && (auth_device_id.size() != 32 ||
                 !std::all_of(auth_device_id.begin(), auth_device_id.end(), [](char c) {
@@ -2189,6 +2359,29 @@ bool RestorePlayers(CServer& server, const json_t* data, std::uint32_t version, 
                 return false;
             }
             player->BindRestoredEntity(entity);
+            // 旧快照没有菜单字段：无身体的账号会话仍留在菜单，
+            // 已恢复存活身体或尸体的会话则维持游戏状态。
+            const bool in_menu = reader.Bool("in_start_menu", entity == nullptr);
+            const bool after_death = reader.Bool("menu_resume_after_death");
+            const SWorldHandle resume{
+                reader.Has("menu_resume_world_id") ? reader.UInt32("menu_resume_world_id", UINT32_MAX) : 0,
+                reader.Has("menu_resume_world_generation") ? reader.UInt64("menu_resume_world_generation", UINT64_MAX) : 0};
+            if ((reader.Has("in_start_menu") && !json_is_boolean(reader.Node("in_start_menu"))) ||
+                (reader.Has("menu_resume_after_death") && !json_is_boolean(reader.Node("menu_resume_after_death"))) ||
+                resume.id == UINT32_MAX || resume.generation == UINT64_MAX ||
+                (!resume.generation && (resume.id || after_death)) ||
+                !player->RestoreStartMenuState(in_menu, resume, after_death))
+            { error = "Invalid player start menu state"; return false; }
+            if (in_menu && reader.Has("npc_inventory"))
+            { error = "Start menu player cannot retain NPC inventory"; return false; }
+            if (in_menu)
+            {
+                // 世界编号可能复用，必须连同代数校验，
+                // 防止热重载后把旧检查点或沙盒进度套到替代世界。
+                world = resume.generation ? server.FindWorldById(resume.id) : nullptr;
+                if (resume.generation && (!world || world->GetInstanceGeneration() != resume.generation))
+                { error = "Invalid start menu resume world identity"; return false; }
+            }
             if (reader.Has("isolated_progress") &&
                 !RestoreProgressScope(*player, world, CSnapshotReader(reader.Node("isolated_progress")), error)) return false;
             if (reader.Has("npc_inventory") &&
@@ -2237,7 +2430,15 @@ bool RestorePlayers(CServer& server, const json_t* data, std::uint32_t version, 
             if (!player) { error = "Missing player while restoring progress policy"; return false; }
             auto* entity = player->GetEntity();
             auto* world = entity ? entity->GameWorld() : nullptr;
-            const bool isolated = world && world->GetController() && world->GetController()->UsesIsolatedProgress();
+            if (player->IsInStartMenu() && player->MenuResumeWorld().generation)
+            {
+                const auto resume = player->MenuResumeWorld();
+                world = server.FindWorldById(resume.id);
+                if (!world || world->GetInstanceGeneration() != resume.generation)
+                { error = "Invalid start menu resume world identity"; return false; }
+            }
+            auto* scope_world = world && world->GameContext() ? world->GameContext()->Worlds().AffiliationWorld(*world) : world;
+            const bool isolated = scope_world && scope_world->GetController() && scope_world->GetController()->UsesIsolatedProgress();
             if (player->HasIsolatedProgress() != isolated)
             {
                 if (!saved.Bool("legacy_progress_scope") || !isolated || !player->SynchronizeGameplayScope(*world))
@@ -2280,7 +2481,7 @@ bool RestorePlayers(CServer& server, const json_t* data, std::uint32_t version, 
 
 bool MigratePlayers(std::uint32_t version, json_t* data, std::string& error)
 {
-    if (version != 1 || !json_is_array(data) || json_array_size(data) > max_snapshot_players)
+    if ((version != 1 && version != 2) || !json_is_array(data) || json_array_size(data) > max_snapshot_players)
     { error = "Unsupported legacy player snapshot"; return false; }
     for (size_t i = 0; i < json_array_size(data); ++i)
     {
@@ -2288,7 +2489,9 @@ bool MigratePlayers(std::uint32_t version, json_t* data, std::string& error)
         CSnapshotReader saved(player);
         if (!saved.IsValid() || saved.String("account_name").starts_with("@sandbox:"))
         { error = "Legacy sandbox snapshot has no recoverable login identity/progress; exit sandbox before upgrading"; return false; }
-        json_object_set_new(player, "legacy_progress_scope", json_true());
+        // 只有 v1 缺少显式进度作用域；v2 迁移不能擅自补建
+        // 缺失的沙盒账号，否则会掩盖快照损坏。
+        if (version == 1) json_object_set_new(player, "legacy_progress_scope", json_true());
     }
     return true;
 }
@@ -2496,6 +2699,24 @@ CJsonOwner CaptureWorldTopology(CServer& server, std::string& error)
         AppendJson(rooms.get(), value.release());
     }
     writer.Node("rooms", rooms.release());
+    CJsonOwner mounts = MakeJsonArray();
+    for (const auto& mount : topology.mounts)
+    {
+        CJsonOwner value = MakeJsonObject(); CSnapshotWriter entry(value.get());
+        entry.Field("parent_id", mount.parent.id); entry.UInt64("parent_generation", mount.parent.generation);
+        entry.Field("child_id", mount.child.id); entry.UInt64("child_generation", mount.child.generation);
+        entry.Field("entrance_id", mount.entrance.id); entry.UInt64("entrance_generation", mount.entrance.generation);
+        entry.Field("return_position", mount.return_position); entry.Field("empty_seconds", mount.empty_seconds);
+        CJsonOwner participants = MakeJsonArray();
+        for (const auto& participant : mount.participants)
+        {
+            CJsonOwner item = MakeJsonObject(); CSnapshotWriter participant_writer(item.get());
+            participant_writer.Field("id", participant.id); participant_writer.UInt64("generation", participant.generation);
+            participant_writer.Field("account", participant.account); AppendJson(participants.get(), item.release());
+        }
+        entry.Node("participants", participants.release()); AppendJson(mounts.get(), value.release());
+    }
+    writer.Node("mounts", mounts.release());
     return result;
 }
 
@@ -2520,31 +2741,56 @@ bool ReadWorldTopology(const json_t* data, IWorldModule::STopologySnapshot& resu
         result.rooms.push_back({entry.Int("code"), entry.UInt32("active_world", IWorldModule::SWorldRef::invalid_id),
                                entry.UInt32("waiting_world", IWorldModule::SWorldRef::invalid_id), entry.Float("empty_seconds")});
     }
+    const json_t* mounts = reader.Node("mounts");
+    if (mounts && !CheckSnapshotArrayLimit(mounts, 256, "Mounted worlds", error)) return false;
+    for (size_t i = 0; i < json_array_size(mounts); ++i)
+    {
+        CSnapshotReader entry(json_array_get(mounts, i)); IWorldModule::STopologySnapshot::SMount mount;
+        mount.parent = {entry.UInt32("parent_id"), entry.UInt64("parent_generation")};
+        mount.child = {entry.UInt32("child_id"), entry.UInt64("child_generation")};
+        mount.entrance = {entry.Int("entrance_id", -1), entry.UInt64("entrance_generation"), mount.parent.id, mount.parent.generation};
+        mount.return_position = entry.Vector2("return_position"); mount.empty_seconds = entry.Float("empty_seconds");
+        const json_t* participants = entry.Node("participants");
+        if (!CheckSnapshotArrayLimit(participants, 1024, "Mounted-world participants", error)) return false;
+        for (size_t j = 0; j < json_array_size(participants); ++j)
+        {
+            CSnapshotReader item(json_array_get(participants, j));
+            mount.participants.push_back({item.UInt32("id"), item.UInt64("generation"), item.String("account")});
+        }
+        result.mounts.push_back(std::move(mount));
+    }
     return true;
 }
 
 bool RestoreWorldTopology(CServer& server, const json_t* data, std::uint32_t version,
                           ESnapshotRestorePhase phase, std::string& error)
 {
-    if (version != 1) { error = "Unsupported world topology version"; return false; }
+    if (version != 1 && version != 2) { error = "Unsupported world topology version"; return false; }
     if (phase != ESnapshotRestorePhase::CreateObjects) return true;
     IWorldModule::STopologySnapshot topology;
     return server.GetWorldModule() && ReadWorldTopology(data, topology, error) &&
            server.GetWorldModule()->RestoreTopology(topology, error);
 }
 
+bool MigrateWorldTopology(std::uint32_t version, json_t* data, std::string& error)
+{
+    if (version != 1 || !json_is_object(data))
+    { error = "Unsupported legacy world topology"; return false; }
+    return json_object_set_new(data, "mounts", json_array()) == 0;
+}
+
 void EnsureBuiltinSections()
 {
     static std::once_flag once;
     std::call_once(once, []() {
-        RegisterSnapshotSection({ "world_topology", 1, false, CaptureWorldTopology, RestoreWorldTopology, {} });
+        RegisterSnapshotSection({ "world_topology", 2, false, CaptureWorldTopology, RestoreWorldTopology, MigrateWorldTopology });
         RegisterSnapshotSection({ "rng", 1, true, CaptureRng, RestoreRng, {} });
         RegisterSnapshotSection(
             { "titan_forge_cooldowns", 1, false, CaptureTitanForgeCooldowns, RestoreTitanForgeCooldowns, {} });
         RegisterSnapshotSection(
             { "weather_diurnal", 4, false, {}, RestoreWeatherDiurnal, MigrateWeatherDiurnal, false });
         RegisterSnapshotSection({ "worlds", 2, true, CaptureWorlds, RestoreWorlds, MigrateWorlds });
-        RegisterSnapshotSection({ "players", 2, true, CapturePlayers, RestorePlayers, MigratePlayers });
+        RegisterSnapshotSection({ "players", 3, true, CapturePlayers, RestorePlayers, MigratePlayers });
         RegisterSnapshotSection({ "extensions", 1, false, CaptureExtensions, RestoreExtensions, {} });
     });
 }

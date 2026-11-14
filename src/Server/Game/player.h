@@ -94,6 +94,11 @@ class CPlayer
     void ClearOwnedEntityFromWorld(CGameWorld* world);
     CEntity* GetEntity() const;
     CGameWorld* GetWorld() const { return m_p_world; }
+    CGameWorld* GetAffiliationWorld() const;
+    void RestrictWorldStay(SWorldHandle world, float seconds);
+    bool CanEnterWorld(const CGameWorld& destination) const;
+    SWorldHandle WorldStayScope() const { return m_world_stay; }
+    float WorldStayRemaining() const { return m_world_stay_seconds; }
     CGameContext* GameContext() const;
     void Authenticate(const std::string& account_name);
 
@@ -137,6 +142,11 @@ class CPlayer
     const std::string& GetRemoteAddress() const { return m_remote_address; }
     bool HasOwnedEntity() const { return m_p_world != nullptr && m_entity_ref.IsValid(); }
     bool NeedsRespawn() const { return m_needs_respawn; }
+    bool IsInStartMenu() const { return m_in_start_menu; }
+    SWorldHandle MenuResumeWorld() const { return m_menu_resume_world; }
+    bool MenuResumeAfterDeath() const { return m_menu_resume_after_death; }
+    bool RestoreStartMenuState(bool menu, SWorldHandle world, bool after_death);
+    void ClearMenuResume();
     bool IsConnected() const { return m_connected; }
     bool IsAuthenticated() const { return m_authenticated; }
     bool IsVersionVerified() const { return m_version_verified; }
@@ -191,12 +201,17 @@ class CPlayer
     std::uint64_t m_npc_inventory_epoch = 0;
     sf::TcpSocket m_socket;
     CGameWorld* m_p_world = nullptr;
+    SWorldHandle m_world_stay;
+    float m_world_stay_seconds = 0.f;
     SEntityHandle m_entity_ref;
     bool m_connected = true;
     bool m_authenticated = false;
     bool m_version_verified = false;
     bool m_rcon_authorized = false;
     bool m_needs_respawn = false;
+    bool m_in_start_menu = true;
+    SWorldHandle m_menu_resume_world;
+    bool m_menu_resume_after_death = false;
     bool m_report_disabled = false;
     float m_timeout_left = 0.f;
     float m_mute_timer = 0.f;

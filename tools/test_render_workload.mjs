@@ -4,8 +4,10 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { RasterBudget } from "../web/src/raster_budget.js";
 import { getRenderFrameTiming } from "../web/src/render_timing.js";
+import { radiusForViewZoom } from "../web/src/view_zoom.js";
 import { isDebugEntityInView } from "../web/src/dev_debug_model.js";
 import * as ids from "../web/src/game_ids.js";
+import { MOB_IDS } from "../web/src/generated_ids.js";
 import { isDropEntity, isPetalEntity, petalTypeFromEntity } from "../web/src/protocol.js";
 
 const code = file => readFileSync(new URL(`../web/src/${file}`, import.meta.url), "utf8");
@@ -31,13 +33,13 @@ const math = Object.create(Math); math.hypot = (...args) => { squareRoots++; ret
 const cameraSource = stripImports(code("camera.js").replace(/^export\s*\{[\s\S]*?from "[^"]+";\r?\n/gm, ""));
 const camera = vm.runInNewContext(`${cameraSource};({worldScale,worldToScreen,screenToWorld})`, {
   state, ui: {}, Math: math, normalizeViewZoomPercent: value => Math.max(25, Math.min(100, value || 100)),
-  clamp: (value, a, b) => Math.max(a, Math.min(b, value)),
+  clamp: (value, a, b) => Math.max(a, Math.min(b, value)), radiusForViewZoom,
 });
 const normalScale = camera.worldScale();
 for (let i = 0; i < 10000; i++) camera.worldToScreen({ x: i, y: 50 });
 assert.equal(squareRoots, 1, "one world-scale computation for unchanged camera inputs");
 state.renderViewZoomPercent = 50;
-near(camera.worldScale(), normalScale * 2);
+near(camera.worldScale(), normalScale * 2000 / radiusForViewZoom(2000, 50));
 state.canvasWidth = 800; state.canvasHeight = 600; state.viewRadius = 500; state.renderViewZoomPercent = 100;
 near(camera.worldScale(), 1);
 state.camera = { x: 400, y: 200 }; state.screenShake = { x: 5, y: -8 };
@@ -52,7 +54,7 @@ const entities = new Map(Array.from({ length: 8000 }, (_, i) => [i + 1,
   { snapshot: { entityId: i + 1, entityType: ids.beeType, radius: 0.01, states: [] } }]));
 const sceneState = { entities, ownerEntityId: -1 };
 const scene = vm.runInNewContext(`${stripImports(code("scene_passes.js"))};({collectSceneRenderPasses,createSceneRenderPasses})`, {
-  ...ids, state: sceneState, isDropEntity, isPetalEntity, petalTypeFromEntity,
+  ...ids, MOB_IDS, state: sceneState, isDropEntity, isPetalEntity, petalTypeFromEntity,
 });
 const passes = scene.createSceneRenderPasses(), worldPass = passes.world;
 scene.collectSceneRenderPasses({ scale: 0.001, isEntityInRenderView: () => true, passes });

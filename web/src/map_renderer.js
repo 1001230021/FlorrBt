@@ -1,14 +1,17 @@
+import { loadMapResource } from "./map_resources.js";
+import { prepareMapGeometry } from "./map_geometry_jobs.js";
+import { enqueuePreparation } from "./preparation_queue.js";
+import { sceneRasterBudget } from "./raster_budget.js";
+import { objectProperty, objectNumberProperty, buildMapCheckpointZones, polylineIntersectsRectInterior, canonicalTileGid, pointInPolygon, transformTilePoint } from "./map_geometry.js";
 import { clamp } from "./protocol.js";
 import { dom, state as appState } from "./app_context.js";
 import { clientRuntimeConfig } from "./client_config.js";
 import { t } from "./i18n.js";
-import { createMapChunkCache } from "./map_chunk_cache.js";
+import { createMapChunkCache, getMapRasterBounds } from "./map_chunk_cache.js";
 import { loadVisualImage, whenVisualReady } from "./visual_assets.js";
 import { mapLayerRole, shortcutReveal } from "./terrain_rules.js";
 import { drawRasterImage } from "./map_raster_geometry.js";
 
-const mapPrewarmBudgetMs = 1.5;
-const mapOverviewMaxDimensionPx = 2048;
 const mapTransitionDurationMs = 360;
 const {
   minimapTileSubdivisions,
@@ -17,11 +20,6 @@ const {
   minimapCollisionSamplesPerAxis,
   minimapCollisionCoverageThreshold,
 } = clientRuntimeConfig;
-const checkpointObjectTypes = new Set([
-  "checkpoint",
-  "respawn_area",
-  "new_players",
-]);
 const manualMinimapTileMatrices = Object.freeze({
   l: Object.freeze([
     Object.freeze([1, 0]),
@@ -72,19 +70,22 @@ export function createMapRenderer({
   addConsoleLine = () => {},
   requestDraw = () => {},
   setLoadingVisible = () => {},
+  onProgress = () => {},
   worldScale,
   worldToScreen,
 } = {}) {
   let mapTransition = null;
   let transitionCanvas = null;
   let overlayCanvas = null;
+  let pendingAbort = null;
 
   async function loadMap(mapName, { showLoading = true, freshInstance = false } = {}) {
     const path = normalizeMapPath(mapName);
     if (!path) return null;
     if (!freshInstance && state.map?.path === path) {
       if (state.mapLoadPromise && state.mapLoadPath !== path) {
-        state.mapLoadToken += 1;
+        pendingAbort?.abort();
+      state.mapLoadToken += 1;
         state.mapLoadPromise = null;
         state.mapLoadPath = "";
         setLoadingVisible(false);
@@ -102,12 +103,14 @@ export function createMapRenderer({
       }
     }
 
+    pendingAbort?.abort();
+    pendingAbort = new AbortController();
     const token = ++state.mapLoadToken;
     state.mapLoadPath = path;
     state.mapDisplayName = String(mapName || path);
     addConsoleLine(t("status.mapLoading", { path }));
     if (showLoading) setLoadingVisible(true);
-    const loadPromise = loadMapData(path, token);
+    const loadPromise = loadMapData(path, token, pendingAbort.signal);
     state.mapLoadPromise = loadPromise;
     try {
       return await loadPromise;
@@ -120,278 +123,179 @@ export function createMapRenderer({
     }
   }
 
-  async function loadMapData(path, token) {
+  async function loadMapData(path, token, signal) {
+    let map = null;
+    const current = () => token === state.mapLoadToken && !signal?.aborted;
+    const progress=(stage,done,total)=>{if(current())onProgress({stage,done,total});};
     try {
-      const response = await fetch(path, { cache: "default" });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const tmj = await response.json();
-      const tileImages = new Map();
-      const minimapTileDefinitions = new Map();
-      const collisionDefs = new Map();
-      const tileLoadPromises = [];
-      const failedTiles = [];
-      for (const tilesetRef of tmj.tilesets || []) {
-        const tilesetPath = joinAssetPath(path, tilesetRef.source || "");
-        let tileset = tilesetRef;
-        if (tilesetPath) {
-          const tsjResponse = await fetch(tilesetPath, { cache: "no-cache" });
-          if (!tsjResponse.ok)
-            throw new Error(`tileset HTTP ${tsjResponse.status}`);
-          tileset = await tsjResponse.json();
-        }
-        for (const tile of tileset.tiles || []) {
-          const gid = (tilesetRef.firstgid || 1) + (tile.id || 0);
-          const collisionDef = buildTileCollisionDefinition(tile, tileset);
-          if (collisionDef) collisionDefs.set(gid, collisionDef);
-          if (!tile.image) continue;
-          const tileSrc = joinAssetPath(tilesetPath || path, tile.image);
-          const image = loadVisualImage(tileSrc, { retry: true });
-          minimapTileDefinitions.set(
-            gid,
-            parseMinimapTileDefinition(tile.image),
-          );
-          tileLoadPromises.push(
-            whenVisualReady(image).then((ok) => {
-              if (!ok) failedTiles.push(tileSrc);
-              if (!ok && token === state.mapLoadToken)
-                addConsoleLine(
-                  t("status.tileImageFailed", { path: tileSrc }),
-                  "error",
-                );
-            }),
-          );
-          tileImages.set(gid, image);
-        }
-      }
-      await Promise.all(tileLoadPromises);
-      if (failedTiles.length) throw new Error(`Tile preparation failed: ${failedTiles.join(", ")}`);
-      const minimapSubdivisions = Math.max(
-        1,
-        Math.floor(minimapTileSubdivisions),
-      );
-      const minimapTileMasks = buildMinimapTileMasks(
-        tileImages,
-        minimapTileDefinitions,
-        collisionDefs,
-        minimapSubdivisions,
-      );
-
-      const layers = [];
-      for (const layer of tmj.layers || []) {
-        if (layer.type !== "tilelayer") continue;
-        layers.push({
-          name: layer.name || "",
-          role: mapLayerRole(layer.name),
-          visible: layer.visible !== false,
-          opacity: Number.isFinite(layer.opacity) ? clamp(layer.opacity, 0, 1) : 1,
-          width: layer.width || tmj.width || 0,
-          height: layer.height || tmj.height || 0,
-          tiles: await decodeTileLayer(layer),
-        });
-      }
-      const decorations = await loadMapDecorations(tmj, path, token, state);
-      const mapWidth = tmj.width || layers[0]?.width || 0;
-      const mapHeight = tmj.height || layers[0]?.height || 0;
-      const tileWidth = tmj.tilewidth || 512;
-      const tileHeight = tmj.tileheight || 512;
-      const collisionWalls = buildMapCollisionWalls(tmj, layers, collisionDefs);
-      const minimapCollisionCells = buildMinimapCollisionCells(
-        collisionWalls,
-        mapWidth,
-        mapHeight,
-        tileWidth,
-        tileHeight,
-        minimapSubdivisions,
-      );
-      const minimapCellColumns = mapWidth * minimapSubdivisions;
-      const minimapCollisionCellIndices = new Set(
-        minimapCollisionCells.map(
-          (cell) => cell.y * minimapCellColumns + cell.x,
-        ),
-      );
-      const checkpointZones = buildMapCheckpointZones(tmj);
-      const collisionGids = new Set(collisionDefs.keys());
-      const spawnDifficultyCells = buildSpawnDifficultyCells(
-        tmj,
-        buildMapSpawnZones(tmj),
-        minimapCollisionCellIndices,
-        mapWidth,
-        mapHeight,
-        minimapSubdivisions,
-      );
-
-      if (token !== state.mapLoadToken) return null;
-      const map = {
-        path,
-        width: mapWidth,
-        height: mapHeight,
-        tileWidth,
-        tileHeight,
-        backgroundColor: tmj.backgroundcolor || "#1ea761",
-        layers,
-        decorations,
-        tileImages,
-        minimapTileDefinitions,
-        collisionGids,
-        collisionWalls,
-        minimapSubdivisions,
-        minimapTileMasks,
-        minimapCollisionCells,
-        checkpointZones,
-        spawnDifficultyCells,
-        chunkCache: new Map(),
-        chunkBuildQueue: [],
+      progress('map',0,1);
+      const resource = await loadMapResource(path, {signal});
+      if (!current()) return null;
+      const tmj = resource.inputMap;
+      const layers = resource.layers.map(layer => ({...layer,tiles:layer.tiles.slice()}));
+      const tileImages = new Map(), minimapTileDefinitions = new Map();
+      for (const [gid, src] of resource.tileSources) minimapTileDefinitions.set(gid,parseMinimapTileDefinition(src));
+      map = {
+        path,width:tmj.width||layers[0]?.width||0,height:tmj.height||layers[0]?.height||0,
+        tileWidth:tmj.tilewidth||512,tileHeight:tmj.tileheight||512,backgroundColor:tmj.backgroundcolor||'#1ea761',
+        layers,tileImages,minimapTileDefinitions,decorations:[],collisionGids:new Set(resource.collisionDefs.keys()),
+        collisionWalls:[],checkpointZones:buildMapCheckpointZones(tmj),minimapCollisionCells:[],spawnDifficultyCells:[],
+        minimapSubdivisions:Math.max(1,Math.floor(minimapTileSubdivisions)),minimapTileMasks:new Map(),
+        chunkCache:new Map(),chunkBuildQueue:[],terrainRevision:0,geometryReady:false,
+        resource,wallRemovals:[],_disposed:false,
       };
-      map.renderLayers = layers.filter(layer => layer.role === "terrain");
-      map.overlayPasses = ["shortcut", "shortcut_cover"].map(role => {
-        const passLayers = layers.filter(layer => layer.role === role);
-        return { ...map, role, layers: passLayers, renderLayers: passLayers,
-          tileCoverage: createOverlayCoverage(passLayers, mapWidth, mapHeight) };
-      }).filter(pass => pass.layers.length);
-      await buildFullMapOverview(map, token);
-      for (const pass of map.overlayPasses) {
-        pass.overviewTileImagesCache = map.overviewTileImagesCache;
-        await buildFullMapOverview(pass, token);
-      }
-      if (token !== state.mapLoadToken) { releaseMapRasters(map); return null; }
-
-      map.rasterCache = createMapChunkCache({ map, state, worldScale, worldToScreen,
-        createCanvas: createMapRenderCanvas, drawTile: drawTileImage, requestDraw,
-        layers: map.renderLayers,
-        isActive: () => token === state.mapLoadToken || state.map === map });
-      for (const pass of map.overlayPasses) {
-        pass.rasterCache = createMapChunkCache({ map: pass, state, worldScale, worldToScreen,
-          createCanvas: createMapRenderCanvas, drawTile: drawTileImage, requestDraw, transparent: true,
-          isActive: () => token === state.mapLoadToken || state.map === map });
-      }
-      // 初始可见区域的完整图层准备好后才发布；正常移动仍异步加载。
-      await map.rasterCache.warm();
-      for (const pass of map.overlayPasses) await pass.rasterCache.warm();
-      if (token !== state.mapLoadToken) { releaseMapRasters(map); return null; }
-
-      const previousMap = state.map;
-      if (mapTransition?.from && mapTransition.from !== previousMap)
-        releaseMapRasters(mapTransition.from);
-      state.map = map;
-      state.mapName = path;
-      // 高分辨率下避免为过渡额外分配数百 MB 画布，直接显示准备好的地图。
-      const transitionBytes = (state.canvasWidth || 1) * (state.canvasHeight || 1) * (state.dpr || 1) ** 2 * 4;
-      if (previousMap && previousMap !== map && transitionBytes <= 32 * 1024 * 1024) {
-        mapTransition = {
-          from: previousMap,
-          to: map,
-          startedAt: performance.now(),
-        };
-      } else {
-        if (previousMap && previousMap !== map) releaseMapRasters(previousMap);
-        mapTransition = null;
-      }
-      addConsoleLine(
-        t("status.mapLoaded", {
-          path,
-          layers: layers.length,
-          tiles: tileImages.size,
-        }),
-      );
-      requestDraw();
-      return map;
-    } catch (error) {
-      if (token === state.mapLoadToken) {
-        addConsoleLine(
-          t("status.mapLoadFailed", { path, error: error.message }),
-          "error",
-        );
-      }
+      map.renderLayers = layers.filter(layer=>layer.role==='terrain');
+      map.overlayPasses = ['shortcut','shortcut_cover'].map(role=>{
+        const selected = layers.filter(layer=>layer.role===role);
+        return {...map,role,layers:selected,renderLayers:selected,tileCoverage:createOverlayCoverage(selected,map.width,map.height)};
+      }).filter(pass=>pass.layers.length);
+      const ensureImage = (gid, required = true) => {
+        if (!gid || !resource.tileSources.has(gid)) return Promise.resolve(true);
+        let image = tileImages.get(gid);
+        if (!image || image.failed) { image=loadVisualImage(resource.tileSources.get(gid),{retry:true}); tileImages.set(gid,image); }
+        return whenVisualReady(image).then(ok=>{
+          if (!ok && required) throw new Error(`Tile preparation failed: ${resource.tileSources.get(gid)}`);
+          return ok;
+        });
+      };
+      const visibleGids = (bounds, selected = layers) => {
+        const gids=new Set();
+        for(const layer of selected) {
+          if(layer.visible===false || layer.opacity<=0 || !layer.width || !layer.height) continue;
+          const x0=Math.max(0,Math.min(layer.width-1,Math.floor(bounds.left/map.tileWidth)-1));
+          const x1=Math.max(0,Math.min(layer.width-1,Math.floor(bounds.right/map.tileWidth)+1));
+          const y0=Math.max(0,Math.min(layer.height-1,Math.floor(bounds.top/map.tileHeight)-1));
+          const y1=Math.max(0,Math.min(layer.height-1,Math.floor(bounds.bottom/map.tileHeight)+1));
+          for(let y=y0;y<=y1;y++) for(let x=x0;x<=x1;x++) {
+            const gid=canonicalTileGid(layer.tiles[y*layer.width+x]); if(gid) gids.add(gid);
+          }
+        }
+        return gids;
+      };
+      map.ensureTiles = bounds => Promise.all([...visibleGids(bounds)].map(gid=>ensureImage(gid)));
+      map.ensureImage = ensureImage;
+      const bounds = getMapRasterBounds(state,Math.max(.000001,worldScale()));
+      const initialGids=[...visibleGids(bounds)];let imagesReady=0;
+      progress('tiles',0,initialGids.length);
+      await Promise.all(initialGids.map(gid=>ensureImage(gid).then(()=>progress('tiles',++imagesReady,initialGids.length))));
+      if (!current()) { releaseMapRasters(map); return null; }
+      const makeRaster = (pass, transparent = false) => createMapChunkCache({map:pass,state,worldScale,worldToScreen,
+        createCanvas:createMapRenderCanvas,drawTile:drawTileImage,requestDraw,layers:pass.renderLayers,transparent,
+        isActive:()=>!map._disposed && (current() || state.map===map)});
+      map.rasterCache=makeRaster(map);
+      for(const pass of map.overlayPasses) { pass.ensureTiles=map.ensureTiles; pass.rasterCache=makeRaster(pass,true); }
+      // 只预热首屏完整块。远景概览和小地图几何不阻塞进入。
+      progress('scene',0,1+map.overlayPasses.length);
+      await map.rasterCache.warm();let readyPasses=1;
+      progress('scene',readyPasses,1+map.overlayPasses.length);
+      for(const pass of map.overlayPasses) {await pass.rasterCache.warm();progress('scene',++readyPasses,1+map.overlayPasses.length);}
+      if (!current()) { releaseMapRasters(map); return null; }
+      const previous=state.map;
+      if(mapTransition?.from && mapTransition.from!==previous) releaseMapRasters(mapTransition.from);
+      state.map=map; state.mapName=path;
+      const transitionBytes=(state.canvasWidth||1)*(state.canvasHeight||1)*(state.dpr||1)**2*4;
+      if(previous && previous!==map && transitionBytes<=16*1024*1024 && !isMobileScene())
+        mapTransition={from:previous,to:map,startedAt:performance.now()};
+      else { if(previous && previous!==map) releaseMapRasters(previous); mapTransition=null; }
+      map.refreshGeometry = () => scheduleGeometry(map);
+      scheduleGeometry(map);
+      map.backgroundReady=enqueuePreparation((function*(){
+        const used=new Set();
+        for(const layer of layers) {
+          if(layer.visible===false || layer.opacity<=0) continue;
+          for(let i=0;i<layer.tiles.length;i++) { if((i&2047)===0) yield; const gid=canonicalTileGid(layer.tiles[i]);if(gid)used.add(gid); }
+        }
+        for(const gid of used) yield ensureImage(gid,false);
+        if(map._disposed) return;
+        map.minimapTileMasks=buildMinimapTileMasks(tileImages,minimapTileDefinitions,resource.collisionDefs,map.minimapSubdivisions);
+        map.terrainRevision++;
+        yield loadMapDecorations(tmj,path,token,state).then(value=>{if(!map._disposed)map.decorations=value;});
+        for(const pass of [map,...map.overlayPasses]) {
+          if(map._disposed) return;
+          yield buildFullMapOverview(pass,token);
+        }
+        if(!map._disposed)requestDraw();
+      })(),{priority:0,valid:()=>!map._disposed}).catch(error=>addConsoleLine(String(error),'error'));
+      addConsoleLine(t('status.mapLoaded',{path,layers:layers.length,tiles:tileImages.size}));
+      progress('ready',1,1);
+      requestDraw(); return map;
+    } catch(error) {
+      if(map && state.map!==map) releaseMapRasters(map);
+      if(current()) addConsoleLine(t('status.mapLoadFailed',{path,error:error.message}),'error');
       return null;
     }
   }
 
-
-
-  async function decodeTileLayer(layer) {
-    if (Array.isArray(layer.data))
-      return layer.data.map((value) => Number(value) || 0);
-    if (typeof layer.data !== "string") return [];
-
-    const compressed = Uint8Array.from(atob(layer.data), (char) =>
-      char.charCodeAt(0),
-    );
-    let bytes = compressed;
-    if (layer.compression === "gzip") {
-      if (typeof DecompressionStream === "undefined")
-        throw new Error("gzip map layers need DecompressionStream");
-      const stream = new Blob([compressed])
-        .stream()
-        .pipeThrough(new DecompressionStream("gzip"));
-      bytes = new Uint8Array(await new Response(stream).arrayBuffer());
-    } else if (layer.compression) {
-      throw new Error(`unsupported map compression: ${layer.compression}`);
-    }
-
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const out = [];
-    for (let offset = 0; offset + 4 <= bytes.byteLength; offset += 4)
-      out.push(view.getUint32(offset, true));
-    return out;
+  function scheduleGeometry(map) {
+    if(map._disposed || map.geometryPending) return;
+    const revision=map.geometryRevision||0;
+    map.geometryPending=true;
+    const resource=map.resource;
+    const input={tmj:resource.inputMap,layers:map.layers,collisionDefs:resource.collisionDefs,
+      subdivisions:map.minimapSubdivisions,wallRemovals:map.wallRemovals};
+    let job;
+    if(!revision) {
+      if(!resource.geometry) {
+        const baseline=prepareMapGeometry({...input,layers:resource.layers,wallRemovals:[]},{valid:()=>!map._disposed});
+        resource.geometry=baseline;
+        baseline.then(value=>{if(!value && resource.geometry===baseline)resource.geometry=null;},()=>{if(resource.geometry===baseline)resource.geometry=null;});
+      }
+      job=resource.geometry;
+    } else job=prepareMapGeometry(input,{valid:()=>!map._disposed && revision===(map.geometryRevision||0)});
+    let retry=false;
+    map.geometryReadyPromise=job.then(result=>{
+      if(map._disposed) return;
+      retry=!result;
+      if(result && revision===(map.geometryRevision||0)) {
+        map.collisionWalls=result.collisionWalls;
+        map.minimapCollisionCells=result.minimapCollisionCells;
+        map.spawnDifficultyCells=result.spawnDifficultyCells;
+        map.geometryReady=true; map.terrainRevision++; requestDraw();
+      }
+    }).catch(error=>addConsoleLine(String(error),'error')).finally(()=>{
+      map.geometryPending=false;
+      if(!map._disposed && (revision!==(map.geometryRevision||0) || retry))
+        enqueuePreparation(()=>scheduleGeometry(map),{priority:1,valid:()=>!map._disposed});
+    });
   }
 
   async function buildFullMapOverview(map, token) {
-    const worldWidth = Math.max(1, map.width * map.tileWidth);
-    const worldHeight = Math.max(1, map.height * map.tileHeight);
-    const overviewScale = Math.min(
-      1,
-      mapOverviewMaxDimensionPx / Math.max(worldWidth, worldHeight),
-    );
-    const canvas = createMapRenderCanvas(
-      Math.max(1, Math.ceil(worldWidth * overviewScale)),
-      Math.max(1, Math.ceil(worldHeight * overviewScale)),
-    );
-    const overviewCtx = canvas.getContext("2d");
-    if (!overviewCtx) throw new Error("map overview canvas unavailable");
-
-    const tileWidth = map.tileWidth * overviewScale;
-    const tileHeight = map.tileHeight * overviewScale;
-    if (!map.overviewTileImagesCache) {
-      map.overviewTileImagesCache = buildOverviewTileImages(
-        map.tileImages,
-        tileWidth,
-        tileHeight,
-      );
-    }
-    const overviewTileImages = map.overviewTileImagesCache;
-    overviewCtx.imageSmoothingEnabled = true;
-    let sliceStarted = performance.now();
-
-    for (const layer of map.renderLayers || map.layers || []) {
-      if (layer.visible === false || !layer?.width || !layer?.height || !layer.tiles?.length) continue;
-      overviewCtx.globalAlpha = layer.opacity ?? 1;
-      for (let tileY = 0; tileY < layer.height; tileY += 1) {
-        for (let tileX = 0; tileX < layer.width; tileX += 1) {
-          const raw = layer.tiles[tileY * layer.width + tileX] >>> 0;
-          const image = overviewTileImages.get(canonicalTileGid(raw));
-          if (image) {
-            drawTileImage(
-              image,
-              { x: tileX * tileWidth, y: tileY * tileHeight },
-              tileWidth,
-              tileHeight,
-              raw,
-              overviewCtx,
-            );
+      const worldWidth=Math.max(1,map.width*map.tileWidth),worldHeight=Math.max(1,map.height*map.tileHeight);
+    const overviewScale=Math.min(1,(isMobileScene()?512:1024)/Math.max(worldWidth,worldHeight));
+    const width=Math.max(1,Math.ceil(worldWidth*overviewScale)),height=Math.max(1,Math.ceil(worldHeight*overviewScale));
+    const key={}, canvas=createMapRenderCanvas(width,height);
+    let retained=true;
+    const release=()=>{
+      retained=false; canvas.width=canvas.height=0;
+      if(map.overviewCanvas===canvas)map.overviewCanvas=null;
+      for(const tile of map.overviewTileImagesCache?.values()||[])tile.width=tile.height=0;
+      map.overviewTileImagesCache=null;
+    };
+    if(!sceneRasterBudget.store(key,width*height*4+map.tileImages.size*16,release)){release();return;}
+    map.overviewBudgetKey=key;
+    const valid=()=>retained && !map._disposed && token===state.mapLoadToken;
+    try {
+      await enqueuePreparation((function*(){
+        const target=canvas.getContext('2d');if(!target)return;
+        const tw=map.tileWidth*overviewScale,th=map.tileHeight*overviewScale;
+        map.overviewTileImagesCache=buildOverviewTileImages(map.tileImages,tw,th);
+        let steps=0;
+        for(const layer of map.renderLayers||map.layers||[]) {
+          if(layer.visible===false || !layer.tiles?.length)continue;
+          target.globalAlpha=layer.opacity??1;
+          for(let y=0;y<layer.height;y++)for(let x=0;x<layer.width;x++) {
+            if((steps++&63)===0){sceneRasterBudget.touch(key);yield;}
+            const raw=layer.tiles[y*layer.width+x]>>>0;
+            const image=map.overviewTileImagesCache?.get(canonicalTileGid(raw));
+            if(image)drawTileImage(image,{x:x*tw,y:y*th},tw,th,raw,target);
           }
-
-          if (performance.now() - sliceStarted < mapPrewarmBudgetMs) continue;
-          await yieldMapPreparation();
-          if (token !== state.mapLoadToken) return;
-          sliceStarted = performance.now();
         }
-      }
-    }
-
-    map.overviewCanvas = canvas;
-    map.overviewWorldWidth = worldWidth;
-    map.overviewWorldHeight = worldHeight;
-    map.overviewScale = overviewScale;
+        if(!valid())return;
+        map.overviewCanvas=canvas;map.overviewWorldWidth=worldWidth;map.overviewWorldHeight=worldHeight;map.overviewScale=overviewScale;
+        for(const cell of map.overviewDirtyCells?.values()||[])updateOverviewTile(map,cell.row,cell.col);
+        map.overviewDirtyCells?.clear();requestDraw();
+      })(),{priority:0,valid});
+    } finally { if(map.overviewCanvas!==canvas)sceneRasterBudget.remove(key); }
   }
 
   function buildOverviewTileImages(tileImages, tileWidth, tileHeight) {
@@ -410,9 +314,6 @@ export function createMapRenderer({
     return result;
   }
 
-  function yieldMapPreparation() {
-    return new Promise((resolve) => window.setTimeout(resolve, 0));
-  }
 
   function drawGrid(now = performance.now()) {
     const transition = mapTransition;
@@ -556,6 +457,7 @@ export function createMapRenderer({
 
   function drawMapOverview(map, scale) {
     if (!map?.overviewCanvas || scale <= 0) return;
+    if(map.overviewBudgetKey)sceneRasterBudget.touch(map.overviewBudgetKey);
     const halfWidth = state.canvasWidth / (2 * scale);
     const halfHeight = state.canvasHeight / (2 * scale);
     const left = clamp(state.camera.x - halfWidth, 0, map.overviewWorldWidth);
@@ -682,6 +584,23 @@ export function createMapRenderer({
       map.overlayPasses?.find(pass => pass.role === layer.role)?.tileCoverage?.update(row, col, !!layer.tiles[index], !!gid);
     layer.tiles[index] = gid;
     map.terrainRevision = (map.terrainRevision || 0) + 1;
+    map.geometryRevision=(map.geometryRevision||0)+1;
+    map.refreshGeometry?.();
+    for(const pass of [map,...(map.overlayPasses||[])]) {
+      pass.overviewDirtyCells ??= new Map();
+      pass.overviewDirtyCells.set(`${row}:${col}`,{row,col});
+    }
+    if(gid && !imageReady(map.tileImages.get(canonicalTileGid(gid))))
+      map.ensureImage?.(canonicalTileGid(gid),false).then(ok=>{
+        if(!ok || map._disposed)return;
+        map.rasterCache?.invalidate(row,col);
+        for(const pass of [map,...map.overlayPasses]) {
+          if(pass!==map)pass.rasterCache?.invalidate(row,col);
+          updateOverviewTile(pass,row,col);
+        }
+        map.minimapTileMasks=buildMinimapTileMasks(map.tileImages,map.minimapTileDefinitions,map.resource.collisionDefs,map.minimapSubdivisions);
+        map.terrainRevision++;requestDraw();
+      });
 
     map.rasterCache?.invalidate(row, col);
     for (const pass of map.overlayPasses || []) pass.rasterCache?.invalidate(row, col);
@@ -728,26 +647,11 @@ export function createMapRenderer({
     const minY = Math.min(minPos.y, maxPos.y);
     const maxX = Math.max(minPos.x, maxPos.x);
     const maxY = Math.max(minPos.y, maxPos.y);
-    const before = map.collisionWalls.length;
-    map.collisionWalls = map.collisionWalls.filter(
-      (wall) =>
-        !(wall.maxX >= minX && wall.minX <= maxX && wall.maxY >= minY && wall.minY <= maxY),
-    );
-    if (map.collisionWalls.length === before) return false;
+    if(![minX,minY,maxX,maxY].every(Number.isFinite))return false;
+    map.wallRemovals.push({minX,minY,maxX,maxY});
     map.terrainRevision = (map.terrainRevision || 0) + 1;
-    const minimapSubdivisions = map.minimapSubdivisions || 1;
-    const minimapCellColumns = Math.max(1, map.width * minimapSubdivisions);
-    map.minimapCollisionCells = buildMinimapCollisionCells(
-      map.collisionWalls,
-      map.width,
-      map.height,
-      map.tileWidth,
-      map.tileHeight,
-      minimapSubdivisions,
-    );
-    map.minimapCollisionCellIndices = new Set(
-      map.minimapCollisionCells.map((cell) => cell.y * minimapCellColumns + cell.x),
-    );
+    map.geometryRevision=(map.geometryRevision||0)+1;
+    map.refreshGeometry?.();
     requestDraw();
     return true;
   }
@@ -760,6 +664,7 @@ export function createMapRenderer({
     applyTerrainDelta,
     applyWallRemove,
     dispose() {
+      pendingAbort?.abort();
       state.mapLoadToken += 1;
       releaseMapRasters(state.map);
       if (mapTransition?.from !== state.map) releaseMapRasters(mapTransition?.from);
@@ -775,9 +680,13 @@ export function createMapRenderer({
   };
 }
 
+function isMobileScene() { return !!globalThis.matchMedia?.("(pointer: coarse)")?.matches || (globalThis.innerWidth || 2000) <= 720 || globalThis.document?.body?.classList?.contains("mobile-ui"); }
+
 function releaseMapRasters(map) {
   for (const pass of map?.overlayPasses || []) releaseMapRasters(pass);
   if (!map) return;
+  map._disposed = true;
+  if(map.overviewBudgetKey) sceneRasterBudget.remove(map.overviewBudgetKey);
   map.rasterCache?.dispose();
   if (map.overviewCanvas) map.overviewCanvas.width = map.overviewCanvas.height = 0;
   for (const canvas of map.overviewTileImagesCache?.values() || []) canvas.width = canvas.height = 0;
@@ -845,58 +754,6 @@ async function loadMapDecorations(tmj, mapPath, token, state = appState) {
   await Promise.all(loadPromises);
   decorations.sort((a, b) => a.y + a.height - (b.y + b.height));
   return decorations;
-}
-
-function objectProperty(obj, name) {
-  for (const prop of obj?.properties || []) {
-    if (String(prop?.name || "").toLowerCase() === name) return prop.value;
-  }
-  return undefined;
-}
-
-function objectNumberProperty(obj, name, fallback = 0) {
-  const value = objectProperty(obj, name);
-  const number = Number(value);
-  return Number.isFinite(number) ? number : fallback;
-}
-
-function buildMapSpawnZones(tmj) {
-  const zones = [];
-  for (const layer of tmj?.layers || []) {
-    if (layer?.type !== "objectgroup") continue;
-    for (const object of layer.objects || []) {
-      const objectType = String(object?.class || object?.type || "")
-        .trim()
-        .toLowerCase();
-      if (objectType !== "spawn_mobs") continue;
-
-      const region = buildCollisionWallFromObject(object);
-      if (!region?.closed || region.vertices.length < 3) continue;
-      zones.push({
-        ...region,
-        difficulty: objectNumberProperty(object, "difficulty", 0),
-      });
-    }
-  }
-  return zones;
-}
-
-function buildMapCheckpointZones(tmj) {
-  const zones = [];
-  for (const layer of tmj?.layers || []) {
-    if (layer?.type !== "objectgroup") continue;
-    for (const object of layer.objects || []) {
-      const objectType = String(object?.class || object?.type || "")
-        .trim()
-        .toLowerCase();
-      if (!checkpointObjectTypes.has(objectType)) continue;
-
-      const region = buildCollisionWallFromObject(object);
-      if (!region?.closed || region.vertices.length < 3) continue;
-      zones.push({ ...region, type: objectType });
-    }
-  }
-  return zones;
 }
 
 function parseMinimapTileDefinition(source) {
@@ -1057,283 +914,6 @@ function buildMinimapCollisionTileMask(definition, subdivisions) {
   return mask;
 }
 
-function polylineIntersectsRectInterior(
-  vertices,
-  left,
-  top,
-  right,
-  bottom,
-  epsilon,
-) {
-  for (let index = 0; index + 1 < (vertices?.length || 0); index += 1) {
-    if (
-      segmentIntersectsRectInterior(
-        vertices[index],
-        vertices[index + 1],
-        left,
-        top,
-        right,
-        bottom,
-        epsilon,
-      )
-    )
-      return true;
-  }
-  return false;
-}
-
-function buildMinimapCollisionCells(
-  walls,
-  mapWidth,
-  mapHeight,
-  tileWidth,
-  tileHeight,
-  subdivisions,
-) {
-  const columns = mapWidth * subdivisions;
-  const rows = mapHeight * subdivisions;
-  if (columns <= 0 || rows <= 0) return [];
-
-  const cellWidth = tileWidth / subdivisions;
-  const cellHeight = tileHeight / subdivisions;
-  const occupied = new Set();
-  const addCell = (x, y) => {
-    if (x < 0 || x >= columns || y < 0 || y >= rows) return;
-    occupied.add(y * columns + x);
-  };
-
-  for (const wall of walls || []) {
-    if (!wall?.vertices?.length) continue;
-    if (!wall.closed) {
-      addMinimapPolylineCells(
-        wall.vertices,
-        cellWidth,
-        cellHeight,
-        addCell,
-      );
-      continue;
-    }
-    if (
-      wall.maxX <= 0 ||
-      wall.maxY <= 0 ||
-      wall.minX >= columns * cellWidth ||
-      wall.minY >= rows * cellHeight
-    )
-      continue;
-
-    const minCellX = clamp(
-      Math.floor(wall.minX / cellWidth),
-      0,
-      columns - 1,
-    );
-    const minCellY = clamp(
-      Math.floor(wall.minY / cellHeight),
-      0,
-      rows - 1,
-    );
-    const maxCellX = clamp(
-      Math.ceil(wall.maxX / cellWidth) - 1,
-      0,
-      columns - 1,
-    );
-    const maxCellY = clamp(
-      Math.ceil(wall.maxY / cellHeight) - 1,
-      0,
-      rows - 1,
-    );
-
-    for (let y = minCellY; y <= maxCellY; y += 1) {
-      for (let x = minCellX; x <= maxCellX; x += 1) {
-        const left = x * cellWidth;
-        const top = y * cellHeight;
-        if (
-          closedWallOverlapsRect(
-            wall.vertices,
-            left,
-            top,
-            left + cellWidth,
-            top + cellHeight,
-          )
-        )
-          addCell(x, y);
-      }
-    }
-  }
-
-  return [...occupied]
-    .sort((left, right) => left - right)
-    .map((index) => ({
-      x: index % columns,
-      y: Math.floor(index / columns),
-    }));
-}
-
-function addMinimapPolylineCells(vertices, cellWidth, cellHeight, addCell) {
-  for (let index = 0; index + 1 < vertices.length; index += 1) {
-    const start = vertices[index];
-    const end = vertices[index + 1];
-    const steps = Math.max(
-      1,
-      Math.ceil(
-        Math.max(
-          Math.abs(end.x - start.x) / cellWidth,
-          Math.abs(end.y - start.y) / cellHeight,
-        ) * 4,
-      ),
-    );
-    for (let step = 0; step <= steps; step += 1) {
-      const t = step / steps;
-      addCell(
-        Math.floor((start.x + (end.x - start.x) * t) / cellWidth),
-        Math.floor((start.y + (end.y - start.y) * t) / cellHeight),
-      );
-    }
-  }
-}
-
-function closedWallOverlapsRect(vertices, left, top, right, bottom) {
-  const epsilon = Math.max(1e-6, Math.min(right - left, bottom - top) * 1e-6);
-  const insetLeft = left + epsilon;
-  const insetTop = top + epsilon;
-  const insetRight = right - epsilon;
-  const insetBottom = bottom - epsilon;
-  const probes = [
-    { x: (left + right) * 0.5, y: (top + bottom) * 0.5 },
-    { x: insetLeft, y: insetTop },
-    { x: insetRight, y: insetTop },
-    { x: insetRight, y: insetBottom },
-    { x: insetLeft, y: insetBottom },
-  ];
-  if (probes.some((point) => pointInPolygon(point, vertices))) return true;
-
-  for (const point of vertices) {
-    if (
-      point.x > insetLeft &&
-      point.x < insetRight &&
-      point.y > insetTop &&
-      point.y < insetBottom
-    )
-      return true;
-  }
-
-  for (let index = 0; index < vertices.length; index += 1) {
-    if (
-      segmentIntersectsRectInterior(
-        vertices[index],
-        vertices[(index + 1) % vertices.length],
-        left,
-        top,
-        right,
-        bottom,
-        epsilon,
-      )
-    )
-      return true;
-  }
-  return false;
-}
-
-function segmentIntersectsRectInterior(
-  start,
-  end,
-  left,
-  top,
-  right,
-  bottom,
-  epsilon,
-) {
-  const dx = end.x - start.x;
-  const dy = end.y - start.y;
-  let minT = 0;
-  let maxT = 1;
-  for (const [direction, distance] of [
-    [-dx, start.x - left],
-    [dx, right - start.x],
-    [-dy, start.y - top],
-    [dy, bottom - start.y],
-  ]) {
-    if (Math.abs(direction) <= epsilon) {
-      if (distance < -epsilon) return false;
-      continue;
-    }
-    const t = distance / direction;
-    if (direction < 0) minT = Math.max(minT, t);
-    else maxT = Math.min(maxT, t);
-    if (minT > maxT) return false;
-  }
-
-  const middleT = (minT + maxT) * 0.5;
-  const middleX = start.x + dx * middleT;
-  const middleY = start.y + dy * middleT;
-  return (
-    middleX > left + epsilon &&
-    middleX < right - epsilon &&
-    middleY > top + epsilon &&
-    middleY < bottom - epsilon
-  );
-}
-
-function buildSpawnDifficultyCells(
-  tmj,
-  zones,
-  blockedCellIndices,
-  mapWidth,
-  mapHeight,
-  subdivisions,
-) {
-  const tileWidth = Math.max(1, Number(tmj?.tilewidth) || 512);
-  const tileHeight = Math.max(1, Number(tmj?.tileheight) || 512);
-  const cellWidth = tileWidth / subdivisions;
-  const cellHeight = tileHeight / subdivisions;
-  const columns = mapWidth * subdivisions;
-  const rows = mapHeight * subdivisions;
-  if (columns <= 0 || rows <= 0 || !zones?.length) return [];
-
-  const difficultyByCell = new Map();
-  for (const zone of zones) {
-    const minCellX = clamp(Math.floor(zone.minX / cellWidth), 0, columns - 1);
-    const minCellY = clamp(
-      Math.floor(zone.minY / cellHeight),
-      0,
-      rows - 1,
-    );
-    const maxCellX = clamp(
-      Math.ceil(zone.maxX / cellWidth) - 1,
-      0,
-      columns - 1,
-    );
-    const maxCellY = clamp(
-      Math.ceil(zone.maxY / cellHeight) - 1,
-      0,
-      rows - 1,
-    );
-
-    for (let y = minCellY; y <= maxCellY; y += 1) {
-      for (let x = minCellX; x <= maxCellX; x += 1) {
-        const index = y * columns + x;
-        if (blockedCellIndices?.has(index)) continue;
-        const center = {
-          x: (x + 0.5) * cellWidth,
-          y: (y + 0.5) * cellHeight,
-        };
-        if (!pointInPolygon(center, zone.vertices)) continue;
-
-        const previous = difficultyByCell.get(index);
-        if (previous === undefined || zone.difficulty > previous)
-          difficultyByCell.set(index, zone.difficulty);
-      }
-    }
-  }
-
-  return [...difficultyByCell.entries()]
-    .sort(([left], [right]) => left - right)
-    .map(([index, difficulty]) => ({
-      x: index % columns,
-      y: Math.floor(index / columns),
-      difficulty,
-    }));
-}
-
 function rectsOverlap(a, b) {
   return (
     a.x <= b.right &&
@@ -1379,205 +959,6 @@ function joinAssetPath(basePath, relativePath) {
 
 function imageReady(image) {
   return image && !image.failed && image.complete && image.naturalWidth > 0;
-}
-
-function canonicalTileGid(raw) {
-  return (raw >>> 0) & 0x1fffffff;
-}
-
-function buildTileCollisionDefinition(tile, tileset = {}) {
-  const sourceWidth = Math.max(
-    1,
-    Number(tile?.imagewidth || tileset?.tilewidth) || 256,
-  );
-  const sourceHeight = Math.max(
-    1,
-    Number(tile?.imageheight || tileset?.tileheight) || 256,
-  );
-  const walls = [];
-  for (const object of tile?.objectgroup?.objects || []) {
-    const wall = buildCollisionWallFromObject(object);
-    if (wall) walls.push(wall);
-  }
-  if (!walls.length) {
-    const hasSolidProperty = (tile?.properties || []).some((prop) => {
-      const name = String(prop?.name || "").toLowerCase();
-      return (
-        (name === "collision" ||
-          name === "collidable" ||
-          name === "solid" ||
-          name === "wall") &&
-        prop.value !== false
-      );
-    });
-    if (hasSolidProperty) {
-      walls.push(
-        finalizeCollisionWall(
-          [
-            { x: 0, y: 0 },
-            { x: sourceWidth, y: 0 },
-            { x: sourceWidth, y: sourceHeight },
-            { x: 0, y: sourceHeight },
-          ],
-          true,
-        ),
-      );
-    }
-  }
-  return walls.length ? { sourceWidth, sourceHeight, walls } : null;
-}
-
-function buildMapCollisionWalls(tmj, layers, collisionDefs) {
-  const walls = [];
-  const tileWidth = Math.max(1, Number(tmj?.tilewidth) || 512);
-  const tileHeight = Math.max(1, Number(tmj?.tileheight) || 512);
-
-  for (const layer of layers || []) {
-    if (mapLayerRole(layer.name) === "shortcut_cover") continue;
-    if (!layer.width || !layer.height || !layer.tiles?.length) continue;
-    for (let y = 0; y < layer.height; y += 1) {
-      for (let x = 0; x < layer.width; x += 1) {
-        const raw = (layer.tiles[y * layer.width + x] || 0) >>> 0;
-        const def = collisionDefs.get(canonicalTileGid(raw));
-        if (!def) continue;
-
-        const flipH = (raw & 0x80000000) !== 0;
-        const flipV = (raw & 0x40000000) !== 0;
-        const flipD = (raw & 0x20000000) !== 0;
-        for (const sourceWall of def.walls) {
-          const vertices = sourceWall.vertices.map((point) => {
-            const scaledX = (point.x / def.sourceWidth) * tileWidth;
-            const scaledY = (point.y / def.sourceHeight) * tileHeight;
-            const transformed = transformTilePoint(
-              scaledX,
-              scaledY,
-              tileWidth,
-              tileHeight,
-              flipH,
-              flipV,
-              flipD,
-            );
-            return {
-              x: x * tileWidth + transformed.x,
-              y: y * tileHeight + transformed.y,
-            };
-          });
-          const wall = finalizeCollisionWall(vertices, sourceWall.closed);
-          if (wall) wall.shortcut = mapLayerRole(layer.name) === "shortcut";
-          walls.push(wall);
-        }
-      }
-    }
-  }
-
-  for (const layer of tmj?.layers || []) {
-    if (layer?.type !== "objectgroup") continue;
-    for (const object of layer.objects || []) {
-      if (!isMapWallObject(layer, object)) continue;
-      const wall = buildCollisionWallFromObject(object);
-      if (wall) walls.push(wall);
-    }
-  }
-  return walls.filter(Boolean);
-}
-
-function isMapWallObject(layer, object) {
-  const layerName = String(layer?.name || "").toLowerCase();
-  if (
-    layerName === "collision" ||
-    layerName === "collisions" ||
-    layerName === "wall" ||
-    layerName === "walls"
-  )
-    return true;
-  const type = String(object?.type || "").toLowerCase();
-  const name = String(object?.name || "").toLowerCase();
-  return (
-    type === "wall" ||
-    type === "collision" ||
-    type === "collisions" ||
-    name === "wall" ||
-    name === "collision" ||
-    name === "collisions"
-  );
-}
-
-function buildCollisionWallFromObject(object) {
-  if (!object) return null;
-  let localVertices = [];
-  let closed = true;
-  if (Array.isArray(object.polygon)) {
-    localVertices = object.polygon;
-  } else if (Array.isArray(object.polyline)) {
-    localVertices = object.polyline;
-    closed = false;
-  } else {
-    const width = Number(object.width) || 0;
-    const height = Number(object.height) || 0;
-    if (width <= 0 || height <= 0) return null;
-    localVertices = [
-      { x: 0, y: 0 },
-      { x: width, y: 0 },
-      { x: width, y: height },
-      { x: 0, y: height },
-    ];
-  }
-
-  if (localVertices.length < (closed ? 3 : 2)) return null;
-  const originX = Number(object.x) || 0;
-  const originY = Number(object.y) || 0;
-  const angle = ((Number(object.rotation) || 0) * Math.PI) / 180;
-  const sin = Math.sin(angle);
-  const cos = Math.cos(angle);
-  const vertices = localVertices.map((point) => {
-    const localX = Number(point.x) || 0;
-    const localY = Number(point.y) || 0;
-    return {
-      x: originX + localX * cos - localY * sin,
-      y: originY + localX * sin + localY * cos,
-    };
-  });
-  return finalizeCollisionWall(vertices, closed);
-}
-
-function finalizeCollisionWall(vertices, closed) {
-  if (!vertices?.length) return null;
-  let minX = vertices[0].x;
-  let minY = vertices[0].y;
-  let maxX = minX;
-  let maxY = minY;
-  for (const point of vertices) {
-    minX = Math.min(minX, point.x);
-    minY = Math.min(minY, point.y);
-    maxX = Math.max(maxX, point.x);
-    maxY = Math.max(maxY, point.y);
-  }
-  return { vertices, closed, minX, minY, maxX, maxY };
-}
-
-function pointInPolygon(point, vertices) {
-  let inside = false;
-  for (let i = 0, j = vertices.length - 1; i < vertices.length; j = i, i += 1) {
-    const a = vertices[i];
-    const b = vertices[j];
-    const crosses =
-      a.y > point.y !== b.y > point.y &&
-      point.x <
-        ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y || Number.EPSILON) + a.x;
-    if (crosses) inside = !inside;
-  }
-  return inside;
-}
-
-function transformTilePoint(x, y, width, height, flipH, flipV, flipD) {
-  if (flipD) {
-    const oldX = x;
-    x = y;
-    y = oldX;
-  }
-  if (flipH) x = width - x;
-  if (flipV) y = height - y;
-  return { x, y };
 }
 
 export function drawTileImage(image, pos, width, height, raw, targetCtx) {

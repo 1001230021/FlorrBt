@@ -27,6 +27,7 @@ struct ClientAuthRequest;
 struct ClientChatRequest;
 struct ClientEconomyRequest;
 struct ClientInputFrame;
+struct ClientMobInfoRequest;
 struct ClientSnapshotAck;
 struct ClientTalentRequest;
 struct SCraftResult;
@@ -70,6 +71,7 @@ class INetworkModule : public IModule, public IPlayerLifecycleNotifier, public I
     void BanName(const std::string& name, float seconds);
     const std::vector<std::unique_ptr<CPlayer>>& GetPlayers() const override { return m_players; }
     void ClearPlayersForRestore();
+    void ResetSceneForStartMenu(CPlayer& player);
     bool InsertRestoredPlayer(std::unique_ptr<CPlayer> player);
     void FinalizePlayerRestore();
     CGameContext* GameContext() const;
@@ -206,6 +208,13 @@ class INetworkModule : public IModule, public IPlayerLifecycleNotifier, public I
     void RetryPendingSceneSyncs();
     bool QueuePlayerBaseline(CPlayer& player, bool full_scene);
     bool QueueClientFeatures(CPlayer& player, bool force = false);
+    bool QueueMobInfo(CPlayer& player, const ClientMobInfoRequest& request);
+    struct SMobInfoBudget {
+        SPlayerSessionRef session;
+        double tokens = 8.0;
+        std::chrono::steady_clock::time_point updated{};
+    };
+    std::unordered_map<std::uint32_t, SMobInfoBudget> m_mob_info_budgets;
     bool QueueAccountLinks(CPlayer& player);
     bool QueueAccountLinkPayload(CPlayer&, const std::string&);
     void HandleAccountLinkRequest(CPlayer&, const std::string&);

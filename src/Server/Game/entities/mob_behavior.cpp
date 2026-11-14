@@ -1,6 +1,7 @@
 #include "../extensions/extension_runtime.h"
 #include "../../../Shared/circle_contact.h"
 #include "../controllers/melee_controller.h"
+#include "../controllers/ranged_motion.h"
 #include "../controllers/pickup_controller.h"
 #include "../controllers/player_controller.h"
 #include "../gamecontext.h"
@@ -11,6 +12,8 @@
 #include "flower.h"
 #include "eou_mob.h"
 #include "mob.h"
+#include "expansion_mobs.h"
+#include "../../../Shared/mob_skill_rules.h"
 #include "petals/petal.h"
 #include "petals/petal_slot.h"
 #include "projectile.h"
@@ -275,7 +278,7 @@ florrbt::Vector2f GetHornetShotDirection(CEntity* shooter, CEntity* target, floa
     if (!shooter || !target) return { 0.f, 0.f };
 
     florrbt::Vector2f direct = NormalizeOrZero(target->Pos() - shooter->Pos());
-    if (GetLevel(rarity) <= GetLevel(ERarity::Legendary) || missile_speed <= game_config::entity_collision_epsilon)
+    if (!SupportsMobSkillAtLeast(rarity, ERarity::Mythic) || missile_speed <= game_config::entity_collision_epsilon)
         return direct;
 
     florrbt::Vector2f target_vel = GetEntityVelocity(target);
@@ -403,20 +406,41 @@ class CBandageBeetleMob : public CBasicMob
   public:
     using CBasicMob::CBasicMob;
 
+    void CaptureRuntimeSnapshot(CSnapshotWriter& writer) const override
+    { writer.Field("death_lock_started", m_death_lock_started); }
+    bool RestoreRuntimeSnapshot(const CSnapshotReader& reader, std::uint32_t version, std::string& error) override
+    {
+        if (!CBasicMob::RestoreRuntimeSnapshot(reader, version, error)) return false;
+        m_death_lock_started = reader.Bool("death_lock_started", false);
+        return true;
+    }
+    void OnTickBegin(float dt) override
+    {
+        // 兼容旧快照以及王冠直接生成的锁血体，状态到期后也保留已触发记录。
+        if (HasState<CUndeadState>()) m_death_lock_started = true;
+        CBasicMob::OnTickBegin(dt);
+    }
+
     void OnTakeDamage(float dmg, CEntity* attacker, EDamageType dmg_type) override
     {
-        if (dmg_type == EDamageType::Normal) dmg = std::max(0.f, dmg - m_base_stats.armor);
+        if (HasState<CUndeadState>()) m_death_lock_started = true;
+        if (ShouldBlockDiggingDamage(this, attacker, dmg_type)) return;
+        if (dmg_type == EDamageType::Normal) dmg = std::max(0.f, dmg - CombatArmor(m_base_stats.armor));
         if (dmg <= 0.f) return;
         if (TrySharePsionicDamage(this, dmg, attacker, dmg_type)) return;
 
-        ApplyDamageDirect(dmg, attacker);
-        if (IsMarkedForDes() && !HasState<CUndeadState>())
+        ApplyDamageDirect(dmg, attacker, dmg_type);
+        if (IsMarkedForDes() && !m_death_lock_started && !HasState<CUndeadState>())
         {
+            m_death_lock_started = true;
             CancelDestroy();
             Health() = std::max(game_config::mob_bandage_min_revive_health, Health());
-            AddState(std::make_unique<CUndeadState>(this, GetBandageUndeadDuration(GetRarity()), GetRarity(), -1), EStateApplyTiming::DamageProtection);
+            AddState(std::make_unique<CUndeadState>(this, GetBandageUndeadDuration(SkillProfileRarity(GetRarity())), GetRarity(), -1), EStateApplyTiming::DamageProtection);
+            BeginPresentation(EEntityAnimation::DeathLock, GetBandageUndeadDuration(SkillProfileRarity(GetRarity())), FacingAngle());
         }
     }
+  private:
+    bool m_death_lock_started = false;
 };
 
 class CBeeMob : public CBasicMob
@@ -448,10 +472,10 @@ class CBeeMob : public CBasicMob
     float m_wave_timer = 0.f;
 };
 
-class CFireflyMob : public CBasicMob, public ILightningBoostSource
+class CFireflyMob : public CAttackableBasicMob, public ILightningBoostSource
 {
   public:
-    using CBasicMob::CBasicMob;
+    using CAttackableBasicMob::CAttackableBasicMob;
 
     void CaptureRuntimeSnapshot(CSnapshotWriter& writer) const override
     {
@@ -476,7 +500,14 @@ class CFireflyMob : public CBasicMob, public ILightningBoostSource
         CBasicMob::OnTickActions(dt);
         if (m_lightning_cooldown > 0.f) m_lightning_cooldown = std::max(0.f, m_lightning_cooldown - dt);
         if (m_active_lightning_cooldown > 0.f) m_active_lightning_cooldown = std::max(0.f, m_active_lightning_cooldown - dt);
-        if (IsSuperPlus() && m_active_lightning_cooldown <= 0.f) TryFireActiveLightning();
+        if (!IsPlayerControlled() && IsSuperPlus() && m_active_lightning_cooldown <= 0.f) TryAttack(nullptr);
+    }
+
+    bool TryAttack(CEntity*) override
+    {
+        if (!GameWorld() || IsDead() || IsMarkedForDes() || HasState<CNullificationState>() ||
+            !IsSuperPlus() || m_active_lightning_cooldown > 0.f) return false;
+        return TryFireActiveLightning();
     }
 
     void MoveTowards(const florrbt::Vector2f& target_pos, float dt, float target_radius = -1.f) override
@@ -499,12 +530,12 @@ class CFireflyMob : public CBasicMob, public ILightningBoostSource
         if (!GameWorld()) return;
 
         // 低于 Super 仅反击怪物；Super 反击任意攻击者，更高档位还会主动攻击。
-        if (GetRaritySortRank(GetRarity()) < GetRaritySortRank(ERarity::Super) && !IsMobAttacker(attacker)) return;
+        if (!SupportsMobSkillAtLeast(GetRarity(), ERarity::Super) && !IsMobAttacker(attacker)) return;
 
         FireChainLightning();
     }
 
-    bool IsSuperPlus() const { return GetRaritySortRank(GetRarity()) > GetRaritySortRank(ERarity::Super); }
+    bool IsSuperPlus() const { return SupportsMobSkillAtLeast(GetRarity(), ERarity::Eternal); }
 
     static bool IsMobAttacker(const CEntity* attacker)
     {
@@ -515,6 +546,7 @@ class CFireflyMob : public CBasicMob, public ILightningBoostSource
     void FireChainLightning()
     {
         m_lightning_cooldown = game_config::mob_firefly_lightning_cooldown_seconds;
+        BeginPresentation(EEntityAnimation::Attack, .25f, FacingAngle());
         const float lightning = FireflyLightningDamage(GetRarity());
         const int bounces = FireflyLightningBounces(GetRarity());
         if (ShouldUseMagicLightning())
@@ -530,11 +562,11 @@ class CFireflyMob : public CBasicMob, public ILightningBoostSource
     }
 
     // 高于 Super 时主动攻击连锁范围内最近的敌人。
-    void TryFireActiveLightning()
+    bool TryFireActiveLightning()
     {
         m_active_lightning_cooldown = game_config::mob_firefly_active_lightning_interval_seconds;
         CGameWorld* world = GameWorld();
-        if (!world || IsDead() || IsMarkedForDes()) return;
+        if (!world || IsDead() || IsMarkedForDes()) return false;
 
         const float range = game_config::WorldUnits(256.f);
         const float query_radius = Radius() + range + game_config::WorldUnits(256.f);
@@ -543,6 +575,7 @@ class CFireflyMob : public CBasicMob, public ILightningBoostSource
         world->GetSpatialGrid().ForEachInRange(Pos(), query_radius, [&](const CEntity* entity) {
             const auto* mob = dynamic_cast<const CMobBase*>(entity);
             if (!mob || mob == this || mob->IsMarkedForDes() || mob->IsDead()) return;
+            if (mob->GetMobType() == EMobType::Ghost && !CanPerceiveGhost(this, mob->GetRarity())) return;
             if (mob->Team() == Team()) return;
             if (mob->HasState<CNullificationState>()) return;
 
@@ -555,8 +588,9 @@ class CFireflyMob : public CBasicMob, public ILightningBoostSource
                 best = const_cast<CMobBase*>(mob);
             }
         });
-        if (!best) return;
+        if (!best) return false;
         FireChainLightning();
+        return true;
     }
 
     static float FireflyLightningDamage(ERarity rarity)
@@ -572,7 +606,7 @@ class CFireflyMob : public CBasicMob, public ILightningBoostSource
     static int FireflyLightningBounces(ERarity rarity)
     {
         return game_config::mob_firefly_lightning_bounces +
-               std::max(0, static_cast<int>(GetRaritySortRank(rarity) - 1.f));
+               std::max(0, static_cast<int>(GetRaritySortRank(SkillProfileRarity(rarity)) - 1.f));
     }
 
   private:
@@ -581,10 +615,41 @@ class CFireflyMob : public CBasicMob, public ILightningBoostSource
     float m_active_lightning_cooldown = 0.f;
 };
 
-class CJellyfishMob : public CBasicMob, public ILightningBoostSource
+class CJellyfishMob : public CAttackableBasicMob, public ILightningBoostSource
 {
   public:
-    using CBasicMob::CBasicMob;
+    using CAttackableBasicMob::CAttackableBasicMob;
+
+    void OnTickActions(float dt) override
+    {
+        CAttackableBasicMob::OnTickActions(dt);
+        m_lightning_cooldown = std::max(0.f, m_lightning_cooldown - dt);
+    }
+
+    bool TryAttack(CEntity*) override
+    {
+        if (!GameWorld() || IsDead() || IsMarkedForDes() || HasState<CNullificationState>() || m_lightning_cooldown > 0.f) return false;
+        m_lightning_cooldown = std::max(game_config::server_fixed_dt, game_config::mob_jellyfish_lightning_interval);
+        BeginPresentation(EEntityAnimation::Attack, .25f, FacingAngle());
+        const int bounces = std::max(0, game_config::mob_jellyfish_lightning_bounces) +
+            std::max(0, static_cast<int>(GetRaritySortRank(SkillProfileRarity(GetRarity()))) - 1);
+        GameWorld()->ChainLightning(*this, LightningBoostDamage(), bounces, this,
+            [this](const CMobBase& candidate) { return IsPlayerControlled() || dynamic_cast<const CPlayerFlower*>(&candidate); });
+        return true;
+    }
+
+    void CaptureRuntimeSnapshot(CSnapshotWriter& writer) const override
+    {
+        CAttackableBasicMob::CaptureRuntimeSnapshot(writer);
+        writer.Field("lightning_cooldown", m_lightning_cooldown);
+    }
+
+    bool RestoreRuntimeSnapshot(const CSnapshotReader& reader, std::uint32_t version, std::string& error) override
+    {
+        if (!CAttackableBasicMob::RestoreRuntimeSnapshot(reader, version, error)) return false;
+        m_lightning_cooldown = FiniteNonNegative(reader.Float("lightning_cooldown"));
+        return true;
+    }
 
     float LightningBoostDamage() const override { return LightningBoostDamageAtRarity(GetRarity()); }
     float LightningBoostDamageAtRarity(ERarity rarity) const override
@@ -594,6 +659,8 @@ class CJellyfishMob : public CBasicMob, public ILightningBoostSource
                std::pow(std::max(0.f, game_config::mob_jellyfish_lightning_damage_scale),
                         static_cast<float>(level - 1));
     }
+  private:
+    float m_lightning_cooldown = 0.f;
 };
 
 float ScaleFireflyLarvaDamage(float base, ERarity rarity, float rarity_scale)
@@ -626,10 +693,13 @@ class CFireflyLarvaHeadMob final : public CMultiSegmentHeadMob<SMobStats>,
             const float refresh = std::max(game_config::server_fixed_dt,
                                            game_config::mob_firefly_larva_grab_poison_refresh_seconds);
             m_poison_refresh_timer = refresh;
+            const float configured=ScaleFireflyLarvaDamage(game_config::mob_firefly_larva_poison_damage_per_second,GetRarity(),
+                game_config::mob_firefly_larva_poison_damage_rarity_scale);
+            // 跟随实际碰撞属性，而非只改 Common 基数，品质及运行时增伤后仍严格超过 25 倍。
+            const double minimum=static_cast<double>(std::max(0.f,GetFinalStats()->damage))*26.0;
+            const float poison_dps=std::max(configured,static_cast<float>(std::min(minimum,static_cast<double>(std::numeric_limits<float>::max()))));
             auto poison = std::make_unique<CPoisonState>(
-                target, refresh * 1.5f,
-                ScaleFireflyLarvaDamage(game_config::mob_firefly_larva_poison_damage_per_second, GetRarity(),
-                                        game_config::mob_firefly_larva_poison_damage_rarity_scale),
+                target, refresh * 1.5f,poison_dps,
                 GetRarity(), this);
             if (poison->IsValid()) target->AddState(std::move(poison));
         }
@@ -881,6 +951,12 @@ class CHornetMob : public CSkillCasterBasicMob, public IHornetMob
         m_skill_actions.TickActions(this, dt);
         if (m_attack_windup_timer > 0.f)
         {
+            auto direction=m_attack_direction;
+            if(!m_has_attack_direction)
+                if(auto* target=GameWorld()->ResolveEntity(m_attack_target_ref);target && !target->IsDead() && !target->IsMarkedForDes())
+                    direction=GetHornetShotDirection(this,target,HornetMissileSpeed(GetRarity()),GetRarity());
+            if(LengthSq(direction)>.000001f)
+                FacingAngle()=TurnRangedFacing(FacingAngle(),std::atan2(-direction.y,-direction.x),dt,game_config::mob_hornet_attack_windup);
             m_attack_windup_timer -= dt;
             if (m_attack_windup_timer <= 0.f) FireQueuedAttack();
         }
@@ -912,11 +988,18 @@ class CHornetMob : public CSkillCasterBasicMob, public IHornetMob
         return IsMovementControlledBySkill() || m_attack_windup_timer > 0.f || m_attack_recovery_timer > 0.f;
     }
 
-    int GetSkillCount() const override { return 4; }
+    int GetSkillCount() const override
+    {
+        // 玩家接管保留原有四个手动技能入口，野生 AI 仍按品质开放。
+        if (IsPlayerControlled()) return 4;
+        if (SupportsMobSkillAtLeast(GetRarity(), ERarity::Eternal)) return 4;
+        return SupportsMobSkillAtLeast(GetRarity(), ERarity::Super) ? 3 : 1;
+    }
 
     bool CanCastSkill(int skill_index) const override
     {
-        if (!GameWorld()) return false;
+        if (skill_index < 0 || skill_index >= GetSkillCount()) return false;
+        if (!GameWorld() || IsDead() || IsMarkedForDes() || HasState<CNullificationState>()) return false;
         if (skill_index == hornet_missile_skill)
         {
             return m_attack_timer <= 0.f && m_attack_windup_timer <= 0.f && !m_skill_actions.IsActive() &&
@@ -937,29 +1020,34 @@ class CHornetMob : public CSkillCasterBasicMob, public IHornetMob
         }
 
         if (skill_index != hornet_missile_skill) return false;
-        if (m_attack_timer > 0.f || m_attack_windup_timer > 0.f || m_skill_actions.IsActive() || !GameWorld())
-            return false;
+        if (!target) return TryAttackInDirection({std::cos(FacingAngle()), std::sin(FacingAngle())});
+        if (!CanCastSkill(skill_index) || target->GameWorld() != GameWorld() || target->IsDead() ||
+            target->IsMarkedForDes() || CheckTeam(Team(), target->Team())) return false;
         if (!GetLoadedMissile()) return false;
 
         m_attack_target_ref = target ? target->GetHandle() : SEntityHandle{};
         m_has_attack_direction = false;
         m_attack_windup_timer = game_config::mob_hornet_attack_windup;
+        BeginPresentation(EEntityAnimation::Windup, m_attack_windup_timer, FacingAngle());
         return true;
     }
 
     bool TryCastMissileInDirection(florrbt::Vector2f direction) override
     {
+        if (IsDead() || IsMarkedForDes() || HasState<CNullificationState>() ||
+            !std::isfinite(direction.x) || !std::isfinite(direction.y)) return false;
         if (m_attack_timer > 0.f || m_attack_windup_timer > 0.f || m_skill_actions.IsActive() ||
             m_missile_generation_suppressed || !GameWorld())
             return false;
         if (!GetLoadedMissile()) return false;
 
         const float length = Length(direction);
-        if (length <= game_config::entity_collision_epsilon) return false;
+        if (!std::isfinite(length) || length <= game_config::entity_collision_epsilon) return false;
         m_attack_direction = direction / length;
         m_has_attack_direction = true;
         m_attack_target_ref = {};
         m_attack_windup_timer = game_config::mob_hornet_attack_windup;
+        BeginPresentation(EEntityAnimation::Windup, m_attack_windup_timer, FacingAngle());
         return true;
     }
 
@@ -972,7 +1060,12 @@ class CHornetMob : public CSkillCasterBasicMob, public IHornetMob
         m_missile_reload_timer = 0.f;
     }
 
-    bool TryAttack(CEntity* target) override { return TryCastSkill(hornet_missile_skill, target); }
+    bool TryAttack(CEntity* target) override
+    {
+        if (target) return TryCastSkill(hornet_missile_skill, target);
+        return TryAttackInDirection({std::cos(FacingAngle()), std::sin(FacingAngle())});
+    }
+    bool TryAttackInDirection(florrbt::Vector2f direction) override { return TryCastMissileInDirection(direction); }
     bool IsSkillBusy() const override { return m_attack_windup_timer > 0.f || m_skill_actions.IsActive(); }
     uint8_t GetWindupSkillId() const override
     {
@@ -1134,8 +1227,9 @@ class CHornetMob : public CSkillCasterBasicMob, public IHornetMob
 
         m_loaded_missile_ref = {};
         m_missile_reload_timer = game_config::mob_hornet_missile_reload;
+        BeginPresentation(EEntityAnimation::Attack, .2f, std::atan2(rear_direction.y, rear_direction.x));
 
-        m_vel += recoil_direction * game_config::mob_hornet_recoil_speed;
+        m_vel += recoil_direction * RangedRecoilSpeed();
         m_attack_timer = game_config::mob_hornet_attack_interval;
         m_attack_recovery_timer = game_config::mob_hornet_attack_recovery;
         clear_queued_attack();
@@ -1249,9 +1343,11 @@ class CCrabMob final : public CSkillCasterBasicMob, public ICrabDashMob
         m_dash_skill_active = true;
         m_dash_skill_remaining = FiniteNonNegative(game_config::mob_crab_dash_distance);
         m_dash_skill_cooldown = FiniteNonNegative(game_config::mob_crab_dash_cooldown);
+        BeginPresentation(EEntityAnimation::Attack, .4f, std::atan2(m_dash_skill_direction.y, m_dash_skill_direction.x));
         return true;
     }
 
+    bool TryAttack(CEntity* target) override { return TryCastSkill(0, target); }
     bool IsSkillBusy() const override { return m_dash_skill_active; }
     uint8_t GetWindupSkillId() const override { return 0; }
 
@@ -1910,7 +2006,7 @@ class CAntHoleMob : public CBasicMob
     void OnTakeDamage(float dmg, CEntity* attacker, EDamageType dmg_type) override
     {
         if (m_pending_death_cleanup) return;
-        if (dmg_type == EDamageType::Normal) dmg = std::max(0.f, dmg - m_base_stats.armor);
+        if (dmg_type == EDamageType::Normal) dmg = std::max(0.f, dmg - CombatArmor(m_base_stats.armor));
         if (dmg <= 0.f) return;
         if (TrySharePsionicDamage(this, dmg, attacker, dmg_type)) return;
 
@@ -1926,7 +2022,7 @@ class CAntHoleMob : public CBasicMob
             m_pending_death_cleanup = true;
             AllowSkipTick() = false;
             QueueAllRemainingHealthWaves();
-            if (IsAtLeastRarity(GetRarity(), ERarity::Super))
+            if (SupportsMobSkillAtLeast(GetRarity(), ERarity::Super))
             {
                 LOG_INFO("loot", "AntHole pending death id=" + std::to_string(Id()) +
                                      " rarity=" + std::string(GetRarityName(GetRarity())) +
@@ -2209,7 +2305,7 @@ class CRockMob : public CAttackableBasicMob
 
     static bool GetAttackProfile(ERarity rarity, SRockAttackProfile& out)
     {
-        switch (rarity)
+        switch (SkillProfileRarity(rarity))
         {
         case ERarity::Super:
             out.cooldown = game_config::mob_rock_attack_super_cooldown;
@@ -2433,14 +2529,14 @@ class CBubbleMob : public CAttackableBasicMob
     {
         float old_health = Health();
         CAttackableBasicMob::OnTakeDamage(dmg, attacker, dmg_type);
-        if (old_health > Health() && old_health > 0.f && IsAtLeastRarity(GetRarity(), ERarity::Super))
+        if (old_health > Health() && old_health > 0.f && SupportsMobSkillAtLeast(GetRarity(), ERarity::Super))
             TryAttack(attacker);
     }
 
     bool TryAttack(CEntity*) override
     {
         if (m_attack_cooldown_timer > 0.f) return false;
-        if (!IsAtLeastRarity(GetRarity(), ERarity::Super)) return false;
+        if (!SupportsMobSkillAtLeast(GetRarity(), ERarity::Super)) return false;
         if (!TrySpawnBubble()) return false;
         m_attack_cooldown_timer = game_config::mob_bubble_attack_cooldown;
         m_attack_flash_timer = std::max(game_config::server_fixed_dt, game_config::mob_bubble_attack_flash_duration);
@@ -2456,7 +2552,7 @@ class CBubbleMob : public CAttackableBasicMob
 
         // 召唤降低两档并至少为 Common；Primordial 特例召唤 Super，Unique 与 Eternal 视作同档。
         ERarity child_rarity;
-        if (GetRarity() == ERarity::Primordial)
+        if (SkillProfileRarity(GetRarity()) == ERarity::Primordial)
             child_rarity = ERarity::Super;
         else
             child_rarity = static_cast<ERarity>(
@@ -2572,7 +2668,7 @@ class CDummyMob : public CBasicMob
 
     void OnTakeDamage(float dmg, CEntity* attacker, EDamageType dmg_type) override
     {
-        if (dmg_type == EDamageType::Normal) dmg = std::max(0.f, dmg - m_base_stats.armor);
+        if (dmg_type == EDamageType::Normal) dmg = std::max(0.f, dmg - CombatArmor(m_base_stats.armor));
         if (dmg <= 0.f) return;
         if (TrySharePsionicDamage(this, dmg, attacker, dmg_type)) return;
 
@@ -2886,7 +2982,7 @@ bool RegisterMobs(std::string& error)
             return ScaleHornetStats(base_stats, rarity);
         };
         proto.m_controller_factory = [](ERarity rarity) -> std::unique_ptr<IController> {
-            if (IsAtLeastRarity(rarity, ERarity::Super))
+            if (SupportsMobSkillAtLeast(rarity, ERarity::Super))
                 return std::make_unique<CSpecialHornetController>();
             return std::make_unique<CHornetRangedController>();
         };
@@ -3628,8 +3724,41 @@ bool RegisterMobs(std::string& error)
         RegisterMobPrototype<EMobType::SummonedSoldierAnt, CBasicMob>(std::move(proto));
     }
 
+    {
+        const auto* original = FindMobPrototype(EMobType::BandageBeetle);
+        const auto* beetle = FindMobPrototype(EMobType::SummonedBeetle);
+        if (!original || !beetle) { error = "Missing summoned mummy source prototype"; return false; }
+        CMobPrototype proto;
+        proto.m_team = game_config::mob_summoned_beetle_team;
+        proto.m_base_stats = original->m_base_stats;
+        proto.m_stats_factory = [base = original->m_base_stats, beetle_base = beetle->m_base_stats](ERarity rarity) {
+            auto stats = ScaleMobStats(base, rarity);
+            stats.radius = ScaleSummonedMobStats(beetle_base, rarity).radius;
+            return stats;
+        };
+        proto.m_controller_factory = [](ERarity) { return std::make_unique<CMeleeController>(); };
+        RegisterMobPrototype<EMobType::SummonedMummy, CBandageBeetleMob>(std::move(proto));
+    }
+    {
+        const auto* original = FindMobPrototype(EMobType::Sandstorm);
+        const auto* beetle = FindMobPrototype(EMobType::Beetle);
+        if (!original || !beetle) { error = "Missing summoned sandstorm source prototype"; return false; }
+        CMobPrototype proto;
+        proto.m_team = game_config::mob_summoned_beetle_team;
+        proto.m_base_stats = original->m_base_stats;
+        proto.m_stats_factory = [base = original->m_base_stats, beetle_base = beetle->m_base_stats](ERarity rarity) {
+            // 复用召唤物的有界体型曲线，不使用野生沙尘暴的指数半径。
+            auto stats=ScaleSummonedMobStats(base, rarity);
+            stats.radius=ScaleSummonedMobStats(beetle_base,rarity).radius*2.f;
+            return stats;
+        };
+        proto.m_controller_factory = [](ERarity) { return std::make_unique<CRandomWanderController>(); };
+        RegisterMobPrototype<EMobType::SummonedSandstorm, CBasicMob>(std::move(proto));
+    }
+
     registry.MarkUnsupported(EMobType::Gambler, "Reserved type with no implementation");
     if (!RegisterEouMobs(error)) return false;
+    if (!RegisterExpansionMobs(error)) return false;
     return registry.Finalize(error);
 }
 

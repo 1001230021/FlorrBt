@@ -5,6 +5,7 @@
     "name": "繁體中文"
   },
   "ui": {
+    "loadingStages": { "map": "載入地圖", "tiles": "載入附近地形", "scene": "準備畫面", "ready": "準備完成" },
     "slotCounter": {
       "live": "即時數值：{value}",
       "inactive": "副槽花瓣未啟動，沒有即時蓄能",
@@ -82,6 +83,7 @@
       "close": "關閉"
     },
     "quick": {
+      "returnMenu": "返回開始畫面",
       "ariaLabel": "快捷操作",
       "inventory": "揹包",
       "inventoryTitle": "揹包 [Z]",
@@ -318,6 +320,8 @@
       }
     },
     "mobile": {
+      "chooseSlot": "點擊目標槽位裝備",
+      "choosePetal": "先點選花瓣，再點擊目標槽位",
       "ariaLabel": "移動端控制",
       "bagLabel": "揹包",
       "inventory": "揹包",
@@ -552,6 +556,7 @@
       "triangle": "三角",
       "sawblade": "鋸片",
       "fragment": "碎片",
+      "mjolnir": "雷神之鎚",
       "mimic": "擬態",
       "glass": "玻璃",
       "stinger": "毒刺",
@@ -613,6 +618,8 @@
       "summoned_beetle": "甲蟲",
       "summoned_soldier_ant": "兵蟻",
       "bandage_beetle": "繃帶甲蟲",
+      "summoned_mummy": "召喚木乃伊甲蟲",
+      "summoned_sandstorm": "召喚沙塵暴",
       "bee": "蜜蜂",
       "hornet": "黃蜂",
       "bumble_bee": "熊蜂",
@@ -715,6 +722,30 @@
     }
   },
   "codex": {
+    "stats": {
+      "health": "生命值",
+      "damage": "碰撞傷害",
+      "armor": "護甲",
+      "radius": "體型半徑",
+      "mass": "質量",
+      "horizon": "視野範圍",
+      "speed": "基礎最高速度",
+      "acceleration": "加速度",
+      "turnSpeed": "轉向速度",
+      "pickupRange": "拾取範圍",
+      "detectionMultiplier": "被偵測倍率",
+      "extraHits": "額外命中次數",
+      "segments": "身體節數",
+      "units": "單位",
+      "unitsPerSecond": "單位/秒",
+      "unitsPerSecondSquared": "單位/秒²",
+      "degreesPerSecond": "°/秒",
+      "immovable": "固定",
+      "baseline": "基礎範本數值，不含裝備、狀態和 AI 移動修正；投射物及技能傷害另算。",
+      "randomSize": "生成體型在所示範圍內隨機變化。",
+      "loading": "正在讀取數值…",
+      "unavailable": "數值暫不可用，請重新開啟卡片重試。"
+    },
     "descriptions": {
       "beetle": "會主動追逐視野內的敵人，以身體碰撞造成傷害。別在牠靠近時被擠進牆角。",
       "bandage_beetle": "會主動追擊敵人的繃帶甲蟲。遭受致命傷害後會短暫維持不死狀態，仍需提防牠的碰撞。",

@@ -78,7 +78,11 @@ export function createTalentTree({ panel, viewport, points, getState, request })
   let hovered = null, resetArmed = false, resetTimer = 0;
   let suppressClickUntil = 0;
 
-  function setHint(key = "ui.talents.panHint") { hint.textContent = t(key); }
+  function setHint(key = "ui.talents.panHint", params = {}) {
+    // Avoid advertising mouse/keyboard gestures on a touch-only layout.
+    hint.textContent = key === "ui.talents.panHint" && document.body.classList.contains("mobile-ui")
+      ? t("ui.talents.holdHint") : t(key, params);
+  }
   const reducedMotion = () => !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
   function applyView() {
     graph.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale}) rotate(${rotation.angle}rad)`;
@@ -145,9 +149,14 @@ export function createTalentTree({ panel, viewport, points, getState, request })
     clearTimeout(hold.timer);
     hold.button.classList.remove("holding");
     hold = null;
+    setHint(pending ? "ui.talents.pending" : "ui.talents.panHint");
+  }
+  function showHoldHint(node) {
+    setHint(owned.has(node.key) ? "ui.talents.holdRemove" : "ui.talents.holdLearn",
+      { name: nameOf(node), names: nameOf(node), cost: sumCost(collectTalentChain(node, owned, talentNodeByKey)) });
   }
   function sendRequest(action, nodes, key) {
-    if (pending || !getState().authenticated || !nodes.length) return false;
+    if (pending || !getState().authenticated || getState().talentReadOnly || !nodes.length) return false;
     if (request(action, nodes) === false) { setHint("ui.talents.requestFailed"); return false; }
     pending = key;
     pendingTimer = setTimeout(() => {
@@ -171,8 +180,10 @@ export function createTalentTree({ panel, viewport, points, getState, request })
       return;
     }
     button.classList.add("holding");
-    hold = { button, timer: setTimeout(() => {
+    showHoldHint(node);
+    hold = { node, button, timer: setTimeout(() => {
       cancelHold();
+      if (!panel.classList.contains("open") || document.hidden || document.hasFocus?.() === false) return;
       // 操作前重新检查权威拥有状态，不使用缓存界面结果。
       const nowOwned = owned.has(node.key);
       const nodes = nowOwned ? [node] : collectTalentChain(node, owned, talentNodeByKey);
@@ -338,6 +349,7 @@ export function createTalentTree({ panel, viewport, points, getState, request })
     sendRequest("remove", roots, "reset");
   });
   window.addEventListener("blur", () => { releasePointer(); hideTip(); });
+  window.addEventListener("resize", () => { releasePointer(); hideTip(); });
   document.addEventListener("visibilitychange", () => { if (document.hidden) { releasePointer(); hideTip(); } });
   if (typeof ResizeObserver === "function") new ResizeObserver(() => {
     if (initialized && panel.classList.contains("open")) {
@@ -349,6 +361,7 @@ export function createTalentTree({ panel, viewport, points, getState, request })
 
   function render() {
     const state = getState();
+    panel.setAttribute("aria-busy", String(!!pending));
     owned = new Set((state.talents || []).map(node => talentKey(node.id, node.rarity, node.rank)));
     points.textContent = t("ui.talents.points", { count: state.talentPoints || 0 });
     root.setAttribute("aria-label", t("ui.talents.center"));
@@ -383,7 +396,8 @@ export function createTalentTree({ panel, viewport, points, getState, request })
       if (x !== view.x || y !== view.y) queueView();
     }
     if (hovered) showTip(hovered.node, hovered.button);
-    setHint(pending ? "ui.talents.pending" : "ui.talents.panHint");
+    if (hold) showHoldHint(hold.node);
+    else setHint(pending ? "ui.talents.pending" : "ui.talents.panHint");
   }
 
   return {

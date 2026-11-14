@@ -306,7 +306,7 @@ test("live bridge survives malformed URL and oversized frames", async () => {
   }
 });
 
-test("asset ETags revalidate content without caching HTML or account data", async () => {
+test("asset ETags revalidate content while HTML is no-store and account data is denied", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "florrbt-assets-"));
   const dataDir = path.join(dir, "data");
   fs.mkdirSync(path.join(dir, "assets")); fs.mkdirSync(path.join(dataDir, "maps"), { recursive: true });
@@ -334,6 +334,7 @@ test("asset ETags revalidate content without caching HTML or account data", asyn
     assert.equal(cachedMap.code, 304); assert.equal(cachedMap.body, undefined);
     for (const url of ["/", "/data/accounts.json"]) {
       const reply = await request(url);
+      assert.equal(reply.code, url === "/" ? 200 : 404);
       assert.equal(reply.headers["Cache-Control"], "no-store, max-age=0");
       assert.equal(reply.headers.ETag, undefined);
     }

@@ -144,8 +144,13 @@ for (const entry of petalMod) {
 
 // ---- mobs: natives only (mod mobs never reach the client) ----
 const mobNames = parseNamesArray("mob_type.h", "mob_type_names");
-if (mobNames.length !== mob.length)
-  fail(`mob_type_names has ${mobNames.length} entries but EMobType has ${mob.length}`);
+if (mobNames.length !== Math.max(...mob.map(entry => entry.value)) + 1)
+  fail("mob_type_names must remain indexed by the explicit wire ID");
+const nativeMobIds = new Set(mob.map(entry => entry.value));
+for (const entry of parseEnum("mod_mob_type.h", "EModMobType")) {
+  if (entry.name !== "None" && nativeMobIds.has(entry.value))
+    fail(`native and mod mob id collision: ${entry.value}`);
+}
 for (let i = 0; i < mob.length; i += 1) {
   const value = mob[i].value;
   if (value < 0 || value >= mobNames.length || mobNames[value] !== mob[i].name)

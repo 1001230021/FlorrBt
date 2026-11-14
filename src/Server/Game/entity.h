@@ -3,6 +3,7 @@
 #include "../../Shared/math_types.h"
 #include "../../Shared/terrain_rules.h"
 #include "../../Shared/source_effects.h"
+#include "../../Shared/entity_presentation.h"
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -158,6 +159,13 @@ class CEntity
     const float& FacingAngle() const { return m_facing_angle; }
     bool& HasFacing() { return m_has_facing; }
     const bool& HasFacing() const { return m_has_facing; }
+    const SEntityPresentation& Presentation() const { return m_presentation; }
+    void BeginPresentation(EEntityAnimation action, float duration, float aim_angle = 0.f, std::uint8_t variant = 0)
+    { m_presentation.Begin(action, duration, aim_angle, variant); }
+    void SetPresentationAimAngle(float angle)
+    { if(std::isfinite(angle))m_presentation.aim_angle=std::remainder(angle,2.f*game_config::pi); }
+    bool RestorePresentation(const SEntityPresentation& state)
+    { if (!state.IsValid()) return false; m_presentation = state; return true; }
     SEntityStats& EntityStats() { return m_entity_stats; }
     const SEntityStats& EntityStats() const { return m_entity_stats; }
 
@@ -177,6 +185,7 @@ class CEntity
 
     bool IsCollision(const CEntity& other) const;
     virtual void TakeDamage(float dmg, CEntity* attacker, EDamageType dmg_type) final;
+    virtual bool CanDealDamageTo(const CEntity&) const { return true; }
     virtual void OnTakeDamage(float dmg, CEntity* attacker, EDamageType dmg_type);
     void OnCollision(CEntity* other);
     virtual const SEntityStats& GetEntityStats() const { return m_entity_stats; }
@@ -197,6 +206,11 @@ class CEntity
     virtual void OnWorldTransferCommitted() {}
     void MarkForDestroy(EEntityRemovalReason reason = EEntityRemovalReason::Despawned);
     void CancelDestroy();
+    void NotifyDefeatOnce();
+    const SEntityHandle& LastDamageSource() const { return m_last_damage_source; }
+    bool DefeatNotified() const { return m_defeat_notified; }
+    void RestoreDamageAttribution(SEntityHandle source, bool notified)
+    { m_last_damage_source = source; m_defeat_notified = notified; }
     EEntityRemovalReason RemovalReason() const { return m_removal_reason; }
 
     bool HasTag(EEntityTag tag) const { return (Tags() & static_cast<std::uint32_t>(tag)) != 0; }
@@ -219,6 +233,9 @@ class CEntity
 
     CGameWorld* m_p_game_world = nullptr;
     SEntityTypeInfo m_entity_type;
+    SEntityPresentation m_presentation;
+    SEntityHandle m_last_damage_source;
+    bool m_defeat_notified = false;
     EEntityRemovalReason m_removal_reason = EEntityRemovalReason::Despawned;
 
     florrbt::Vector2f m_pos;
@@ -252,3 +269,5 @@ class CEntity
     bool m_has_facing = false;
     SEntityStats m_entity_stats;
 };
+
+bool CanDealDamageToTarget(const CEntity* source, const CEntity* target);

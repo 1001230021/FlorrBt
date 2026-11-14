@@ -4,6 +4,7 @@ import {
   petalTypeFromEntity,
 } from "./protocol.js";
 import { state } from "./app_context.js";
+import { MOB_IDS } from './generated_ids.js';
 import {
   bloodSacrificeEffectType,
   chainEntityType,
@@ -59,6 +60,8 @@ export function collectSceneRenderPasses({
       snap.entityType === bloodSacrificeEffectType
     ) {
       passes.ground.push(entity);
+    } else if (snap.entityType===hornetMissileType && (snap.flags&1024) && snap.presentation?.variant===1) {
+      passes.overlays.push(entity);
     } else if (isHornetMissileLayerEntity(snap)) {
       passes.underlay.push(entity);
     } else if (isMountedPetalLayerEntity(snap)) {
@@ -84,11 +87,13 @@ export function collectSceneRenderPasses({
   return passes;
 }
 
+const connectedSegmentTypes = new Set([fireflyLarvaType, MOB_IDS.centipede, MOB_IDS.evil_centipede,
+  MOB_IDS.desert_centipede, MOB_IDS.hel_centipede, MOB_IDS.leech]);
 function orderConnectedSegmentsBackToFront(entities) {
   const ordered = [];
   for (let index = 0; index < entities.length; index += 1) {
     const entity = entities[index];
-    if (entity?.snapshot?.entityType !== fireflyLarvaType) continue;
+    if (!connectedSegmentTypes.has(entity?.snapshot?.entityType)) continue;
     ordered.push({
       entity,
       originalOrder: ordered.length,
@@ -103,7 +108,7 @@ function orderConnectedSegmentsBackToFront(entities) {
   );
   let orderedIndex = 0;
   for (let index = 0; index < entities.length; index += 1) {
-    if (entities[index]?.snapshot?.entityType !== fireflyLarvaType) continue;
+    if (!connectedSegmentTypes.has(entities[index]?.snapshot?.entityType)) continue;
     entities[index] = ordered[orderedIndex++].entity;
   }
 }

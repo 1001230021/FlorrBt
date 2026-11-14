@@ -1,6 +1,6 @@
 import { sceneRasterBudget } from "./raster_budget.js";
-import { recordRenderPreparationCost } from "./render_timing.js";
 import { pixelCoverage, drawRasterImage } from "./map_raster_geometry.js";
+import { enqueuePreparation } from "./preparation_queue.js";
 
 const gutter = 2;
 const chunkPixelLimit = 1024;
@@ -33,12 +33,13 @@ function expand(bounds, amount) {
 export function createMapChunkCache({ map, state, worldScale, worldToScreen,
   createCanvas, drawTile, isActive, requestDraw, budget = sceneRasterBudget,
   clock = () => performance.now(), yieldWork = () => new Promise(resolve => setTimeout(resolve, 0)),
-  schedule = run => requestAnimationFrame(run), layers = map.layers, transparent = false }) {
+  schedule = run => requestAnimationFrame(run), layers = map.layers, transparent = false, enqueue = enqueuePreparation }) {
   const entries = new Map();
   let wanted = new Map(), queue = [], busy = false, scheduled = false, disposed = false;
   let revision = 0, previousCamera = null, inFlight = null;
   let planKey = "", queueDirty = false;
   let directCanvas = null;
+  const directBudgetKey = {};
   map.chunkCache = entries;
   map.chunkBuildQueue = queue;
 
@@ -77,6 +78,9 @@ export function createMapChunkCache({ map, state, worldScale, worldToScreen,
     for (let y = y0; y < y1; y++) {
       for (let x = x0; x < x1; x++) {
         const bounds = { left: x * w, top: y * h, right: (x + 1) * w, bottom: (y + 1) * h };
+        if (transparent && map.tileCoverage && !map.tileCoverage.intersects(
+          bounds.left / map.tileWidth, bounds.top / map.tileHeight,
+          bounds.right / map.tileWidth, bounds.bottom / map.tileHeight)) continue;
         const visibleNow = overlaps(bounds, visible);
         jobs.push({ key: `${profile.key}:${x}:${y}`, ...bounds, profile, revision, visible: visibleNow,
           priority: (visibleNow ? 0 : 1e12) + ((x + 0.5) * w - cx) ** 2 + ((y + 0.5) * h - cy) ** 2 });
@@ -92,6 +96,12 @@ export function createMapChunkCache({ map, state, worldScale, worldToScreen,
   }
 
   async function build(job, warming = false) {
+    await map.ensureTiles?.(job);
+    return enqueue(buildSteps(job, warming), {priority:warming ? 100 : job.visible ? 50 : 2,
+      valid:()=>!disposed && isActive() && job.revision===revision && (warming || wanted.has(job.key))});
+  }
+
+  function* buildSteps(job, warming = false) {
     const { density } = job.profile;
     const width = Math.round((job.right - job.left) * density);
     const height = Math.round((job.bottom - job.top) * density);
@@ -100,6 +110,8 @@ export function createMapChunkCache({ map, state, worldScale, worldToScreen,
     if (!context) return null;
     const valid = () => !disposed && isActive() && job.revision === revision && (warming || wanted.has(job.key));
     const fail = () => { canvas.width = canvas.height = 0; return null; };
+    let complete=false;
+    try {
     if (!transparent) {
       context.fillStyle = map.backgroundColor || "#1ea761";
       context.fillRect(0, 0, canvas.width, canvas.height);
@@ -123,18 +135,18 @@ export function createMapChunkCache({ map, state, worldScale, worldToScreen,
             drawTile(image, { x: (x * tw - job.left) * density + gutter,
               y: (y * th - job.top) * density + gutter }, tw * density, th * density, raw, context);
           }
-          if (++tiles >= 256 || clock() - started >= sliceMs) {
-            recordRenderPreparationCost(clock() - started);
-            await yieldWork();
+          if (++tiles >= 32 || clock() - started >= sliceMs) {
+            yield;
             if (!valid()) return fail();
             started = clock(); tiles = 0;
           }
         }
       }
     }
-    recordRenderPreparationCost(clock() - started);
     if (!valid()) return fail();
+    complete=true;
     return { ...job, canvas, pixelWidth: width, pixelHeight: height };
+    } finally { if(!complete)canvas.width=canvas.height=0; }
   }
 
   function publish(entry) {
@@ -169,7 +181,15 @@ export function createMapChunkCache({ map, state, worldScale, worldToScreen,
     const { density } = job.profile;
     const width = Math.round((job.right - job.left) * density);
     const height = Math.round((job.bottom - job.top) * density);
-    if (!directCanvas) directCanvas = createCanvas(width + gutter * 2, height + gutter * 2);
+    if(!directCanvas || directCanvas.width!==width+gutter*2 || directCanvas.height!==height+gutter*2) {
+      budget.remove(directBudgetKey);
+      if(!budget.store(directBudgetKey,(width+gutter*2)*(height+gutter*2)*4,()=>{
+        if(directCanvas)directCanvas.width=directCanvas.height=0;
+        directCanvas=null;
+      }))return null;
+      directCanvas=createCanvas(width+gutter*2,height+gutter*2);
+    }
+    budget.touch(directBudgetKey);
     if (directCanvas.width !== width + gutter * 2) directCanvas.width = width + gutter * 2;
     if (directCanvas.height !== height + gutter * 2) directCanvas.height = height + gutter * 2;
     const context = directCanvas.getContext("2d");
@@ -261,7 +281,6 @@ export function createMapChunkCache({ map, state, worldScale, worldToScreen,
       for (const job of [...wanted.values()].filter(job => job.visible && !entries.has(job.key))) {
         if (disposed || !isActive()) return;
         publish(await build(job, true));
-        await yieldWork();
       }
     }
     queue = queue.filter(job => !entries.has(job.key));
@@ -282,6 +301,7 @@ export function createMapChunkCache({ map, state, worldScale, worldToScreen,
   function dispose() {
     disposed = true; revision += 1; queue.length = 0; wanted.clear();
     for (const entry of entries.values()) budget.remove(entry);
+    budget.remove(directBudgetKey);
     if (directCanvas) directCanvas.width = directCanvas.height = 0;
     directCanvas = null;
   }

@@ -5,6 +5,9 @@ import vm from "node:vm";
 import { DebugFrameDecoder, packDebugMessage, DEBUG_SELECTION_LIMIT } from "../web/src/dev_debug_protocol.js";
 import * as model from "../web/src/dev_debug_model.js";
 import { stepFlowerFace } from "../web/src/flower_renderer.js";
+import { stepRenderZoom } from "../web/src/render_timing.js";
+import { stepEntityGait, sampleEntityVelocity } from '../web/src/entity_motion.js';
+import { getSpritePhase,createSpriteMotionScope,withSpriteMotionScope } from '../web/src/sprite_motion.js';
 import { createBurrowParticles } from "../web/src/burrow_particles.js";
 import { flagAttacking, flagDefending, flagDead, playerFlowerType, normalFlowerType, mechaFlowerType, dummyType, titanType } from "../web/src/game_ids.js";
 import { parseServerMessage, ServerType } from "../web/src/protocol.js";
@@ -57,6 +60,18 @@ const gameState = { camera, entities: new Map([[42, {}]]), dpr: 2 };
 const original = { ...gameState };
 assert.throws(() => model.withDebugRenderState(gameState, { camera: zoom, entities: new Map(), temporary: true }, () => { throw Error("draw failed"); }));
 assert.deepEqual(gameState, original, "failed rendering must restore ordinary game state");
+
+const visualRaw={entityId:42,generation:'18446744073709551615',entityType:58,team:2,
+  presentation:{action:2,variant:8,sequence:7,elapsed:.2,duration:.5,aimAngle:.6},runtimeValue:3e10,
+  segment:{rootId:40,rootGeneration:'18446744073709551614',index:1},primarySlots:[{visualType:4,copies:[{visual:3e10}]}]};
+const visual=model.debugRenderSnapshot(visualRaw);
+assert.equal(visual.entityId,42);assert.equal(visual.entityGeneration,'ffffffffffffffff');
+assert.equal(visual.segment.rootGeneration,'fffffffffffffffe');assert.deepEqual(visual.presentation,visualRaw.presentation);
+assert.equal(visual.runtimeValue,3e10);assert.equal(visual.primarySlots[0].copies[0].visual,3e10);
+assert.equal(model.debugRenderSnapshot({...visualRaw,radius:5,renderRadius:300}).radius,300,'visual area radius is separate from inspected collision radius');
+getSpritePhase(42,'isolation',0,1,0);const nativePhase=getSpritePhase(42,'isolation',.1,1,0);
+withSpriteMotionScope(createSpriteMotionScope(),()=>assert.equal(getSpritePhase(42,'isolation',.1,50,2),2));
+assert.equal(getSpritePhase(42,'isolation',.1,1,0),nativePhase,'dev motion cannot change the normal scene phase');
 
 // Exercise the actual workspace controller with an isolated fake DOM. This
 // catches callback/camera/selection regressions without connecting anywhere.
@@ -112,7 +127,7 @@ const loadedMaps = [];
 let failMapLoad = false, debugMapState;
 const timers = new Map(); let timer = 0;
 const scope = {
-  ...model, DebugFrameDecoder, packDebugMessage, DEBUG_SELECTION_LIMIT, stepFlowerFace, createBurrowParticles, flagAttacking, flagDefending, flagDead,
+  ...model, DebugFrameDecoder, packDebugMessage, DEBUG_SELECTION_LIMIT, stepFlowerFace, stepRenderZoom, stepEntityGait, sampleEntityVelocity, createBurrowParticles, flagAttacking, flagDefending, flagDead,
   playerFlowerType, normalFlowerType, mechaFlowerType, dummyType, titanType,
   document, navigator: {}, window: { innerWidth: 1400, innerHeight: 900, devicePixelRatio: 1, prompt: () => "3", confirm: () => true },
   WebSocket: FakeSocket, performance: { now: () => clock },
@@ -164,7 +179,7 @@ socket.message({ kind: "snapshot", world: 1, worldGeneration: "5", entities: [
 ] });
 clock += 120; ui.render(clock);
 assert.equal(rendered.entities.size, 2);
-assert.ok([...rendered.entities.keys()].every(id => id < -1000000), "debug sprite identities cannot collide with player scene caches");
+assert.deepEqual([...rendered.entities.keys()],[1,2],"appearance seeds preserve authoritative entity IDs; animation scopes are isolated separately");
 assert.equal([...rendered.entities.values()][0].flowerFace.dead, true);
 assert.equal([...rendered.entities.values()][1].flowerFace, undefined, "non-flowers must not simulate faces");
 assert.equal(debugMapState.dpr, 1, "map and entity caches must use the same observer DPR");
@@ -204,7 +219,15 @@ socket.message({ kind: "result", request: action.request, ok: true, message: "of
 canvas.fire("contextmenu", { clientX: 650, clientY: 440 });
 assert.ok(find("dev-menu").children.some(node => node.textContent.includes("生成生物")));
 const oldWorld = socket.sent.findLast(message => message.op === "view");
-canvas.fire("wheel", { clientX: 500, clientY: 250, deltaY: -120 }); clock += 120; ui.render(clock);
+const oldCamera = { ...rendered.camera }, wheelPoint = { x: 500, y: 250 };
+const expectedZoom = model.zoomDebugCamera(oldCamera, wheelPoint, { width: 800, height: 500 }, Math.exp(120 * .0018));
+const anchorBefore = model.pointToDebugWorld(wheelPoint, oldCamera, { width: 800, height: 500 });
+canvas.fire("wheel", { clientX: 500, clientY: 250, deltaY: -120 });
+assert.equal(rendered.camera.scale, oldCamera.scale, "滚轮只设置目标，不能立即跳变");
+clock += 120; ui.render(clock);
+assert.ok(rendered.camera.scale > oldCamera.scale && rendered.camera.scale < expectedZoom.scale);
+const anchorAfter = model.pointToDebugWorld(wheelPoint, rendered.camera, { width: 800, height: 500 });
+assert.ok(Math.hypot(anchorAfter.x-anchorBefore.x, anchorAfter.y-anchorBefore.y)<1e-8, "缓动中仍保持鼠标下的世界位置");
 assert.ok(socket.sent.findLast(message => message.op === "view").radius < oldWorld.radius);
 const renderMap = rendered.entities;
 socket.message({ kind: "snapshot", world: 1, worldGeneration: "5", entities: [
@@ -222,7 +245,7 @@ assert.equal(background.inert, false, "closing restores the original game's focu
 
 const mapSource = readFileSync(new URL("../web/src/map_renderer.js", import.meta.url), "utf8");
 assert.match(mapSource, /state = appState/);
-assert.match(mapSource, /loadMapDecorations\(tmj, path, token, state\)/);
+assert.match(mapSource, /loadMapDecorations\(tmj,\s*path,\s*token,\s*state\)/);
 const gameSource = readFileSync(new URL("../web/src/game.js", import.meta.url), "utf8");
 assert.match(gameSource, /const rawMove = state\.devDebugOpen \? \{ x: 0, y: 0 \}/);
 assert.match(gameSource, /const effectiveAttacking = !state\.devDebugOpen && attacking/);

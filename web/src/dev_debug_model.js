@@ -1,4 +1,16 @@
 import { DEBUG_SELECTION_LIMIT } from "./dev_debug_protocol.js";
+import { isDropEntity } from './protocol.js';
+
+export function debugGenerationKey(value) {
+  try{return BigInt(value).toString(16).padStart(16,'0');}catch{return '0000000000000000';}
+}
+// 检查器保留十进制身份，绘制快照与普通连接采用相同的 ID、代数及变体字段。
+export function debugRenderSnapshot(raw) {
+  const team=raw.renderTeam??raw.team;
+  return {...raw,team,radius:raw.renderRadius??raw.radius,entityGeneration:debugGenerationKey(raw.generation),
+    dropPetalType:isDropEntity(raw.entityType)?team:0,
+    segment:raw.segment?{...raw.segment,rootGeneration:debugGenerationKey(raw.segment.rootGeneration)}:undefined};
+}
 
 export function getDebugEntityKey(entity) {
   return `${entity.entityId}:${entity.generation}`;

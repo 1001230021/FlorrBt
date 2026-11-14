@@ -13,6 +13,7 @@
 
 class CPetal;
 class CPetalSlot;
+class CPlayerFlower;
 
 class CFlower : public CAttackableMob<SFlowerStats>
 {
@@ -38,6 +39,11 @@ class CFlower : public CAttackableMob<SFlowerStats>
 
     void Heal(float amount);
     void RestoreMana(float amount);
+    void GrantShield(float amount);
+    float EffectivePetalLuck() const;
+    void ApplyDeferredDamage(float damage, CEntity* attacker, EDamageType type);
+    void NotifyKilledEntity(CEntity* target);
+    bool TryCompleteDarkMark(CPlayerFlower& corpse, ERarity rarity);
     bool TryConsumeMana(float amount);
     float GetMaxMana() const { return std::max(0.f, m_final_stats.max_mana); }
     void OnTakeDamage(float dmg, CEntity* attacker, EDamageType damage_type) override;
@@ -133,6 +139,7 @@ class CFlower : public CAttackableMob<SFlowerStats>
     bool m_final_stats_dirty = true;
     bool m_petal_state_dirty = true;
     bool m_petals_suspended = false;
+    bool m_applying_deferred_damage = false;
     std::uint64_t m_final_stats_revision = 0;
     std::uint64_t m_config_revision = game_config::GetConfigRevision();
 

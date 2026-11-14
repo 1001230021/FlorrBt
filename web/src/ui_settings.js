@@ -117,7 +117,7 @@ export function addConsoleLine(text, kind = "") {
 
 export function formatPetalItem(petalType, rarity, count = null) {
   const params = {
-    petal: petalTypeName(petalType),
+    petal: petalTypeName(petalType, rarity),
     rarity: rarityName(rarity),
     count: count === null ? "" : formatShortCount(count),
   };
@@ -178,6 +178,7 @@ export function updatePlayUiVisibility() {
   const topLeftActions = document.getElementById("topLeftActions");
   setAnimatedVisibility(topLeftActions, true, { duration: 220 });
   codexBtn?.classList.toggle("hidden", !visible);
+  document.getElementById("returnMenuBtn")?.classList.toggle("hidden", !visible);
   ui.chatUi.setVisible(visible);
   ui.mobileControls?.setMode(state.mobileControlMode);
   ui.mobileControls?.setEnabled(visible);

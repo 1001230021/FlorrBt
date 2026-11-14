@@ -63,7 +63,8 @@ class CMissile : public CProjectile
     void OnTickBegin(float dt) override;
     void OnTickMotion(float dt) override;
     void OnTickEffects(float dt) override;
-    bool ApplyHit(CEntity* target);
+    virtual bool ApplyHit(CEntity* target);
+    bool CollidesWithWalls() const override;
     void AttachToOwner();
     bool RefreshAttachedTransform();
     bool Fire(florrbt::Vector2f direction, float speed, float lifetime);
@@ -78,6 +79,7 @@ class CMissile : public CProjectile
   protected:
     virtual florrbt::Vector2f AttachedDirection(const CEntity& owner) const;
     virtual float AttachedOffsetMultiplier() const;
+    virtual florrbt::Vector2f AttachedPositionOffset(const CEntity& owner) const;
 
     bool m_attached_to_owner = false;
     bool m_attached_at_frame_start = false;

@@ -16,6 +16,9 @@
 #include "Server/Game/gamecontrollers/deathmatch_controller.h"
 #include "Server/Game/chain.h"
 #include "Server/Game/entities/eou_mob.h"
+#include "Server/Game/entities/expansion_mobs.h"
+#include "Server/Game/entities/ghost_flower.h"
+#include "Server/Game/entities/petals/expansion_petals.h"
 #include "Server/Game/entities/petals/petals_behavior.h"
 #include "Server/Game/entities/projectile.h"
 #include "Server/Game/entities/drop.h"
@@ -110,6 +113,12 @@ class CServerTestAccess
         for (CGameWorld* world : server.GetWorlds()) world->SetGameContext(nullptr);
     }
     CGameWorld& World() { return *server.GetMainWorld(); }
+    static void SendMobInfo(CServerTestAccess& fixture, CPlayer& player, const std::vector<uint8_t>& bytes)
+    {
+        player.SetVersionVerified(true);
+        player.m_receive_buffer.insert(player.m_receive_buffer.end(), bytes.begin(), bytes.end());
+        CHECK(fixture.server.GetNetworkModule()->ProcessPlayerBuffer(player) == INetworkModule::EPlayerBufferResult::Continue);
+    }
     static void CheckFailureExitCodes()
     {
         struct CModule final : IModule
@@ -205,6 +214,17 @@ class CServerTestAccess
         CHECK(player->GetEntity() == body);
     }
     static void ClearTestWalls(CGameWorld& world) { world.m_map->walls.clear(); world.BuildWallGrid(); }
+    static FlorrBtMap::Checkpoint SetMenuCheckpoints(CGameWorld& world)
+    {
+        ClearTestWalls(world);
+        FlorrBtMap::Checkpoint lower;
+        lower.id = 70001; lower.level = 1; lower.is_save = true;
+        lower.x = 400.f; lower.y = 400.f; lower.w = lower.h = 200.f;
+        auto upper = lower;
+        upper.id = 70002; upper.level = 2; upper.x = upper.y = 1200.f;
+        world.m_map->checkpoints = {lower, upper};
+        return upper;
+    }
     void CheckEmailBindingBeforeEnteringWorld()
     {
         auto& network = *server.GetNetworkModule();
@@ -288,6 +308,63 @@ class CServerTestAccess
         const auto size = ClientOperate::pack(op, bytes.data());
         player.m_receive_buffer.assign(bytes.begin(), bytes.begin() + size);
         fixture.server.GetNetworkModule()->ProcessPlayerBuffer(player);
+    }
+    static std::vector<std::uint8_t> MenuAuthPacket(ClientAuthRequest::Mode mode)
+    {
+        ClientAuthRequest request; request.mode = mode; request.name = "runtime-player";
+        if (mode == ClientAuthRequest::Mode::AccountLogin) request.password = "offline-fixture-password";
+        std::array<std::uint8_t, 1024> packet{};
+        const auto size = ClientAuthRequest::pack(request, packet.data());
+        CHECK(size > 0 && size <= packet.size());
+        return {packet.begin(), packet.begin() + size};
+    }
+    static bool ProcessMenuInput(CServerTestAccess& fixture, CPlayer& player, const std::vector<std::uint8_t>& bytes)
+    {
+        player.m_receive_buffer.insert(player.m_receive_buffer.end(), bytes.begin(), bytes.end());
+        return fixture.server.GetNetworkModule()->ProcessPlayerBuffer(player) == INetworkModule::EPlayerBufferResult::Continue;
+    }
+    static void PrimeMenuSceneState(CServerTestAccess& fixture, CPlayer& player)
+    {
+        auto& network = *fixture.server.GetNetworkModule();
+        player.m_send_buffer.clear(); player.m_send_offset = 0;
+        CSnapshotService snapshots; CSnapshotService::SBuildResult snapshot;
+        CHECK(snapshots.BuildSnapshot(player, 91, snapshot));
+        CHECK(network.QueueMessage(player, snapshot.message));
+        network.m_client_snapshot_states[player.GetId()] = {};
+        network.m_feature_states[player.GetId()] = {};
+        network.m_pending_scene_syncs[player.GetId()] = {};
+    }
+    static bool MenuSceneStateCleared(CServerTestAccess& fixture, const CPlayer& player)
+    {
+        const auto& network = *fixture.server.GetNetworkModule();
+        return !network.m_client_snapshot_states.contains(player.GetId()) &&
+            !network.m_feature_states.contains(player.GetId()) && !network.m_pending_scene_syncs.contains(player.GetId());
+    }
+    static size_t MenuConfirmationSize(CServerTestAccess& fixture, CPlayer& player)
+    {
+        player.m_send_buffer.clear(); player.m_send_offset = 0;
+        CHECK(fixture.server.GetNetworkModule()->QueueAuthResult(player, EAuthResultCode::ReturnedToMenu, "Returned to the start menu"));
+        const auto size = player.m_send_buffer.size(); player.m_send_buffer.clear();
+        return size;
+    }
+    static bool CompleteMenuAccountReconnect(CServerTestAccess& fixture, CPlayer& pending)
+    {
+        auto& network = *fixture.server.GetNetworkModule();
+        pending.SetVersionVerified(true);
+        if (!ProcessMenuInput(fixture, pending, MenuAuthPacket(ClientAuthRequest::Mode::AccountLogin))) return false;
+        const auto request = std::find_if(network.m_pending_auth_requests.begin(), network.m_pending_auth_requests.end(),
+            [&](const auto& value) { return value.player_id == pending.GetId() && value.account_only; });
+        CHECK(request != network.m_pending_auth_requests.end());
+        if (request == network.m_pending_auth_requests.end()) return false;
+        // Exercise the real wire parser and successful auth-completion seam,
+        // without starting a password worker or opening any listening socket.
+        const auto result = network.ApplyAuthentication(pending, "runtime-player", false,
+            EAuthResultCode::Authenticated, {}, {}, nullptr, true);
+        if (result != INetworkModule::EPlayerBufferResult::RemovePendingPlayer) return false;
+        for (size_t index = 0; index < network.m_players.size(); ++index)
+            if (network.m_players[index].get() == &pending)
+            { network.DropPlayer(index, "offline menu reconnect completed"); return true; }
+        return false;
     }
     static std::vector<ServerMessage> QueuedMessages(const CPlayer& player)
     {
@@ -1043,6 +1120,37 @@ TEST(EconomyRepliesWaitForDurableReceiptAndReplayDoesNotConsumeAgain)
     }));
     CServerTestAccess::SendEconomy(fixture, *player, request);
     CHECK(CAccountDataStore::GetInventory(player->GetInventoryAccountName()) == after);
+}
+
+TEST(MobInfoNetworkRequiresUnlockAndHandlesFragmentedRequests)
+{
+    CServerTestAccess fixture; auto* player = fixture.Player(fixture.World());
+    const auto type = static_cast<uint8_t>(EMobType::Cactus);
+    const auto rarity = static_cast<uint8_t>(ERarity::Common);
+    const std::vector<uint8_t> request{0xf6, 17, 0, 0, 0, type, 0, rarity};
+    player->m_send_buffer.clear(); player->m_send_offset = 0;
+    CServerTestAccess::SendMobInfo(fixture, *player, {request.begin(), request.begin() + 3});
+    CHECK(CServerTestAccess::QueuedMessages(*player).empty());
+    CServerTestAccess::SendMobInfo(fixture, *player, {request.begin() + 3, request.end()});
+    auto messages = CServerTestAccess::QueuedMessages(*player);
+    CHECK(messages.size() == 1); if (messages.size() != 1) return;
+    CJsonOwner payload(json_loads(messages[0].service_payload.c_str(), 0, nullptr));
+    CHECK(messages[0].type == ServerMessage::Type::MobInfo);
+    CHECK(!json_is_true(json_object_get(payload.get(), "available")));
+    CHECK(!json_object_get(payload.get(), "stats"));
+    player->LoadCodex({{type, static_cast<uint8_t>(ERarity::Exotic), 1}});
+    const auto before = fixture.World().GetEntityCount();
+    player->m_send_buffer.clear(); player->m_send_offset = 0;
+    CServerTestAccess::SendMobInfo(fixture, *player, request);
+    messages = CServerTestAccess::QueuedMessages(*player); CHECK(messages.size() == 1);
+    if (messages.size() != 1) return;
+    payload.reset(json_loads(messages[0].service_payload.c_str(), 0, nullptr));
+    CHECK(json_is_true(json_object_get(payload.get(), "available")));
+    CHECK(json_integer_value(json_object_get(payload.get(), "requestId")) == 17);
+    const auto* stats = json_object_get(payload.get(), "stats");
+    CHECK_NEAR(json_number_value(json_object_get(stats, "health")), 35, .0001);
+    CHECK_NEAR(json_number_value(json_object_get(stats, "healthMax")), 52.5, .0001);
+    CHECK(fixture.World().GetEntityCount() == before);
 }
 
 TEST(OrderedTickConsumesInputBeforeWorldAndPublishesCommittedPositions)
@@ -2869,7 +2977,7 @@ TEST(RuntimeSnapshotsRejectUnregisteredSpawnEnums)
     Session();
     CJsonOwner data = MakeJsonObject();
     CSnapshotWriter writer(data.get());
-    writer.Field("summon_type", 63); // gap between native and mod mobs
+    writer.Field("summon_type", 91); // 89/90 为召唤物，91 属于网络掉落实体，不能作为生物。
     CFireflyController controller;
     std::string error;
     CHECK(!controller.RestoreSnapshot(CSnapshotReader(data.get()), 1, error));
@@ -4795,4 +4903,910 @@ TEST(ServerCommandRegistrationSurvivesStaticLibraryLinking)
     CHECK(console.CommandUsage("quit").has_value());
     CHECK(console.CommandUsage("world_controller").has_value());
     CHECK(console.CommandUsage("tele").has_value());
+}
+
+TEST(ExpansionHotReloadPreservesDerivedPetalsDebtsChargesAndDamageAttribution)
+{
+    CServerTestAccess fixture;
+    auto& world = fixture.World();
+    auto* player = fixture.Player(world);
+    auto* flower = dynamic_cast<CFlower*>(player->GetEntity());
+    CHECK(flower); if (!flower) return;
+    flower->LoadPetalSlot(0, FindPetalPrototype(EPetalType::Sponge), ERarity::Rare);
+    flower->GetSlots()[0].RestoreLifecycleEpoch(123);
+    auto petal = FindPetalPrototype(EPetalType::Sponge)->m_factory(flower, 0, ERarity::Rare);
+    auto* expansion = dynamic_cast<CExpansionPetal*>(petal.get());
+    CHECK(expansion); if (!expansion) return;
+    expansion->m_rarity = ERarity::Rare; expansion->m_copy_index = 0;
+    expansion->slot_epoch = 123; expansion->initialized = true;
+    expansion->debts.push_back({12.f, 2.f, EDamageType::Lighting, flower->GetHandle(), false});
+    const auto petal_ref = world.InsertEntity(std::move(petal))->GetHandle();
+    flower->GetSlots()[0].m_p_petals.assign(1, expansion);
+    auto bonus = std::make_unique<CExpansionPetal>(10.f, flower, -1,
+        FindPetalPrototype(EPetalType::Basic)->m_p_behavior->GetPetalStats(ERarity::Common), EPetalType::Basic);
+    bonus->m_rarity = ERarity::Common; bonus->damage_owner_ref = flower->GetHandle();
+    const auto bonus_ref = world.InsertEntity(std::move(bonus))->GetHandle();
+    auto* target = Spawn(world, EMobType::Beetle);
+    target->AddState(std::make_unique<CBurArmorState>(target, 6.f, ERarity::Rare, 2.f));
+    target->ApplyArmorBreak(4.f, 7.f);
+    target->RestoreDamageAttribution(flower->GetHandle(), false);
+    flower->AddState(std::make_unique<CSpongeDebtState>(flower, ERarity::Rare,
+        std::vector<SPetalDamageDebt>{{3.f, 1.f, EDamageType::Normal, target->GetHandle(), false, 100.f}}));
+    const auto target_ref = target->GetHandle();
+    auto missile = std::make_unique<CExpansionMissile>(&world, flower->Pos(), 5.f, florrbt::Vector2f{1.f, 0.f},
+        40.f, 10.f, 10.f, 8.f, flower, EExpansionMissileKind::Homing, ERarity::Rare);
+    const auto missile_ref = world.InsertEntity(std::move(missile))->GetHandle();
+    std::string error; const auto path = Session().directory / "expansion-runtime.json";
+    CHECK(CHotReloadSnapshotService::Capture(fixture.server, path, error));
+    CHECK(CHotReloadSnapshotService::Restore(fixture.server, path, error));
+    auto* restored_world = fixture.server.FindWorldById(petal_ref.world_id);
+    CHECK(restored_world); if (!restored_world) return;
+    auto* restored = dynamic_cast<CExpansionPetal*>(restored_world->ResolveEntity(petal_ref));
+    CHECK(restored); if (!restored) return;
+    CHECK(restored->debts.size() == 1); CHECK(restored->slot_epoch == 123);
+    if (restored->debts.empty()) return;
+    CHECK(restored->debts[0].amount == 12.f && restored->debts[0].type == EDamageType::Lighting);
+    auto* restored_flower = dynamic_cast<CFlower*>(restored->GetOwner());
+    CHECK(restored_flower && restored_flower->GetSlots()[0].GetLifecycleEpoch() == 123);
+    CHECK(restored_flower && restored_flower->HasState<CSpongeDebtState>());
+    if (restored_flower)
+        for (const auto* state : restored_flower->FindStates<CSpongeDebtState>())
+            CHECK(state->Debts().size() == 1 && state->Debts()[0].amount == 3.f);
+    CHECK(dynamic_cast<CExpansionPetal*>(restored_world->ResolveEntity(bonus_ref)) != nullptr);
+    auto* restored_target = dynamic_cast<CMobBase*>(restored_world->ResolveEntity(target_ref));
+    CHECK(restored_target && restored_target->CombatArmor(1.f) == -9.f);
+    if (!restored_target || !restored_flower) return;
+    CHECK(restored_target->LastDamageSource() == restored_flower->GetHandle());
+    auto* restored_missile = dynamic_cast<CExpansionMissile*>(restored_world->ResolveEntity(missile_ref));
+    CHECK(restored_missile && restored_missile->Kind() == EExpansionMissileKind::Homing);
+}
+
+TEST(TermiteMoundMountPreservesAffiliationInventoryAndHotReloadThenReturnsPlayers)
+{
+    CServerTestAccess fixture; auto& parent = fixture.World();
+    auto* player = fixture.Player(parent);
+    parent.SetController(CreateWorldController(world_controller_keys::sandbox));
+    CHECK(player->HasIsolatedProgress());
+    auto* entrance = Spawn(parent, EMobType::TermiteMound, ERarity::Common, player->GetEntity()->Pos());
+    const auto entrance_ref = entrance->GetHandle(); const auto account = player->GetInventoryAccountName();
+    const auto player_id = player->GetId(); const auto parent_id = parent.GetId();
+    auto* worlds = fixture.server.GetWorldModule();
+    CHECK(worlds->EnterMountedWorld(*player, entrance_ref));
+    worlds->Tick(0.f);
+    CHECK(player->GetWorld() != &parent);
+    if (!player->GetWorld() || player->GetWorld() == &parent) return;
+    CHECK(player->GetAffiliationWorld() == &parent);
+    CHECK(player->GetInventoryAccountName() == account);
+    const auto child_id = player->GetWorld()->GetId();
+    const auto child_generation = player->GetWorld()->GetInstanceGeneration();
+    auto topology = worlds->CaptureTopology(); CHECK(topology.mounts.size() == 1);
+    std::string error; const auto path = Session().directory / "mounted-world.json";
+    CHECK(CHotReloadSnapshotService::Capture(fixture.server, path, error));
+    CHECK(CHotReloadSnapshotService::Restore(fixture.server, path, error));
+    player = fixture.server.GetNetworkModule()->FindPlayerById(player_id);
+    worlds = fixture.server.GetWorldModule();
+    CHECK(player && player->GetWorld()->GetId() == child_id);
+    if (!player || !player->GetWorld() || !player->GetAffiliationWorld()) return;
+    CHECK(player->GetAffiliationWorld()->GetId() == parent_id);
+    CHECK(worlds->RequestCloseMountedWorld({child_id, child_generation}, false));
+    worlds->Tick(0.f);
+    CHECK(player->GetWorld() && player->GetWorld()->GetId() == parent_id);
+    CHECK(worlds->FindWorldById(child_id) == nullptr);
+    CHECK(player->GetInventoryAccountName() == account);
+}
+
+TEST(GhostSnapshotsRequireGogglesAndDoNotLeakTheirProjectiles)
+{
+    CServerTestAccess fixture; auto& world = fixture.World();
+    auto* player = fixture.Player(world);
+    auto* flower = dynamic_cast<CFlower*>(player->GetEntity());
+    auto* ghost = Spawn(world, EMobType::Ghost, ERarity::Common, flower->Pos());
+    auto* higherGhost=Spawn(world,EMobType::Ghost,ERarity::Super,flower->Pos());
+    auto* ghostFlower = dynamic_cast<CGhostFlower*>(ghost); CHECK(ghostFlower); if (!ghostFlower) return;
+    ghostFlower->GetSlots()[0].SpawnCopy(0, ghostFlower);
+    auto* basic = ghostFlower->GetSlots()[0].m_p_petals[0]; CHECK(basic); if (!basic) return;
+    const auto shot_id = basic->Id();
+    CSnapshotService snapshots; CSnapshotService::SBuildResult result;
+    CHECK(snapshots.BuildSnapshot(*player, 1, result));
+    auto contains = [&](int id) { return std::any_of(result.message.entities.begin(), result.message.entities.end(),
+        [&](const auto& snap) { return snap.entity_id == id; }); };
+    CHECK(!contains(ghost->Id()) && !contains(higherGhost->Id()) && !contains(shot_id));
+    flower->LoadPetalSlot(0, FindPetalPrototype(EPetalType::ParanormalGoggles), ERarity::Common);
+    flower->GetSlots()[0].SpawnCopy(0, flower); flower->RebuildFinalStats();
+    CHECK(snapshots.BuildSnapshot(*player, 2, result));
+    CHECK(contains(ghost->Id())); CHECK(contains(higherGhost->Id())); CHECK(contains(shot_id));
+    CHECK(!CanPerceiveGhost(flower,ERarity::Super));
+    CHECK(fixture.server.GetNetworkModule()->AssignPlayerEntity(player->GetId(),world,ghost->Id()));
+    CHECK(player->GetEntity()==ghost);CHECK(CanSeeGhost(ghost));
+    CHECK(snapshots.BuildSnapshot(*player,3,result));
+    CHECK(contains(ghost->Id())); CHECK(contains(higherGhost->Id()));
+    ghostFlower = static_cast<CGhostFlower*>(player->GetEntity());
+    if (!ghostFlower->GetSlots()[0].m_p_petals[0]) ghostFlower->GetSlots()[0].SpawnCopy(0, ghostFlower);
+    CHECK(ghostFlower->GetSlots()[0].m_p_petals[0]);
+}
+
+TEST(GhostLegacyMissilesRestoreAsRealBasicWithHealthAndIdentity)
+{
+    CServerTestAccess fixture; auto& world = fixture.World();
+    auto* ghost = dynamic_cast<CGhostFlower*>(Spawn(world, EMobType::Ghost)); CHECK(ghost); if (!ghost) return;
+    ghost->GetSlots()[0].SpawnCopy(0, ghost);
+    auto* basic = ghost->GetSlots()[0].m_p_petals[0]; CHECK(basic); if (!basic) return;
+    const auto ghost_ref = ghost->GetHandle(), basic_ref = basic->GetHandle();
+    const auto path = Session().directory / "legacy-ghost-flower.json"; std::string error;
+    CHECK(CHotReloadSnapshotService::Capture(fixture.server, path, error));
+    auto saved = LoadJsonFile(path, error); CHECK(saved); if (!saved) return;
+    json_t* ghost_record = nullptr; json_t* petal_record = nullptr;
+    auto* worlds = SavedWorlds(saved.get());
+    for (size_t w = 0; w < json_array_size(worlds); ++w)
+    {
+        auto* record = json_array_get(worlds, w);
+        if (json_integer_value(json_object_get(record, "world_id")) != world.GetId()) continue;
+        auto* entities = json_object_get(record, "entities");
+        for (size_t i = 0; i < json_array_size(entities); ++i)
+        {
+            auto* entity = json_array_get(entities, i);
+            const auto id = json_integer_value(json_object_get(json_object_get(entity, "common"), "id"));
+            if (id == ghost_ref.id) ghost_record = entity;
+            if (id == basic_ref.id) petal_record = entity;
+        }
+    }
+    CHECK(ghost_record && petal_record); if (!ghost_record || !petal_record) return;
+    auto* ghost_data = json_object_get(ghost_record, "data"); json_object_del(ghost_data, "flower");
+    json_object_set_new(ghost_data, "runtime_version", json_integer(1));
+    json_object_set_new(ghost_data, "runtime", json_pack("{s:i,s:[]}", "phase", 0, "pearls"));
+    json_object_set_new(json_object_get(ghost_data, "controller"), "type", json_string("controller.expansion"));
+    json_object_set_new(petal_record, "kind", json_string("missile"));
+    auto* data = json_object_get(petal_record, "data");
+    json_object_set_new(data, "expansion_kind", json_integer(static_cast<int>(EExpansionMissileKind::GhostPetal)));
+    json_object_set_new(data, "expansion_rarity", json_integer(static_cast<int>(ERarity::Common)));
+    json_object_set_new(data, "orbit_index", json_integer(0));
+    json_object_set_new(data, "decay_base_health", json_real(0));
+    json_object_set_new(json_object_get(petal_record, "common"), "health", json_real(2.5));
+    CHECK(WriteJsonAtomically(path, saved.get(), error));
+    CHECK(CHotReloadSnapshotService::Restore(fixture.server, path, error));
+    auto* restored_world = fixture.server.GetWorldModule()->FindWorldById(ghost_ref.world_id);
+    CHECK(restored_world); if (!restored_world) return;
+    ghost = dynamic_cast<CGhostFlower*>(restored_world->ResolveEntity(ghost_ref)); CHECK(ghost); if (!ghost) return;
+    CHECK(ghost->GetController()->SnapshotKey() == "controller.ghost");
+    basic = dynamic_cast<CPetal*>(restored_world->ResolveEntity(basic_ref)); CHECK(basic); if (!basic) return;
+    CHECK(basic->GetOwner() == ghost && basic->GetPetalType() == EPetalType::Basic);
+    CHECK(ghost->GetSlots()[0].m_p_petals[0] == basic);
+    CHECK_NEAR(basic->Health(), basic->m_final_petal_stats.health * .5f, .001);
+    CHECK_NEAR(basic->Radius(), basic->m_final_petal_stats.radius, .001);
+    CHECK(CHotReloadSnapshotService::Capture(fixture.server, path, error));
+    CHECK(CHotReloadSnapshotService::Restore(fixture.server, path, error));
+    restored_world = fixture.server.GetWorldModule()->FindWorldById(ghost_ref.world_id);
+    ghost = dynamic_cast<CGhostFlower*>(restored_world->ResolveEntity(ghost_ref)); CHECK(ghost);
+    if (ghost) CHECK(ghost->GetSlots()[0].m_p_petals[0] && ghost->GetSlots()[0].m_p_petals[0]->GetHandle() == basic_ref);
+}
+
+TEST(GhostControlTransferAndReloadKeepRealPetalsAndSeparateInventory)
+{
+    CServerTestAccess fixture; auto* player = fixture.Player(fixture.World());
+    auto* ghost = dynamic_cast<CGhostFlower*>(Spawn(fixture.World(), EMobType::Ghost)); CHECK(ghost); if (!ghost) return;
+    const auto account = player->GetAccountName();
+    CHECK(fixture.server.GetNetworkModule()->AssignPlayerEntity(player->GetId(), fixture.World(), ghost->Id()));
+    CHECK(player->HasNpcInventory() && player->GetAccountName() == account);
+    ghost->GetSlots()[0].SpawnCopy(0, ghost); auto* basic = ghost->GetSlots()[0].m_p_petals[0]; CHECK(basic); if (!basic) return;
+    auto* destination = fixture.server.GetWorldModule()->CreateWorld("data/maps/test.tmj", "world_controller.deathmatch");
+    CHECK(destination); if (!destination) return;
+    CHECK(CWorldTransfer::Move(*player, fixture.World(), *destination, {1000.f,1000.f}));
+    CHECK(player->GetEntity() == ghost && ghost->GameWorld() == destination && basic->GameWorld() == destination);
+    CHECK(ghost->GetSlots()[0].m_p_petals[0] == nullptr);
+    ghost->GetSlots()[0].SpawnCopy(0, ghost); basic = ghost->GetSlots()[0].m_p_petals[0];
+    CHECK(basic && basic->GetOwner() == ghost && basic->GameWorld() == destination); if (!basic) return;
+    const auto player_id = player->GetId(), world_id = destination->GetId(); const auto ghost_ref = ghost->GetHandle();
+    const auto path = Session().directory / "controlled-ghost-flower.json"; std::string error;
+    CHECK(CHotReloadSnapshotService::Capture(fixture.server, path, error));
+    CHECK(CHotReloadSnapshotService::Restore(fixture.server, path, error));
+    player = fixture.server.GetNetworkModule()->FindPlayerById(player_id);
+    CHECK(player && player->GetWorld()->GetId() == world_id); if (!player) return;
+    ghost = dynamic_cast<CGhostFlower*>(player->GetEntity()); CHECK(ghost); if (!ghost) return;
+    CHECK(ghost->GetHandle() == ghost_ref && ghost->IsPlayerControlled());
+    CHECK(player->HasNpcInventory() && player->GetAccountName() == account);
+    CHECK(ghost->GetSlots()[0].m_p_petals[0] && ghost->GetSlots()[0].m_p_petals[0]->GetOwner() == ghost);
+    CHECK(CHotReloadSnapshotService::Capture(fixture.server, path, error));
+    auto saved = LoadJsonFile(path, error); CHECK(saved); if (!saved) return;
+    auto* worlds = SavedWorlds(saved.get());
+    for (size_t w = 0; w < json_array_size(worlds); ++w)
+    {
+        auto* record = json_array_get(worlds, w);
+        if (json_integer_value(json_object_get(record, "world_id")) != world_id) continue;
+        auto* entities = json_object_get(record, "entities");
+        for (size_t i = 0; i < json_array_size(entities); ++i)
+        {
+            auto* entity = json_array_get(entities, i);
+            if (json_integer_value(json_object_get(json_object_get(entity, "common"), "id")) != ghost_ref.id) continue;
+            auto* data = json_object_get(entity, "data");
+            json_object_del(data, "flower"); json_object_del(data, "control_return_equipment");
+            json_object_set_new(data, "runtime_version", json_integer(1));
+            json_object_set_new(data, "runtime", json_pack("{s:i,s:[]}", "phase", 0, "pearls"));
+            auto* suspended = json_object_get(data, "suspended_controller");
+            json_object_set_new(suspended, "type", json_string("controller.expansion"));
+        }
+    }
+    auto* players = json_object_get(json_object_get(json_object_get(saved.get(), "sections"), "players"), "data");
+    for (size_t i = 0; i < json_array_size(players); ++i)
+    {
+        auto* record = json_array_get(players, i);
+        if (json_integer_value(json_object_get(record, "player_id")) != player_id) continue;
+        auto* inventory = json_object_get(record, "npc_inventory");
+        json_object_set_new(inventory, "slots", json_array());
+    }
+    CHECK(WriteJsonAtomically(path, saved.get(), error));
+    CHECK(CHotReloadSnapshotService::Restore(fixture.server, path, error));
+    player = fixture.server.GetNetworkModule()->FindPlayerById(player_id); CHECK(player); if (!player) return;
+    ghost = dynamic_cast<CGhostFlower*>(player->GetEntity()); CHECK(ghost); if (!ghost) return;
+    CHECK(ghost->SuspendedController() && ghost->SuspendedController()->SnapshotKey() == "controller.ghost");
+    const auto slots = CAccountDataStore::GetSlots(player->GetInventoryAccountName());
+    CHECK(slots.size() == ghost->GetSlots().size());
+    CHECK(std::all_of(slots.begin(), slots.end(), [](const auto& item) { return item.petal_type == static_cast<uint8_t>(EPetalType::Basic); }));
+}
+
+TEST(DarkMarkFallsBackToCurrentWorldAndWorldStaySurvivesReload)
+{
+    CServerTestAccess fixture; auto& world = fixture.World();
+    auto* caster = fixture.Player(world, 1);
+    auto* target = fixture.Player(world, 2);
+    auto* corpse = dynamic_cast<CPlayerFlower*>(target->GetEntity());
+    auto* flower = dynamic_cast<CFlower*>(caster->GetEntity());
+    CHECK(corpse && flower); if (!corpse || !flower) return;
+    // ant_hel 是现有独立玩法，不将其误当作名为 Hel 的目的世界。
+    corpse->EnterDeathState();
+    CHECK(flower->TryCompleteDarkMark(*corpse, ERarity::Ultra));
+    CHECK(!corpse->m_is_dead && target->GetWorld() == &world);
+    auto* other = fixture.server.GetWorldModule()->CreateWorld("data/maps/test.tmj", "world_controller.deathmatch");
+    CHECK(other); if (!other) return;
+    target->RestrictWorldStay({world.GetId(), world.GetInstanceGeneration()}, 300.f);
+    CHECK(!CWorldTransfer::Move(*target, world, *other, {1000.f, 1000.f}));
+    const auto id = target->GetId();
+    std::string error; const auto path = Session().directory / "dark-mark-world-stay.json";
+    CHECK(CHotReloadSnapshotService::Capture(fixture.server, path, error));
+    CHECK(CHotReloadSnapshotService::Restore(fixture.server, path, error));
+    target = fixture.server.GetNetworkModule()->FindPlayerById(id);
+    CHECK(target && target->WorldStayRemaining() == 300.f);
+    if (!target) return;
+    target->TickTimeout(301.f); CHECK(target->WorldStayRemaining() == 0.f);
+}
+
+TEST(ExpansionTopologyMigratesLegacySnapshotWithoutMountedWorlds)
+{
+    CServerTestAccess fixture; fixture.Player(fixture.World());
+    const auto path = Session().directory / "legacy-topology-before-mounts.json";
+    std::string error;
+    CHECK(CHotReloadSnapshotService::Capture(fixture.server, path, error));
+    auto saved = LoadJsonFile(path, error); CHECK(saved); if (!saved) return;
+    auto* topology = json_object_get(json_object_get(saved.get(), "sections"), "world_topology");
+    json_object_set_new(topology, "version", json_integer(1));
+    json_object_del(json_object_get(topology, "data"), "mounts");
+    CHECK(WriteJsonAtomically(path, saved.get(), error));
+    CHECK(CHotReloadSnapshotService::Restore(fixture.server, path, error));
+    CHECK(fixture.server.GetWorldModule()->CaptureTopology().mounts.empty());
+    CHECK(fixture.server.GetNetworkModule()->FindPlayerById(1)->GetEntity() != nullptr);
+}
+
+TEST(MountedWorldParentDeletionReturnsPlayersAndDiscardsOnlySandboxProgress)
+{
+    CServerTestAccess fixture; auto& main = fixture.World(); auto* player = fixture.Player(main);
+    auto* worlds = fixture.server.GetWorldModule();
+    auto* parent = worlds->CreateWorld("data/maps/termite_mound.tmj", world_controller_keys::sandbox);
+    CHECK(parent); if (!parent) return;
+    const auto parent_id = parent->GetId();
+    CHECK(main.TransferPlayerEntityToWorld(*player, *parent, florrbt::Vector2f{4096.f,4096.f}));
+    CHECK(player->HasIsolatedProgress());
+    auto* entry = Spawn(*parent, EMobType::TermiteMound, ERarity::Common, player->GetEntity()->Pos());
+    CHECK(worlds->EnterMountedWorld(*player, entry->GetHandle()));
+    worlds->Tick(0.f);
+    CHECK(player->GetWorld() != parent); if (player->GetWorld() == parent) return;
+    const auto child_id = player->GetWorld()->GetId();
+    CHECK(worlds->DestroyWorldById(parent_id));
+    CHECK(worlds->FindWorldById(parent_id) == nullptr && worlds->FindWorldById(child_id) == nullptr);
+    CHECK(player->GetWorld() == &main && player->GetEntity() != nullptr);
+    CHECK(!player->HasIsolatedProgress());
+    CHECK(player->GetInventoryAccountName() == player->GetAccountName());
+}
+
+namespace
+{
+void CheckMenuCheckpointStack(const CPlayer& player, std::uint8_t top_count)
+{
+    CHECK(player.m_cp_stack.size() == 2);
+    if (player.m_cp_stack.size() != 2) return;
+    CHECK(player.m_cp_stack[0].checkpoint_id == 70001 && player.m_cp_stack[0].level == 1 && player.m_cp_stack[0].count == 3);
+    CHECK(player.m_cp_stack[1].checkpoint_id == 70002 && player.m_cp_stack[1].level == 2 && player.m_cp_stack[1].count == top_count);
+}
+
+json_t* MenuSavedPlayers(json_t* root)
+{
+    return json_object_get(json_object_get(json_object_get(root, "sections"), "players"), "data");
+}
+
+void RemoveMenuSnapshotFields(json_t* saved)
+{
+    for (const char* field : {"in_start_menu", "menu_resume_world_id", "menu_resume_world_generation", "menu_resume_after_death"})
+        json_object_del(saved, field);
+}
+
+struct CMenuRemovalProbe final : IGameController
+{
+    int defeated = 0;
+    std::vector<EEntityRemovalReason> removed;
+    std::string_view SnapshotKey() const override { return "test.menu_removal"; }
+    void OnTick(CGameWorld&, float) override {}
+    void OnMobDefeated(CGameWorld&, CMobBase&) override { ++defeated; }
+    void OnEntityRemoved(CGameWorld&, CEntity&, EEntityRemovalReason reason) override { removed.push_back(reason); }
+};
+}
+
+TEST(StartMenuAliveReturnKeepsZeroAndPositiveCpCountsAndOriginalWorld)
+{
+    // A zero-count CP is still the current location when leaving ALIVE. Using
+    // Respawn and then restoring counts would silently select the lower CP.
+    for (const std::uint8_t count : {std::uint8_t{0}, std::uint8_t{2}})
+    {
+        CServerTestAccess fixture;
+        auto* world = fixture.server.GetWorldModule()->CreateWorld("data/maps/test.tmj", world_controller_keys::open);
+        CHECK(world); if (!world) return;
+        world->SetController(nullptr); world->ClearEntitiesForRestore();
+        const auto checkpoint = CServerTestAccess::SetMenuCheckpoints(*world);
+        auto* player = fixture.Player(*world);
+        player->m_cp_stack = {{70001, 1, 3}, {70002, 2, count}}; player->m_cp_check_phase = 6;
+        const auto body = player->GetEntity()->GetHandle();
+        const auto session = player->SessionGeneration();
+        const SWorldHandle resume{world->GetId(), world->GetInstanceGeneration()};
+        CPlayerLifecycleService lifecycle; std::string error;
+        CHECK(lifecycle.ReturnToStartMenu(*player, error));
+        CHECK(error.empty()); CHECK(player->IsInStartMenu() && !player->GetEntity() && !player->HasOwnedEntity());
+        CHECK(!player->NeedsRespawn() && !player->MenuResumeAfterDeath());
+        CHECK(player->MenuResumeWorld() == resume && player->SessionGeneration() == session);
+        CheckMenuCheckpointStack(*player, count); CHECK(player->m_cp_check_phase == 6);
+        CHECK(lifecycle.ReturnToStartMenu(*player, error)); // Duplicate menu requests are harmless.
+        CheckMenuCheckpointStack(*player, count);
+        world->FlushEntityRemovals(); CHECK(!world->ResolveEntity(body));
+        lifecycle.RespawnDeadControlledEntities(fixture.server.GetNetworkModule()->GetPlayers(), fixture.World(), *fixture.server.GetNetworkModule());
+        CHECK(!player->GetEntity() && !player->NeedsRespawn());
+        CHECK(lifecycle.StartFromMenu(*player, fixture.server, error));
+        CHECK(player->GetWorld() == world && player->GetEntity());
+        if (!player->GetEntity()) return;
+        CHECK(!player->IsInStartMenu() && !player->MenuResumeWorld().generation && !player->MenuResumeAfterDeath());
+        CHECK(CheckpointContainsPoint(checkpoint, player->GetEntity()->Pos().x, player->GetEntity()->Pos().y));
+        CheckMenuCheckpointStack(*player, count);
+    }
+}
+
+TEST(StartMenuDeadReturnDefersCpConsumptionUntilExplicitStart)
+{
+    CServerTestAccess fixture; auto& world = fixture.World();
+    const auto checkpoint = CServerTestAccess::SetMenuCheckpoints(world);
+    auto* player = fixture.Player(world);
+    player->m_cp_stack = {{70001, 1, 3}, {70002, 2, 2}};
+    auto* flower = dynamic_cast<CPlayerFlower*>(player->GetEntity());
+    CHECK(flower); if (!flower) return;
+    flower->EnterDeathState();
+    CPlayerLifecycleService lifecycle; std::string error;
+    CHECK(lifecycle.ReturnToStartMenu(*player, error));
+    CHECK(player->IsInStartMenu() && player->MenuResumeAfterDeath() && !player->NeedsRespawn());
+    CheckMenuCheckpointStack(*player, 2);
+    world.FlushEntityRemovals();
+    for (int tick = 0; tick < 3; ++tick)
+        lifecycle.RespawnDeadControlledEntities(fixture.server.GetNetworkModule()->GetPlayers(), world, *fixture.server.GetNetworkModule());
+    CHECK(!player->GetEntity()); CheckMenuCheckpointStack(*player, 2);
+    CHECK(lifecycle.StartFromMenu(*player, fixture.server, error));
+    CHECK(player->GetEntity() && !player->GetEntity()->IsDead());
+    if (!player->GetEntity()) return;
+    CHECK(CheckpointContainsPoint(checkpoint, player->GetEntity()->Pos().x, player->GetEntity()->Pos().y));
+    CheckMenuCheckpointStack(*player, 1);
+}
+
+TEST(StartMenuFlowerDepartureIsNotADefeatEvenWithLethalSpongeDebt)
+{
+    CServerTestAccess fixture; auto& world = fixture.World(); auto* player = fixture.Player(world);
+    auto probe = std::make_unique<CMenuRemovalProbe>(); auto* observer = probe.get();
+    world.SetController(std::move(probe), false);
+    auto* flower = dynamic_cast<CPlayerFlower*>(player->GetEntity()); CHECK(flower); if (!flower) return;
+    const auto handle = flower->GetHandle();
+    const auto inventory = CAccountDataStore::GetInventory(player->GetAccountName());
+    flower->AddState(std::make_unique<CSpongeDebtState>(flower, ERarity::Rare,
+        std::vector<SPetalDamageDebt>{{1.e9f, 1.f, EDamageType::Normal, handle, false, 100.f}}));
+    std::string error; CHECK(CPlayerLifecycleService{}.ReturnToStartMenu(*player, error));
+    CHECK(flower->IsMarkedForDes() && flower->RemovalReason() == EEntityRemovalReason::Despawned);
+    world.FlushEntityRemovals();
+    CHECK(!world.ResolveEntity(handle) && observer->defeated == 0);
+    CHECK(std::find(observer->removed.begin(), observer->removed.end(), EEntityRemovalReason::Despawned) != observer->removed.end());
+    CHECK(CAccountDataStore::GetInventory(player->GetAccountName()) == inventory);
+}
+
+TEST(StartMenuNpcDepartureRestoresOriginalAiOrDespawnsWithoutKill)
+{
+    for (const auto type : {EMobType::Bee, EMobType::AntEgg})
+    {
+        CServerTestAccess fixture; auto& world = fixture.World(); auto* player = fixture.Player(world);
+        auto probe = std::make_unique<CMenuRemovalProbe>(); auto* observer = probe.get();
+        world.SetController(std::move(probe), false);
+        auto* npc = Spawn(world, type); npc->SetTeam(27);
+        const auto handle = npc->GetHandle(); auto* ai = npc->GetController();
+        const auto inventory = CAccountDataStore::GetInventory(player->GetAccountName());
+        CHECK(fixture.server.GetNetworkModule()->AssignPlayerEntity(player->GetId(), world, npc->Id()));
+        CHECK(player->HasNpcInventory() && npc->HasPlayerControlLease());
+        const auto health = npc->Health();
+        const auto temporary = player->GetInventoryAccountName();
+        CAccountDataStore::AddItem(temporary, static_cast<std::uint8_t>(EPetalType::Basic), static_cast<std::uint8_t>(ERarity::Common), 2);
+        npc->SetTeam(99);
+        player->m_cp_stack = {{70001, 1, 3}, {70002, 2, 0}};
+        std::string error; CHECK(CPlayerLifecycleService{}.ReturnToStartMenu(*player, error));
+        CHECK(!player->HasNpcInventory() && !player->MenuResumeAfterDeath());
+        CHECK(npc->Health() == health && !npc->IsPlayerControlled() && !npc->HasPlayerControlLease());
+        if (ai) CHECK(npc->GetController() == ai && !npc->IsMarkedForDes() && npc->Team() == 27);
+        else CHECK(npc->IsMarkedForDes() && npc->HasTag(EEntityTag::NoDefeatRewards));
+        world.FlushEntityRemovals(); CHECK(observer->defeated == 0);
+        CHECK((world.ResolveEntity(handle) != nullptr) == (ai != nullptr));
+        SPlayerAccount discarded; CHECK(!CAccountDataStore::CaptureSandboxAccount(temporary, discarded));
+        CHECK(CAccountDataStore::GetInventory(player->GetAccountName()) == inventory);
+        CheckMenuCheckpointStack(*player, 0);
+    }
+}
+
+TEST(StartMenuHotReloadPreservesAliveDeadAndZeroCpSessionsWithoutAutoRespawn)
+{
+    for (const bool dead : {false, true})
+    {
+        CServerTestAccess fixture; auto& world = fixture.World(); auto* player = fixture.Player(world);
+        CServerTestAccess::SetMenuCheckpoints(world);
+        const std::uint8_t count = dead ? 2 : 0;
+        player->m_cp_stack = {{70001, 1, 3}, {70002, 2, count}}; player->m_cp_check_phase = 5;
+        if (dead) dynamic_cast<CPlayerFlower*>(player->GetEntity())->EnterDeathState();
+        const SWorldHandle resume{world.GetId(), world.GetInstanceGeneration()};
+        const auto session = player->SessionGeneration();
+        std::string error; CHECK(CPlayerLifecycleService{}.ReturnToStartMenu(*player, error));
+        const auto path = Session().directory / (dead ? "menu-dead.json" : "menu-alive.json");
+        CHECK(CHotReloadSnapshotService::Capture(fixture.server, path, error));
+        auto data = LoadJsonFile(path, error); CHECK(data); if (!data) return;
+        auto* section = json_object_get(json_object_get(data.get(), "sections"), "players");
+        CHECK(json_integer_value(json_object_get(section, "version")) == 3);
+        CSnapshotReader saved(json_array_get(MenuSavedPlayers(data.get()), 0));
+        CHECK(saved.Bool("in_start_menu") && saved.Bool("menu_resume_after_death") == dead);
+        CHECK(saved.UInt32("menu_resume_world_id") == resume.id && saved.UInt64("menu_resume_world_generation") == resume.generation);
+        CHECK(CHotReloadSnapshotService::Restore(fixture.server, path, error));
+        player = fixture.server.GetNetworkModule()->FindPlayerById(1); CHECK(player); if (!player) return;
+        CHECK(player->IsInStartMenu() && player->MenuResumeAfterDeath() == dead && player->MenuResumeWorld() == resume);
+        CHECK(!player->GetEntity() && !player->NeedsRespawn() && player->SessionGeneration() == session);
+        CheckMenuCheckpointStack(*player, count); CHECK(player->m_cp_check_phase == 5);
+        auto* restored_world = fixture.server.FindWorldById(resume.id); CHECK(restored_world); if (!restored_world) return;
+        CPlayerLifecycleService{}.RespawnDeadControlledEntities(fixture.server.GetNetworkModule()->GetPlayers(), *restored_world, *fixture.server.GetNetworkModule());
+        CHECK(!player->GetEntity());
+        const auto checkpoint = CServerTestAccess::SetMenuCheckpoints(*restored_world);
+        CHECK(CPlayerLifecycleService{}.StartFromMenu(*player, fixture.server, error));
+        CHECK(player->GetWorld() == restored_world && player->GetEntity()); if (!player->GetEntity()) return;
+        CHECK(CheckpointContainsPoint(checkpoint, player->GetEntity()->Pos().x, player->GetEntity()->Pos().y));
+        CheckMenuCheckpointStack(*player, dead ? 1 : 0);
+    }
+}
+
+TEST(StartMenuSandboxHotReloadRetainsScopeIdentityAndTemporaryProgress)
+{
+    CServerTestAccess fixture; auto& world = fixture.World(); auto* player = fixture.Player(world);
+    world.SetController(CreateWorldController(world_controller_keys::sandbox));
+    CHECK(player->HasIsolatedProgress());
+    const auto scope = player->GetProgressAccountName();
+    const auto formal = CAccountDataStore::GetInventory(player->GetAccountName());
+    const auto type = static_cast<std::uint8_t>(EPetalType::Leaf), rarity = static_cast<std::uint8_t>(ERarity::Rare);
+    CAccountDataStore::AddItem(scope, type, rarity, 7);
+    const auto inventory = CAccountDataStore::GetInventory(scope);
+    const SWorldHandle resume{world.GetId(), world.GetInstanceGeneration()};
+    std::string error; CHECK(CPlayerLifecycleService{}.ReturnToStartMenu(*player, error));
+    const auto path = Session().directory / "menu-sandbox.json";
+    CHECK(CHotReloadSnapshotService::Capture(fixture.server, path, error));
+    CHECK(CHotReloadSnapshotService::Restore(fixture.server, path, error));
+    player = fixture.server.GetNetworkModule()->FindPlayerById(1); CHECK(player); if (!player) return;
+    CHECK(player->IsInStartMenu() && !player->GetEntity() && !player->HasNpcInventory());
+    CHECK(player->MenuResumeWorld() == resume && player->HasIsolatedProgress() && player->ProgressWorld() == resume);
+    CHECK(player->GetInventoryAccountName() == scope && CAccountDataStore::GetInventory(scope) == inventory);
+    CHECK(CAccountDataStore::GetInventory(player->GetAccountName()) == formal);
+    CHECK(CPlayerLifecycleService{}.StartFromMenu(*player, fixture.server, error));
+    CHECK(player->GetWorld() && player->GetWorld()->GetId() == resume.id);
+    CHECK(player->GetProgressAccountName() == scope && CAccountDataStore::GetInventory(scope) == inventory);
+}
+
+TEST(StartMenuLegacyPlayersOneAndTwoMigrateLiveAndAccountOnlySessions)
+{
+    for (const int version : {1, 2})
+    {
+        CServerTestAccess fixture; auto& world = fixture.World(); auto* live = fixture.Player(world);
+        live->m_cp_stack = {{70001, 1, 3}, {70002, 2, 2}};
+        const auto body = live->GetEntity()->GetHandle();
+        auto account_only = std::make_unique<CPlayer>(sf::TcpSocket{}, 2, "runtime-player");
+        account_only->Authenticate("runtime-player");
+        CHECK(fixture.server.GetNetworkModule()->InsertRestoredPlayer(std::move(account_only)));
+        const auto path = Session().directory / ("menu-legacy-v" + std::to_string(version) + ".json");
+        std::string error; CHECK(CHotReloadSnapshotService::Capture(fixture.server, path, error));
+        auto data = LoadJsonFile(path, error); CHECK(data); if (!data) return;
+        auto* section = json_object_get(json_object_get(data.get(), "sections"), "players");
+        json_object_set_new(section, "version", json_integer(version));
+        auto* saved = MenuSavedPlayers(data.get());
+        for (size_t i = 0; i < json_array_size(saved); ++i) RemoveMenuSnapshotFields(json_array_get(saved, i));
+        CHECK(WriteJsonAtomically(path, data.get(), error));
+        CHECK(CHotReloadSnapshotService::Restore(fixture.server, path, error));
+        live = fixture.server.GetNetworkModule()->FindPlayerById(1);
+        auto* menu = fixture.server.GetNetworkModule()->FindPlayerById(2);
+        CHECK(live && menu); if (!live || !menu) return;
+        CHECK(live->GetEntity() && live->GetEntity()->GetHandle() == body && !live->IsInStartMenu());
+        CheckMenuCheckpointStack(*live, 2);
+        CHECK(menu->IsInStartMenu() && !menu->GetEntity() && !menu->NeedsRespawn());
+        CHECK(menu->MenuResumeWorld() == SWorldHandle{} && !menu->MenuResumeAfterDeath());
+        CPlayerLifecycleService{}.RespawnDeadControlledEntities(fixture.server.GetNetworkModule()->GetPlayers(), fixture.World(), *fixture.server.GetNetworkModule());
+        CHECK(!menu->GetEntity());
+    }
+}
+
+TEST(StartMenuMountedSandboxHotReloadUsesResumeWorldAffiliation)
+{
+    CServerTestAccess fixture; auto& parent = fixture.World(); auto* player = fixture.Player(parent);
+    parent.SetController(CreateWorldController(world_controller_keys::sandbox));
+    const SWorldHandle progress{parent.GetId(), parent.GetInstanceGeneration()};
+    const auto scope = player->GetProgressAccountName();
+    auto* entry = Spawn(parent, EMobType::TermiteMound, ERarity::Common, player->GetEntity()->Pos());
+    CHECK(fixture.server.GetWorldModule()->EnterMountedWorld(*player, entry->GetHandle()));
+    fixture.server.GetWorldModule()->Tick(0.f);
+    CHECK(player->GetWorld() && player->GetWorld() != &parent);
+    if (!player->GetWorld() || player->GetWorld() == &parent) return;
+    const SWorldHandle resume{player->GetWorld()->GetId(), player->GetWorld()->GetInstanceGeneration()};
+    std::string error; CHECK(CPlayerLifecycleService{}.ReturnToStartMenu(*player, error));
+    const auto path = Session().directory / "menu-mounted-sandbox.json";
+    CHECK(CHotReloadSnapshotService::Capture(fixture.server, path, error));
+    CHECK(CHotReloadSnapshotService::Restore(fixture.server, path, error));
+    player = fixture.server.GetNetworkModule()->FindPlayerById(1); CHECK(player); if (!player) return;
+    CHECK(player->IsInStartMenu() && !player->GetEntity());
+    CHECK(player->MenuResumeWorld() == resume && player->ProgressWorld() == progress);
+    CHECK(player->HasIsolatedProgress() && player->GetProgressAccountName() == scope);
+    CHECK(CPlayerLifecycleService{}.StartFromMenu(*player, fixture.server, error));
+    CHECK(player->GetWorld() && player->GetWorld()->GetId() == resume.id);
+    CHECK(player->GetAffiliationWorld() && player->GetAffiliationWorld()->GetId() == progress.id);
+    CHECK(player->GetProgressAccountName() == scope);
+}
+
+TEST(StartMenuSnapshotRejectsControlledBodyAndWrongIsolatedScope)
+{
+    CServerTestAccess fixture; auto& world = fixture.World(); auto* player = fixture.Player(world);
+    world.SetController(CreateWorldController(world_controller_keys::sandbox));
+    const auto body = player->GetEntity()->GetHandle();
+    const auto path = Session().directory / "menu-contradictory-body.json";
+    std::string error; CHECK(CHotReloadSnapshotService::Capture(fixture.server, path, error));
+    auto data = LoadJsonFile(path, error); CHECK(data); if (!data) return;
+    CSnapshotWriter(json_array_get(MenuSavedPlayers(data.get()), 0)).Field("in_start_menu", true);
+    CHECK(WriteJsonAtomically(path, data.get(), error));
+    CHECK(!CHotReloadSnapshotService::Restore(fixture.server, path, error));
+    player = fixture.server.GetNetworkModule()->FindPlayerById(1); CHECK(player); if (!player) return;
+    CHECK(!player->IsInStartMenu() && player->GetEntity() && player->GetEntity()->GetHandle() == body);
+    CHECK(CPlayerLifecycleService{}.ReturnToStartMenu(*player, error));
+    CHECK(CHotReloadSnapshotService::Capture(fixture.server, path, error));
+    data = LoadJsonFile(path, error); CHECK(data); if (!data) return;
+    auto* progress = json_object_get(json_array_get(MenuSavedPlayers(data.get()), 0), "isolated_progress");
+    CHECK(json_is_object(progress)); if (!json_is_object(progress)) return;
+    CSnapshotWriter(progress).UInt64("world_generation", player->ProgressWorld().generation + 1);
+    CHECK(WriteJsonAtomically(path, data.get(), error));
+    CHECK(!CHotReloadSnapshotService::Restore(fixture.server, path, error));
+    player = fixture.server.GetNetworkModule()->FindPlayerById(1); CHECK(player); if (!player) return;
+    CHECK(player->IsInStartMenu() && player->HasIsolatedProgress() && !player->GetEntity() && !player->NeedsRespawn());
+}
+
+TEST(StartMenuMountedWorldSurvivesIdleTimeoutWhileMenuOwnsAffiliation)
+{
+    CServerTestAccess fixture; auto& parent = fixture.World(); auto* player = fixture.Player(parent);
+    auto* worlds = fixture.server.GetWorldModule();
+    auto* entrance = Spawn(parent, EMobType::TermiteMound, ERarity::Common, player->GetEntity()->Pos());
+    const auto entrance_ref = entrance->GetHandle();
+    CHECK(worlds->EnterMountedWorld(*player, entrance->GetHandle())); worlds->Tick(0.f);
+    auto* child = player->GetWorld(); CHECK(child && child != &parent); if (!child || child == &parent) return;
+    const SWorldHandle resume{child->GetId(), child->GetInstanceGeneration()};
+    std::string error; CHECK(CPlayerLifecycleService{}.ReturnToStartMenu(*player, error));
+    // Keep this fixture about room occupancy, with no unrelated boss/loot ticks.
+    child->SetController(nullptr); child->ClearEntitiesForRestore();
+    CHECK(child->GetPlayerCount() == 0 && parent.GetPlayerCount() == 0);
+    CHECK(fixture.server.HasMountedWorldForEntrance(entrance_ref));
+    auto stale_entrance = entrance_ref; ++stale_entrance.generation;
+    CHECK(!fixture.server.HasMountedWorldForEntrance(stale_entrance));
+    CHECK(player->MenuResumeWorld() == resume);
+    worlds->Tick(31.f);
+    child = worlds->FindWorldById(resume.id);
+    CHECK(child && child->GetInstanceGeneration() == resume.generation); if (!child) return;
+    CHECK(parent.ResolveEntity(entrance_ref) && !parent.ResolveEntity(entrance_ref)->IsMarkedForDes());
+    CHECK(player->IsInStartMenu() && !player->GetEntity() && !player->NeedsRespawn());
+    CHECK(player->MenuResumeWorld() == resume);
+    const auto topology = worlds->CaptureTopology();
+    CHECK(topology.mounts.size() == 1);
+    if (!topology.mounts.empty()) CHECK(topology.mounts[0].empty_seconds == 0.f);
+    CHECK(CPlayerLifecycleService{}.StartFromMenu(*player, fixture.server, error));
+    CHECK(player->GetWorld() == child && player->GetEntity() && !player->IsInStartMenu());
+    CHECK(child->GetPlayerCount() == 1 && parent.GetPlayerCount() == 0);
+    CHECK(worlds->RequestCloseMountedWorld(resume, false));
+    worlds->Tick(0.f);
+    CHECK(!worlds->FindWorldById(resume.id) && !fixture.server.HasMountedWorldForEntrance(entrance_ref));
+    CHECK(player->GetWorld() == &parent);
+}
+
+TEST(StartMenuLegacyMigrationOnlySynthesizesMissingSandboxProgressForVersionOne)
+{
+    for (const int version : {1, 2})
+    {
+        CServerTestAccess fixture; auto& world = fixture.World(); auto* player = fixture.Player(world);
+        world.SetController(CreateWorldController(world_controller_keys::sandbox));
+        CHECK(player->HasIsolatedProgress());
+        const auto path = Session().directory / ("menu-legacy-sandbox-v" + std::to_string(version) + ".json");
+        std::string error; CHECK(CHotReloadSnapshotService::Capture(fixture.server, path, error));
+        auto data = LoadJsonFile(path, error); CHECK(data); if (!data) return;
+        auto* section = json_object_get(json_object_get(data.get(), "sections"), "players");
+        json_object_set_new(section, "version", json_integer(version));
+        auto* saved = json_array_get(MenuSavedPlayers(data.get()), 0);
+        RemoveMenuSnapshotFields(saved); json_object_del(saved, "isolated_progress"); json_object_del(saved, "legacy_progress_scope");
+        CHECK(WriteJsonAtomically(path, data.get(), error));
+        CHECK(CHotReloadSnapshotService::Restore(fixture.server, path, error) == (version == 1));
+        player = fixture.server.GetNetworkModule()->FindPlayerById(1); CHECK(player); if (!player) return;
+        CHECK(player->GetEntity() && player->HasIsolatedProgress() && !player->IsInStartMenu());
+    }
+}
+
+TEST(StartMenuSnapshotRejectsInvalidResumeHandlesAndContradictoryState)
+{
+    CServerTestAccess fixture; auto& world = fixture.World(); auto* player = fixture.Player(world);
+    player->m_cp_stack = {{70001, 1, 3}, {70002, 2, 0}};
+    const SWorldHandle resume{world.GetId(), world.GetInstanceGeneration()};
+    std::string error; CHECK(CPlayerLifecycleService{}.ReturnToStartMenu(*player, error));
+    const auto path = Session().directory / "menu-invalid-snapshot.json";
+    CHECK(CHotReloadSnapshotService::Capture(fixture.server, path, error));
+    auto original = LoadJsonFile(path, error); CHECK(original); if (!original) return;
+    for (int invalid = 0; invalid < 7; ++invalid)
+    {
+        CJsonOwner data(json_deep_copy(original.get()));
+        auto* saved = json_array_get(MenuSavedPlayers(data.get()), 0); CSnapshotWriter writer(saved);
+        switch (invalid)
+        {
+        case 0: writer.UInt64("menu_resume_world_generation", resume.generation + 1); break;
+        case 1: writer.Field("menu_resume_world_id", UINT32_MAX - 1); break;
+        case 2: writer.Field("in_start_menu", false); break;
+        case 3: writer.Field("in_start_menu", "true"); break;
+        case 4: writer.Field("menu_resume_world_generation", "not-a-generation"); break;
+        case 5: writer.UInt64("menu_resume_world_generation", 0); writer.Field("menu_resume_after_death", true); break;
+        case 6: writer.Node("npc_inventory", json_object()); break;
+        }
+        CHECK(WriteJsonAtomically(path, data.get(), error));
+        error.clear(); CHECK(!CHotReloadSnapshotService::Restore(fixture.server, path, error)); CHECK(!error.empty());
+        // Failed restore rolls back to the existing menu session, including CP.
+        player = fixture.server.GetNetworkModule()->FindPlayerById(1); CHECK(player); if (!player) return;
+        CHECK(player->IsInStartMenu() && !player->GetEntity() && !player->NeedsRespawn());
+        CHECK(player->MenuResumeWorld() == resume); CheckMenuCheckpointStack(*player, 0);
+    }
+}
+
+TEST(StartMenuStaleResumeGenerationFallsBackWithoutApplyingOldCheckpoints)
+{
+    CServerTestAccess fixture; auto& main = fixture.World(); auto* player = fixture.Player(main);
+    auto* other = fixture.server.GetWorldModule()->CreateWorld("data/maps/test.tmj", world_controller_keys::open);
+    CHECK(other); if (!other) return;
+    other->SetController(nullptr); other->ClearEntitiesForRestore();
+    std::string error; CHECK(CPlayerLifecycleService{}.ReturnToStartMenu(*player, error));
+    CHECK(player->RestoreStartMenuState(true, {other->GetId(), other->GetInstanceGeneration() + 1}, false));
+    player->m_cp_stack = {{70001, 1, 3}, {70002, 2, 0}};
+    CHECK(CPlayerLifecycleService{}.StartFromMenu(*player, fixture.server, error));
+    CHECK(player->GetWorld() == &main && player->GetEntity() && !player->IsInStartMenu());
+    CHECK(player->m_cp_stack.empty());
+}
+
+TEST(StartMenuWorldDeletionClearsCpAndSandboxScopeAndRemainsInMenu)
+{
+    CServerTestAccess fixture; auto& main = fixture.World(); auto* player = fixture.Player(main);
+    auto* worlds = fixture.server.GetWorldModule();
+    auto* sandbox = worlds->CreateWorld("data/maps/test.tmj", world_controller_keys::sandbox);
+    CHECK(sandbox); if (!sandbox) return;
+    CHECK(main.TransferPlayerEntityToWorld(*player, *sandbox, florrbt::Vector2f{1000.f, 1000.f}));
+    CHECK(player->HasIsolatedProgress()); const auto scope = player->GetProgressAccountName();
+    const auto deleted_id = sandbox->GetId();
+    player->m_cp_stack = {{70001, 1, 3}, {70002, 2, 0}};
+    std::string error; CHECK(CPlayerLifecycleService{}.ReturnToStartMenu(*player, error));
+    CHECK(worlds->DestroyWorldById(deleted_id));
+    CHECK(!worlds->FindWorldById(deleted_id));
+    CHECK(player->IsInStartMenu() && !player->GetEntity() && !player->NeedsRespawn() && player->m_cp_stack.empty());
+    CHECK(!player->HasIsolatedProgress() && player->GetInventoryAccountName() == player->GetAccountName());
+    SPlayerAccount discarded; CHECK(!CAccountDataStore::CaptureSandboxAccount(scope, discarded));
+    const auto path = Session().directory / "menu-after-world-deleted.json";
+    CHECK(CHotReloadSnapshotService::Capture(fixture.server, path, error));
+    CHECK(CHotReloadSnapshotService::Restore(fixture.server, path, error));
+    player = fixture.server.GetNetworkModule()->FindPlayerById(1); CHECK(player); if (!player) return;
+    CHECK(player->IsInStartMenu() && !player->GetEntity() && !player->NeedsRespawn());
+    CHECK(CPlayerLifecycleService{}.StartFromMenu(*player, fixture.server, error));
+    CHECK(player->GetEntity() && player->GetWorld() == fixture.server.GetMainWorld());
+    CHECK(player->m_cp_stack.empty());
+}
+
+TEST(StartMenuReconnectWithoutBodyRetainsNonMenuWorld)
+{
+    CServerTestAccess fixture;
+    auto* room = fixture.server.GetWorldModule()->CreateRoomWorld("data/maps/test.tmj", world_controller_keys::open, 7802);
+    CHECK(room); if (!room) return;
+    room->SetController(nullptr); room->ClearEntitiesForRestore();
+    const auto checkpoint = CServerTestAccess::SetMenuCheckpoints(*room);
+    auto* player = fixture.Player(*room); player->m_cp_stack = {{70001, 1, 3}, {70002, 2, 2}};
+    player->DetachSocket(); player->GetEntity()->MarkForDestroy(); room->FlushEntityRemovals();
+    CHECK(!player->GetEntity() && !player->IsInStartMenu() && player->GetWorld() == room);
+    std::string error; CHECK(CPlayerLifecycleService{}.StartFromMenu(*player, fixture.server, error));
+    CHECK(player->GetWorld() == room && player->GetEntity()); if (!player->GetEntity()) return;
+    CHECK(CheckpointContainsPoint(checkpoint, player->GetEntity()->Pos().x, player->GetEntity()->Pos().y));
+    CheckMenuCheckpointStack(*player, 1);
+}
+
+TEST(OwnedPetalSnapshotFlagIsRecipientScopedEvenWithinOneSharedBuildBatch)
+{
+    CServerTestAccess fixture; auto& world = fixture.World();
+    auto* first = fixture.Player(world, 1); auto* second = fixture.Player(world, 2);
+    auto* first_flower = dynamic_cast<CFlower*>(first->GetEntity());
+    auto* second_flower = dynamic_cast<CFlower*>(second->GetEntity());
+    CHECK(first_flower && second_flower); if (!first_flower || !second_flower) return;
+    auto make_petal = [&](CFlower* owner, bool detached) {
+        auto petal = FindPetalPrototype(EPetalType::Basic)->m_factory(owner, 0, ERarity::Common);
+        petal->m_rarity = ERarity::Common; petal->m_detach_from_slot = detached;
+        return world.InsertEntity(std::move(petal))->Id();
+    };
+    const auto first_id = make_petal(first_flower, false), second_id = make_petal(second_flower, false);
+    const auto detached_id = make_petal(first_flower, true);
+    const auto flag = static_cast<std::uint16_t>(ServerEntityFlag::OwnedPetal);
+    CHECK(flag == (1u << 11));
+    CSnapshotService service;
+    auto verify = [&](const CSnapshotService::SBuildResult& result, int owned_id) {
+        for (const auto id : {first_id, second_id, detached_id})
+        {
+            const auto found = std::find_if(result.message.entities.begin(), result.message.entities.end(),
+                [&](const auto& snap) { return snap.entity_id == id; });
+            CHECK(found != result.message.entities.end()); if (found == result.message.entities.end()) continue;
+            CHECK(((found->flags & flag) != 0) == (id == owned_id));
+        }
+    };
+    // Both orders exercise reuse of a cached petal built for a different owner.
+    for (const bool reverse : {false, true})
+    {
+        CSnapshotService::CBuildBatch batch;
+        auto* a = reverse ? second : first; auto* b = reverse ? first : second;
+        CSnapshotService::SBuildResult first_result, second_result, repeated;
+        CHECK(service.BuildSnapshot(*a, 72, first_result, batch));
+        CHECK(service.BuildSnapshot(*b, 72, second_result, batch));
+        CHECK(service.BuildSnapshot(*a, 72, repeated, batch));
+        verify(first_result, reverse ? second_id : first_id);
+        verify(second_result, reverse ? first_id : second_id);
+        verify(repeated, reverse ? second_id : first_id);
+    }
+}
+
+TEST(StartMenuNetworkModeEightReturnsResultSixInventoryAndKeepsCheckpoints)
+{
+    CServerTestAccess fixture; auto& world = fixture.World(); auto* player = fixture.Player(world);
+    player->m_cp_stack = {{70001, 1, 3}, {70002, 2, 0}};
+    const auto body = player->GetEntity()->GetHandle(); const auto session = player->SessionGeneration();
+    const SWorldHandle resume{world.GetId(), world.GetInstanceGeneration()};
+    const auto inventory = CAccountDataStore::GetInventory(player->GetInventoryAccountName());
+    CServerTestAccess::PrimeMenuSceneState(fixture, *player);
+    const auto packet = CServerTestAccess::MenuAuthPacket(ClientAuthRequest::Mode::ReturnToMenu);
+    CHECK(packet.size() > 8 && packet[1] == 8);
+    // An incomplete network read must not commit a departure or discard bytes.
+    CHECK(CServerTestAccess::ProcessMenuInput(fixture, *player, {packet.begin(), packet.begin() + 7}));
+    CHECK(player->GetEntity() && player->GetEntity()->GetHandle() == body && !player->IsInStartMenu());
+    CHECK(player->m_receive_buffer.size() == 7);
+    CHECK(CServerTestAccess::ProcessMenuInput(fixture, *player, {packet.begin() + 7, packet.end()}));
+    CHECK(player->m_receive_buffer.empty());
+    CHECK(player->IsAuthenticated() && player->IsConnected() && player->IsInStartMenu() && !player->GetEntity());
+    CHECK(player->MenuResumeWorld() == resume && player->SessionGeneration() == session);
+    CHECK(CServerTestAccess::MenuSceneStateCleared(fixture, *player));
+    CheckMenuCheckpointStack(*player, 0);
+    const auto messages = CServerTestAccess::QueuedMessages(*player);
+    CHECK(messages.size() == 2); if (messages.size() != 2) return;
+    CHECK(messages[0].type == ServerMessage::Type::AuthResult && messages[0].auth_result_code == EAuthResultCode::ReturnedToMenu);
+    CHECK(messages[0].auth_result_code && static_cast<std::uint8_t>(*messages[0].auth_result_code) == 6);
+    CHECK(messages[1].type == ServerMessage::Type::Inventory && messages[1].inventory == inventory);
+    CHECK(messages[1].inventory_scope == player->GetInventoryAccountName() && messages[1].inventory_actor_scope.empty());
+    CHECK(std::none_of(messages.begin(), messages.end(), [](const auto& msg) {
+        return msg.type == ServerMessage::Type::Snapshot || msg.type == ServerMessage::Type::Welcome || msg.type == ServerMessage::Type::OwnerState;
+    }));
+}
+
+TEST(StartMenuNetworkEnterGameDoesNotAuthenticateAgainOrEraseZeroCountCp)
+{
+    CServerTestAccess fixture; auto& world = fixture.World();
+    const auto checkpoint = CServerTestAccess::SetMenuCheckpoints(world);
+    auto* player = fixture.Player(world); player->m_cp_stack = {{70001, 1, 3}, {70002, 2, 0}};
+    player->m_cp_check_phase = 6; player->SetRecoveryDeviceId(std::string(32, 'a'));
+    const auto session = player->SessionGeneration();
+    CHECK(CServerTestAccess::ProcessMenuInput(fixture, *player, CServerTestAccess::MenuAuthPacket(ClientAuthRequest::Mode::ReturnToMenu)));
+    player->m_send_buffer.clear(); player->m_send_offset = 0;
+    const auto enter = CServerTestAccess::MenuAuthPacket(ClientAuthRequest::Mode::EnterGame);
+    CHECK(CServerTestAccess::ProcessMenuInput(fixture, *player, enter));
+    CHECK(fixture.server.GetNetworkModule()->FindPlayerById(player->GetId()) == player);
+    CHECK(player->GetWorld() == &world && player->GetEntity() && !player->IsInStartMenu());
+    if (!player->GetEntity()) return;
+    CHECK(player->SessionGeneration() == session && player->RecoveryDeviceId() == std::string(32, 'a'));
+    CheckMenuCheckpointStack(*player, 0); CHECK(player->m_cp_check_phase == 6);
+    CHECK(CheckpointContainsPoint(checkpoint, player->GetEntity()->Pos().x, player->GetEntity()->Pos().y));
+    const auto messages = CServerTestAccess::QueuedMessages(*player);
+    CHECK(std::any_of(messages.begin(), messages.end(), [](const auto& msg) {
+        return msg.type == ServerMessage::Type::AuthResult && msg.auth_result_code == EAuthResultCode::Authenticated;
+    }));
+    CHECK(std::any_of(messages.begin(), messages.end(), [](const auto& msg) { return msg.type == ServerMessage::Type::Welcome; }));
+    const auto body = player->GetEntity()->GetHandle();
+    player->m_send_buffer.clear(); player->m_send_offset = 0;
+    CHECK(CServerTestAccess::ProcessMenuInput(fixture, *player, enter));
+    CHECK(player->GetEntity() && player->GetEntity()->GetHandle() == body);
+    CheckMenuCheckpointStack(*player, 0);
+    const auto duplicate = CServerTestAccess::QueuedMessages(*player);
+    CHECK(duplicate.size() == 1 && duplicate[0].type == ServerMessage::Type::AuthResult && duplicate[0].auth_result_code == EAuthResultCode::Failed);
+}
+
+TEST(StartMenuNetworkConfirmationFailureDetachesSafelyAndReconnectRestoresCp)
+{
+    for (const bool allow_auth_only : {false, true})
+    {
+        CServerTestAccess fixture; auto& world = fixture.World();
+        const auto checkpoint = CServerTestAccess::SetMenuCheckpoints(world);
+        auto* player = fixture.Player(world); const auto id = player->GetId(); const auto session = player->SessionGeneration();
+        player->m_cp_stack = {{70001, 1, 3}, {70002, 2, 0}};
+        const auto confirmation_size = CServerTestAccess::MenuConfirmationSize(fixture, *player);
+        CHECK(confirmation_size > 1);
+        auto packet = CServerTestAccess::MenuAuthPacket(ClientAuthRequest::Mode::ReturnToMenu);
+        const auto trailing_enter = CServerTestAccess::MenuAuthPacket(ClientAuthRequest::Mode::EnterGame);
+        packet.insert(packet.end(), trailing_enter.begin(), trailing_enter.end());
+        {
+            struct CSendLimitRestore {
+                decltype(game_config::network_max_send_buffer_size) value;
+                ~CSendLimitRestore() { game_config::network_max_send_buffer_size = value; }
+            } restore{game_config::network_max_send_buffer_size};
+            game_config::network_max_send_buffer_size = allow_auth_only ? confirmation_size : 1;
+            // Both auth-result admission failure and inventory admission failure
+            // clear buffers during the handler. The parser must not erase twice
+            // or run the trailing EnterGame after DetachSocket clears it.
+            CHECK(CServerTestAccess::ProcessMenuInput(fixture, *player, packet));
+        }
+        CHECK(!player->IsConnected() && player->IsAuthenticated() && player->IsInStartMenu() && !player->GetEntity());
+        CHECK(!player->NeedsRespawn() && player->m_receive_buffer.empty() && player->m_send_buffer.empty());
+        CHECK(fixture.server.GetNetworkModule()->FindPlayerById(id) == player);
+        CheckMenuCheckpointStack(*player, 0);
+        auto pending = std::make_unique<CPlayer>(sf::TcpSocket{}, 2, "runtime-player");
+        auto* incoming = pending.get(); CHECK(fixture.server.GetNetworkModule()->InsertRestoredPlayer(std::move(pending)));
+        CHECK(CServerTestAccess::CompleteMenuAccountReconnect(fixture, *incoming));
+        CHECK(fixture.server.GetNetworkModule()->FindPlayerById(id) == player);
+        CHECK(fixture.server.GetNetworkModule()->FindPlayerById(2) == nullptr);
+        CHECK(player->SessionGeneration() == session && player->IsInStartMenu() && !player->NeedsRespawn());
+        CheckMenuCheckpointStack(*player, 0);
+        // The reconnect flush uses an intentionally disconnected offline socket;
+        // a fresh fixture socket models the next transport becoming available.
+        player->AttachSocket(sf::TcpSocket{});
+        CHECK(CServerTestAccess::ProcessMenuInput(fixture, *player, CServerTestAccess::MenuAuthPacket(ClientAuthRequest::Mode::EnterGame)));
+        CHECK(player->GetWorld() == &world && player->GetEntity()); if (!player->GetEntity()) return;
+        CHECK(CheckpointContainsPoint(checkpoint, player->GetEntity()->Pos().x, player->GetEntity()->Pos().y));
+        CheckMenuCheckpointStack(*player, 0);
+    }
+}
+
+TEST(StartMenuNetworkAccountOnlyReconnectReusesSamePlayerScopeAndSession)
+{
+    for (const bool already_in_menu : {false, true})
+    {
+        CServerTestAccess fixture; auto& world = fixture.World(); auto* player = fixture.Player(world);
+        world.SetController(CreateWorldController(world_controller_keys::sandbox));
+        CHECK(player->HasIsolatedProgress());
+        const auto id = player->GetId(); const auto session = player->SessionGeneration();
+        const auto scope = player->GetProgressAccountName(); const auto body = player->GetEntity()->GetHandle();
+        const auto inventory = CAccountDataStore::GetInventory(scope);
+        const SWorldHandle resume{world.GetId(), world.GetInstanceGeneration()};
+        player->m_cp_stack = {{70001, 1, 3}, {70002, 2, 0}}; player->SetRecoveryDeviceId(std::string(32, 'b'));
+        if (already_in_menu)
+            CHECK(CServerTestAccess::ProcessMenuInput(fixture, *player, CServerTestAccess::MenuAuthPacket(ClientAuthRequest::Mode::ReturnToMenu)));
+        player->DetachSocket();
+        auto pending = std::make_unique<CPlayer>(sf::TcpSocket{}, 2, "runtime-player");
+        pending->SetRemoteAddress("192.0.2.42"); auto* incoming = pending.get();
+        CHECK(fixture.server.GetNetworkModule()->InsertRestoredPlayer(std::move(pending)));
+        CHECK(CServerTestAccess::CompleteMenuAccountReconnect(fixture, *incoming));
+        CHECK(fixture.server.GetNetworkModule()->GetPlayers().size() == 1);
+        CHECK(fixture.server.GetNetworkModule()->FindPlayerById(id) == player && !fixture.server.GetNetworkModule()->FindPlayerById(2));
+        CHECK(player->SessionGeneration() == session && player->RecoveryDeviceId() == std::string(32, 'b'));
+        CHECK(player->GetRemoteAddress() == "192.0.2.42" && player->IsInStartMenu() && !player->GetEntity());
+        CHECK(!player->NeedsRespawn() && player->MenuResumeWorld() == resume && player->HasIsolatedProgress());
+        CHECK(player->GetProgressAccountName() == scope && CAccountDataStore::GetInventory(scope) == inventory);
+        CheckMenuCheckpointStack(*player, 0);
+        world.FlushEntityRemovals(); CHECK(!world.ResolveEntity(body));
+    }
 }

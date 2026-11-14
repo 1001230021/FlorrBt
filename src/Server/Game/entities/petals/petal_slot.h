@@ -2,6 +2,7 @@
 #include "../../../../Shared/shared.h"
 #include "../../../../Shared/source_effects.h"
 #include <vector>
+#include <atomic>
 
 class CPetalPrototype;
 class CPetal;
@@ -29,6 +30,13 @@ class CPetalSlot
     void ApplyStatsTo(SFlowerStats& target, const CFlower* flower = nullptr) const;
     int GetBonusCopyCount(const CFlower* flower = nullptr) const;
     int GetCurrentCopyCount(const CFlower* flower = nullptr) const;
+    std::uint64_t GetLifecycleEpoch() const { return m_lifecycle_epoch; }
+    void RestoreLifecycleEpoch(std::uint64_t epoch)
+    {
+        m_lifecycle_epoch = epoch;
+        auto previous = s_next_epoch.load();
+        while (previous < epoch && !s_next_epoch.compare_exchange_weak(previous, epoch)) {}
+    }
 
     const CPetalPrototype* m_p_proto = nullptr;
     std::vector<CPetal*> m_p_petals;
@@ -51,5 +59,7 @@ class CPetalSlot
     // 旧花瓣撤销来源后再调用。
     void TakeRestrictionsFrom(CPetalSlot& previous) noexcept { m_ban = std::move(previous.m_ban); }
   private:
+    inline static std::atomic<std::uint64_t> s_next_epoch{0};
+    std::uint64_t m_lifecycle_epoch = 0;
     CSourcedFlag m_ban;
 };

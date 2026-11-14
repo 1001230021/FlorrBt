@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><base href="/"><title>Native petal review</title>
+<style>body{margin:0;background:#658c65;color:white;font:14px sans-serif}#game{display:none}canvas{display:block}</style>
+<canvas id="game"></canvas><canvas id="preview" width="1400" height="620"></canvas>
+<script type="module">
+import {PETAL_IDS} from '/src/generated_ids.js';
+import {drawProceduralPetal} from '/src/procedural_petal_renderer.js';
+import {drawExpansionEquipment} from '/src/entity_presentation.js';
+import {drawFlowerDisc,drawFlowerFace,getFlowerPalette,stepFlowerFace} from '/src/flower_renderer.js';
+const ctx=document.getElementById('preview').getContext('2d');
+function frame(t){ctx.clearRect(0,0,1400,620);ctx.fillStyle='#fff';ctx.font='16px sans-serif';
+ for(let rarity=1;rarity<=11;++rarity){const x=65+(rarity-1)*123;drawProceduralPetal(ctx,PETAL_IDS.poker_chip,rarity,{pos:{x,y:70},radius:40,card:true});ctx.fillText(String(rarity),x-5,135);}
+ for(const [i,k]of ['dice','domino','clay','mysterious_powder','coral','clover','laser'].entries()){
+  const x=90+i*195;drawProceduralPetal(ctx,PETAL_IDS[k],5,{pos:{x,y:240},radius:38,entityId:6,time:t/1000,card:true,presentation:{variant:k==='domino'?35:6}});ctx.fillStyle='#fff';ctx.fillText(k,x-50,300);}
+ for(const [i,k]of ['cutter','pharaoh_crown','champion_crown','paranormal_goggles','mecha_antennae'].entries()){
+  const x=110+i*260,y=450,radius=42,snap={primarySlots:[{petalType:PETAL_IDS[k],rarity:1,copies:[{state:0}]}]};
+  drawExpansionEquipment(ctx,snap,{x,y},radius,t/1000,'under');ctx.save();ctx.translate(x,y);
+  const p=getFlowerPalette({});drawFlowerDisc(ctx,radius,p,false);drawFlowerFace(ctx,radius,stepFlowerFace(null,{lookX:0,lookY:-.65},0),p,{});ctx.restore();
+  drawExpansionEquipment(ctx,snap,{x,y},radius,t/1000,'over');ctx.fillStyle='#fff';ctx.fillText(k,x-70,530);}
+ window.nativePetalPreviewReady=true;requestAnimationFrame(frame);}
+requestAnimationFrame(frame);
+</script>

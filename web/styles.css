@@ -598,7 +598,7 @@ button:active {
   z-index: 7;
   display: grid;
   place-items: center;
-  background: radial-gradient(ellipse at center, transparent 30%, rgba(0, 0, 0, 0.64) 100%);
+  background: rgba(0, 0, 0, 0.22);
   pointer-events: none;
   transition:
     opacity var(--ui-motion-duration) var(--ui-motion-ease),
@@ -607,12 +607,12 @@ button:active {
 
 .death-overlay.ui-motion-entering .death-card {
   opacity: 0;
-  transform: translateY(calc(-50vh - 100px));
+  transform: translateY(4px);
 }
 
 .death-overlay.ui-motion-exiting .death-card {
   opacity: 0;
-  transform: translateY(8px) scale(0.98);
+  transform: none;
 }
 
 .death-overlay.ui-motion-target:not(.ui-motion-entering):not(.ui-motion-exiting)
@@ -622,80 +622,80 @@ button:active {
 }
 
 .death-overlay.closed {
-  background: radial-gradient(ellipse at center, transparent 30%, rgba(0, 0, 0, 0.64) 100%);
+  display: none;
+  background: transparent;
   pointer-events: none;
 }
 
 .death-card {
   position: relative;
-  width: min(360px, calc(100vw - 28px));
+  width: min(320px, calc(100vw - 28px));
   min-height: 0;
   display: grid;
   grid-template-rows: auto auto auto auto;
   gap: 5px;
   justify-items: center;
-  padding: 10px 16px;
+  padding: 0;
   border: 0;
   border-radius: 5px;
   background: transparent;
-  pointer-events: auto;
+  pointer-events: none;
   color: #fff;
   font-family: var(--ui-font-family);
   text-align: center;
   transition:
-    transform 420ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 160ms ease-out,
     opacity 160ms linear;
 }
 
-.death-portrait { display: block; width: 176px; height: 176px; pointer-events: none; }
+.death-portrait { display: block; width: 192px; height: 144px; pointer-events: none; }
 
 .death-title,
 .death-source,
 .death-loot-title,
 .death-revive-note {
   letter-spacing: 0;
-  text-shadow:
-    -2px -2px 0 #46545f,
-    2px -2px 0 #46545f,
-    -2px 2px 0 #46545f,
-    2px 2px 0 #46545f;
+  -webkit-text-stroke: 2.5px #414141;
+  paint-order: stroke fill;
+  text-shadow: 0 1px 1px #333;
 }
 
 .death-title {
-  font-size: 16px;
-  line-height: 1.05;
+  font-size: 17px;
+  line-height: 1.15;
 }
 
 .death-source {
   max-width: 100%;
   overflow: hidden;
   color: #fff;
-  font-size: 23px;
-  line-height: 1.08;
+  font-size: 25px;
+  line-height: 1.15;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .death-loot-title {
-  margin: 0 0 7px;
-  font-size: 15px;
+  margin: 0 0 10px;
+  font-size: 24px;
+  line-height: 1.15;
   color: white;
   text-align: center;
 }
 
 .death-loot-panel {
   position: absolute; right: 14px; top: 12px;
-  width: 266px; max-height: calc(100vh - 160px);
-  padding: 12px; border-radius: 5px; background: rgba(8, 9, 11, 0.55);
+  width: 280px; max-height: calc(100vh - 160px);
+  padding: 10px 14px 14px; border-radius: 5px; background: rgba(0, 0, 0, 0.38);
   pointer-events: auto;
 }
 
 .death-loot {
   width: 100%;
-  min-height: 72px;
-  display: grid;
-  grid-template-columns: repeat(4, 46px);
-  gap: 9px;
+  min-height: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   justify-content: center;
   overflow: auto;
   max-height: calc(100vh - 295px);
@@ -703,18 +703,19 @@ button:active {
 }
 
 .death-loot.empty {
-  min-height: 34px;
+  min-height: 0;
 }
 
 .death-loot-item {
   position: relative;
-  width: 46px;
-  height: 46px;
+  flex: 0 0 auto;
+  width: 56px;
+  height: 56px;
 }
 
 .death-loot-item .petal-stack {
-  width: 46px;
-  height: 46px;
+  width: 100%;
+  height: 100%;
 }
 
 .death-revive-note {
@@ -726,19 +727,20 @@ button:active {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  margin-top: 3px;
+  gap: 6px;
+  margin-top: 0;
 }
 
 .revive-button {
   width: 138px;
-  height: 44px;
-  border: 5px solid #36863b;
+  height: 46px;
+  padding: 0;
+  border: 5px solid #00a914;
   border-radius: 7px;
-  background: #5fc85a;
+  background: #00d51b;
   color: #fff;
   font-family: inherit;
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 900;
   letter-spacing: 0;
   text-shadow:
@@ -755,14 +757,15 @@ button:active {
 .revive-button:disabled { opacity: 0.65; cursor: wait; }
 
 .death-close-button {
-  width: 72px;
+  width: 68px;
   height: 28px;
-  border: 3px solid #656f78;
-  border-radius: 7px;
-  background: #9a9da3;
+  padding: 0;
+  border: 3px solid #676767;
+  border-radius: 4px;
+  background: #858585;
   color: #f6f6f6;
   font-family: inherit;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 900;
   letter-spacing: 0;
   text-shadow:
@@ -770,38 +773,13 @@ button:active {
     1px -1px 0 #616970,
     -1px 1px 0 #616970,
     1px 1px 0 #616970;
+  pointer-events: auto;
 }
 
-.death-overlay.closed {
-  display: block;
+.death-actions button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
 }
-
-.death-overlay.closed .death-card {
-  position: fixed;
-  left: 50%;
-  bottom: 86px;
-  width: auto;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  transform: translateX(-50%);
-}
-
-.death-overlay.closed
-  :is(
-    .death-title,
-    .death-source,
-    .death-portrait,
-    .death-revive-note
-  ) {
-  display: none;
-}
-
-.death-overlay.closed .death-close-button {
-  display: none;
-}
-.death-overlay.closed.ui-motion-target .death-card { transform: translateX(-50%); }
 
 .quick-actions {
   left: 6px;
@@ -1126,6 +1104,10 @@ button:active {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+.codex-stats { display: grid; gap: 3px; margin: 8px 0; }
+.codex-stats .petal-info-row { grid-template-columns: minmax(72px, 1fr) auto; gap: 10px; }
+.codex-stats-note { color: #ddd; font-size: 11px; line-height: 1.4; margin-top: 4px; }
 
 .codex-detail:has(.codex-detail-desc:empty) .codex-detail-desc,
 .codex-detail-desc:empty {
@@ -3526,26 +3508,20 @@ body.mobile-ui .slot-key-hints {
 }
 
   .death-card {
-    width: calc(100vw - 24px);
+    width: min(320px, calc(100vw - 24px));
     min-height: 0;
-    padding: 18px 12px 16px;
+    padding: 0;
   }
 
   .death-title {
-    font-size: 21px;
+    font-size: 14px;
   }
 
   .death-source {
-    font-size: 25px;
+    font-size: 20px;
   }
 
-  .death-loot {
-    grid-template-columns: repeat(4, 38px);
-    justify-content: center;
-  }
-
-  .death-loot-item,
-  .death-loot-item .petal-stack {
+  .death-loot-item {
     width: 38px;
     height: 38px;
   }

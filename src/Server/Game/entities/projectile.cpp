@@ -1,4 +1,5 @@
 #include "projectile.h"
+#include "mob.h"
 #include "../gameworld.h"
 
 namespace
@@ -60,6 +61,14 @@ void CMissile::OnTickBegin(float)
     m_attached_at_frame_start = m_attached_to_owner;
     if (Health() <= 0.f) MarkForDestroy(EEntityRemovalReason::Defeated);
     else if (!m_attached_to_owner && m_age >= m_lifetime) MarkForDestroy(EEntityRemovalReason::Expired);
+}
+
+bool CMissile::CollidesWithWalls() const
+{
+    const auto* mob = dynamic_cast<const CMobBase*>(GetOwner());
+    if (mob && (mob->GetMobType() == EMobType::Hornet || mob->GetMobType() == EMobType::Wasp ||
+                mob->GetMobType() == EMobType::HelWasp || mob->GetMobType() == EMobType::MechaWasp)) return false;
+    return CProjectile::CollidesWithWalls();
 }
 
 void CMissile::OnTickMotion(float dt)
@@ -127,12 +136,20 @@ bool CMissile::RefreshAttachedTransform()
     florrbt::Vector2f rear = AttachedDirection(*owner);
     if (LengthSq(rear) <= game_config::entity_collision_epsilon * game_config::entity_collision_epsilon)
         rear = { 1.f, 0.f };
-    Pos() = owner->Pos() + rear * (owner->Radius() * AttachedOffsetMultiplier());
+    Pos() = owner->Pos() + AttachedPositionOffset(*owner);
     PrevPos() = Pos();
     m_vel = { 0.f, 0.f };
     FacingAngle() = std::atan2(rear.y, rear.x);
     HasFacing() = true;
     return true;
+}
+
+florrbt::Vector2f CMissile::AttachedPositionOffset(const CEntity& owner) const
+{
+    auto direction = AttachedDirection(owner);
+    if (LengthSq(direction) <= game_config::entity_collision_epsilon * game_config::entity_collision_epsilon)
+        direction = {1.f, 0.f};
+    return direction * (owner.Radius() * AttachedOffsetMultiplier());
 }
 
 bool CMissile::Fire(florrbt::Vector2f direction, float speed, float lifetime)

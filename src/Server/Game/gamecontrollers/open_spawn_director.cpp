@@ -133,7 +133,8 @@ bool CountsForZoneDensity(const CMobBase* mob)
 {
     if (!mob || mob->IsMarkedForDes() || mob->IsDead()) return false;
     if (mob->GetMobType() == EMobType::PlayerFlower) return false;
-    if (mob->GetMobType() == EMobType::SummonedBeetle || mob->GetMobType() == EMobType::SummonedSoldierAnt) return false;
+    if (mob->GetMobType() == EMobType::SummonedBeetle || mob->GetMobType() == EMobType::SummonedSoldierAnt ||
+        mob->GetMobType() == EMobType::SummonedMummy || mob->GetMobType() == EMobType::SummonedSandstorm) return false;
     if (dynamic_cast<const CSummonedMeleeController*>(mob->GetController())) return false;
     return true;
 }
@@ -324,7 +325,7 @@ struct COpenSpawnDirector::CImplementation
 
             const float distance = florrbt::DistanceSquaredToSpawnPolygon(pos, zone.vertices);
             if (!std::isfinite(distance)) continue;
-            const float difficulty = zone.difficulty + (resolved ? resolved->difficulty_offset : 0.f);
+            const float difficulty = std::max(.001f, zone.difficulty + (resolved ? resolved->difficulty_offset : 0.f) + world.GetZoneLuckDifficultyBonus(zone));
             // 重叠或等距栖息地选择更高难度，与回收规则一致。
             if (selected_pool.empty() || distance < selected_distance ||
                 (distance == selected_distance && difficulty > selected_difficulty))
@@ -672,7 +673,7 @@ struct COpenSpawnDirector::CImplementation
                 density_multiplier * (resolved ? resolved->density_multiplier : 1.f);
             const std::vector<SZoneMobEntry>* mob_entries =
                 resolved ? &resolved->mob_entries : &cached_zone.mob_entries;
-            const float difficulty = zone.difficulty + (resolved ? resolved->difficulty_offset : 0.f);
+            const float difficulty = std::max(.001f, zone.difficulty + (resolved ? resolved->difficulty_offset : 0.f) + world.GetZoneLuckDifficultyBonus(zone));
 
             const int target_mobs = ZoneTargetGetMobCount(zone, cached_zone.area, effective_density_multiplier);
             if (target_mobs <= 0) continue;
@@ -785,7 +786,7 @@ struct COpenSpawnDirector::CImplementation
             const int population_limit = ZonePopulationLimit(zone);
             if (mob_entries->empty() || nearby_mob_limit <= 0 || population_limit <= 0) continue;
 
-            const float difficulty = zone.difficulty + (resolved ? resolved->difficulty_offset : 0.f);
+            const float difficulty = std::max(.001f, zone.difficulty + (resolved ? resolved->difficulty_offset : 0.f) + world.GetZoneLuckDifficultyBonus(zone));
             rare_zone_work.push_back({ zone_index, &zone, cached_zone.bounds, 1, nearby_mob_limit, 0,
                                        population_limit, false, true, mob_entries, difficulty });
         }

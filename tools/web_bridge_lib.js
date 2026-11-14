@@ -5,9 +5,9 @@
 // live server (see tests/web_bridge/).
 
 const crypto = require("node:crypto");
-const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
+const { createStaticFileCache, selectEncoding } = require("./web_static_cache.js");
 
 // Hard cap on a single WebSocket frame from the client. Game frames are a few
 // KB; anything past this is a malicious or broken client, not a legit payload.
@@ -69,6 +69,7 @@ const mimeTypes = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".tmj": "application/json; charset=utf-8",
   ".tsj": "application/json; charset=utf-8",
@@ -78,23 +79,67 @@ const mimeTypes = {
   ".gif": "image/gif",
   ".webp": "image/webp",
   ".svg": "image/svg+xml",
+  ".ico": "image/x-icon",
+  ".avif": "image/avif",
+  ".txt": "text/plain; charset=utf-8",
+  ".xml": "application/xml; charset=utf-8",
+  ".wasm": "application/wasm",
   ".ttf": "font/ttf",
   ".woff": "font/woff",
   ".woff2": "font/woff2",
   ".mp3": "audio/mpeg",
+  ".ogg": "audio/ogg",
 };
 
 const MAX_REQUEST_URL_LENGTH = 8192;
+const publicDataPath = /^\/data\/(maps|tiles|decor)\//i;
+const compressibleExtensions = /\.(html|css|m?js|json|tmj|tsj|svg|txt|xml|wasm)$/;
+const reusableExtensions = /\.(css|m?js|json|tmj|tsj|svg|png|jpe?g|gif|webp|avif|ico|ttf|woff2?|ogg|mp3|wasm)$/;
+
+function isReusableRequest(cleanPath, requestPath, headers, res, extension, servingData) {
+  if (!reusableExtensions.test(extension)) return false;
+  if (servingData && !publicDataPath.test(cleanPath)) return false;
+  if (extension === ".json" && !servingData && !/^\/(assets|src)\//i.test(cleanPath)) return false;
+  if (/(?:^|[/\\_.-])(api|auth|oauth|login|logout|accounts?|sessions?|tokens?)(?:$|[/\\_.-])/i.test(cleanPath)) return false;
+  if (Object.keys(headers).some(name => /authorization|cookie|token|api[-_]?key/i.test(name))) return false;
+  if (/\bno-store\b/i.test(headers["cache-control"] || "")) return false;
+  if (res.getHeader?.("Set-Cookie") || /\b(no-store|private)\b/i.test(res.getHeader?.("Cache-Control") || "")) return false;
+  // Unknown query fields may carry credentials. Only version cache-busters are
+  // eligible; they share the same bounded file entry, not a cache per URL.
+  const query = requestPath.indexOf("?");
+  if (query >= 0) {
+    for (const key of new URLSearchParams(requestPath.slice(query + 1)).keys()) {
+      if (!/^(v|ver|version|hash)$/i.test(key)) return false;
+    }
+  }
+  return true;
+}
+
+function encodingVary(res) {
+  const fields = String(res.getHeader?.("Vary") || "").split(",").map(value => value.trim()).filter(Boolean);
+  if (!fields.some(value => value === "*" || value.toLowerCase() === "accept-encoding")) fields.push("Accept-Encoding");
+  return fields.join(", ");
+}
 
 // Decodes and normalizes a request path, then serves a file from webRoot (or
 // dataRoot for /data paths). Path escapes are rejected: the resolved path must
 // be inside the intended root (path.relative check, which also kills the
 // "prefix sibling directory" class of traversal).
-function createFileSender(webRoot, dataRoot) {
-  return function sendFile(res, requestPath, requestHeaders = {}) {
+function createFileSender(webRoot, dataRoot, cacheOptions = {}) {
+  const cache = createStaticFileCache(cacheOptions);
+  return function sendFile(res, requestPath, requestHeaders = {}, requestMethod = res.req?.method || "GET") {
+    // res.req preserves the production server's existing three-argument call.
+    const headOnly = requestMethod === "HEAD";
+    const fail = (status, message, headers = {}) => {
+      res.writeHead(status, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store, max-age=0", ...headers });
+      res.end(headOnly ? undefined : message);
+    };
+    if (requestMethod !== "GET" && !headOnly) {
+      fail(405, "Method not allowed", { Allow: "GET, HEAD" });
+      return;
+    }
     if (!requestPath || requestPath.length > MAX_REQUEST_URL_LENGTH) {
-      res.writeHead(414);
-      res.end("Request line too long");
+      fail(414, "Request line too long");
       return;
     }
 
@@ -102,8 +147,7 @@ function createFileSender(webRoot, dataRoot) {
     try {
       cleanPath = decodeURIComponent(requestPath.split("?")[0]);
     } catch {
-      res.writeHead(400);
-      res.end("Bad Request");
+      fail(400, "Bad Request");
       return;
     }
 
@@ -118,37 +162,56 @@ function createFileSender(webRoot, dataRoot) {
 
     const relativeCheck = path.relative(baseRoot, filePath);
     if (relativeCheck.startsWith("..") || path.isAbsolute(relativeCheck)) {
-      res.writeHead(403);
-      res.end("Forbidden");
+      fail(403, "Forbidden");
       return;
     }
 
-    fs.readFile(filePath, (error, data) => {
-      if (error) {
-        res.writeHead(404);
-        res.end("Not found");
+    const canonicalPath = `${servingData ? "/data" : ""}/${relativeCheck.split(path.sep).join("/")}`;
+    // This is an access check, before cache.get can stat/read any file. Check
+    // both paths: /data/maps/../accounts.json must not inherit maps access.
+    // Reject trailing dot/space segments as well: Win32 can interpret them
+    // differently from path.resolve, so they cannot establish directory access.
+    if (servingData && (!publicDataPath.test(cleanPath) || !publicDataPath.test(canonicalPath) ||
+        /[ .](?:\/|$)/.test(canonicalPath))) {
+      fail(404, "Not found");
+      return;
+    }
+
+    const extension = path.extname(filePath).toLowerCase();
+    // Check the resolved path too, so aliases such as /assets/../api/file.js
+    // cannot make a sensitive file eligible for public or in-memory caching.
+    const reusableAsset = isReusableRequest(cleanPath, requestPath, requestHeaders, res, extension, servingData) &&
+      isReusableRequest(canonicalPath, requestPath, requestHeaders, res, extension, servingData);
+    return (async () => {
+      const entry = await cache.get(filePath, reusableAsset);
+      const coding = selectEncoding(requestHeaders["accept-encoding"], compressibleExtensions.test(extension));
+      const vary = encodingVary(res);
+      if (!coding) {
+        fail(406, "No acceptable content encoding", { Vary: vary });
         return;
       }
-      const extension = path.extname(filePath).toLowerCase();
-      const reusableAsset = /\.(svg|png|jpe?g|webp|ttf|woff2?|ogg|mp3|tmj|tsj)$/.test(extension) &&
-        (cleanPath.startsWith("/assets/") || cleanPath.startsWith("/data/tiles/") ||
-          cleanPath.startsWith("/data/maps/"));
+      const result = await cache.encode(entry, coding);
       const headers = {
-        "Content-Type":
-          mimeTypes[extension] ||
-          "application/octet-stream",
-        "Cache-Control": "no-store, max-age=0",
+        "Content-Type": mimeTypes[extension] || "application/octet-stream",
+        "Cache-Control": reusableAsset ? "public, max-age=0, must-revalidate" : "no-store, max-age=0",
+        Vary: vary,
       };
+      if (coding !== "identity") headers["Content-Encoding"] = coding;
       if (reusableAsset) {
-        headers["Cache-Control"] = "public, max-age=0, must-revalidate";
-        headers.ETag = `"${crypto.createHash("sha256").update(data).digest("base64")}"`;
+        headers.ETag = result.etag;
         const supplied = String(requestHeaders["if-none-match"] || "").split(",").map(tag => tag.trim().replace(/^W\//, ""));
         if (supplied.includes(headers.ETag) || supplied.includes("*")) {
           res.writeHead(304, headers); res.end(); return;
         }
       }
+      headers["Content-Length"] = result.body.length;
       res.writeHead(200, headers);
-      res.end(data);
+      res.end(headOnly ? undefined : result.body);
+    })().catch(error => {
+      if (res.destroyed || res.writableEnded) return;
+      if (res.headersSent) { res.destroy?.(error); return; }
+      const missing = ["ENOENT", "ENOTDIR", "EACCES", "EPERM", "EINVAL", "ERR_INVALID_ARG_VALUE"].includes(error.code);
+      fail(missing ? 404 : 500, missing ? "Not found" : "Internal server error");
     });
   };
 }

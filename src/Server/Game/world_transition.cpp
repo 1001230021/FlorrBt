@@ -128,6 +128,7 @@ SPlayerTransitionResult CWorldTransfer::MovePrepared(CPlayer& player, CGameWorld
                                                     florrbt::Vector2f position, SWorldTransferCost& cost)
 {
     if (CAccountDataStore::IsEconomyOperationActive()) return Reject("Cannot transfer during an economy operation");
+    if (!player.CanEnterWorld(destination)) return Reject("暗黑标记的冥界停留时间尚未结束");
     if (destination.IsRecovering()) return Reject("目标房间正在恢复");
     if (player.IsTransitionActive() || source.IsTransitionActive() || destination.IsTransitionActive())
         return Reject("Nested world transition is not allowed");
@@ -330,7 +331,12 @@ SPlayerTransitionResult CWorldTransfer::MovePrepared(CPlayer& player, CGameWorld
         }
 
         // 结构提交只改已分配的身份和句柄，外部回调在提交后执行。
-        for (const auto& record : records) record.entity->RemapTransferredReferences(mapping);
+        for (const auto& record : records)
+        {
+            record.entity->RemapTransferredReferences(mapping);
+            record.entity->RestoreDamageAttribution(RemapTransferredHandle(record.entity->LastDamageSource(), mapping),
+                                                     record.entity->DefeatNotified());
+        }
         for (const auto& record : records) source.FreeID(record.before.id);
         player.CommitOwnedEntity(controlled);
         player.m_cp_stack.clear(); player.m_cp_check_phase = static_cast<uint8_t>(player.GetId() & 7);
@@ -384,7 +390,7 @@ SPlayerTransitionResult CWorldTransfer::MovePrepared(CPlayer& player, CGameWorld
         CEntity* live = destination.ResolveEntity(record.after);
         if (auto* mob = dynamic_cast<CMobBase*>(live)) mob->ClearTeamOverrideStates();
         if (auto* flower = dynamic_cast<CFlower*>(live)) flower->DestroyPetalEntities();
-        if (auto* petal = dynamic_cast<CPetal*>(live)) { petal->NotifyCleared(); petal->MarkForDestroy(EEntityRemovalReason::OwnerRemoved); }
+        if (auto* petal = dynamic_cast<CPetal*>(live)) { petal->MarkForDestroy(EEntityRemovalReason::OwnerRemoved); petal->NotifyCleared(); }
     }
     progress->Commit();
     if (destination.GetController()) destination.GetController()->OnPlayerArrivalCommitted(destination, player);
@@ -419,6 +425,7 @@ SPlayerTransitionResult CWorldTransfer::MovePrepared(CPlayer& player, CGameWorld
 SPlayerTransitionResult CWorldTransfer::Possess(CPlayer& player, CGameWorld& destination, const SEntityHandle& requested_ref)
 {
     if (CAccountDataStore::IsEconomyOperationActive()) return Reject("Cannot change control during an economy operation");
+    if (!player.CanEnterWorld(destination)) return Reject("暗黑标记的冥界停留时间尚未结束");
     if (destination.IsRecovering()) return Reject("目标房间正在恢复");
     CEntity* previous = player.GetEntity();
     CGameWorld* source = previous ? previous->GameWorld() : nullptr;

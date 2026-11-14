@@ -5,6 +5,7 @@
     "name": "English"
   },
   "ui": {
+    "loadingStages": { "map": "Loading map", "tiles": "Loading nearby terrain", "scene": "Preparing view", "ready": "Ready" },
     "slotCounter": {
       "live": "Live value: {value}",
       "inactive": "Inactive petal: no live charges",
@@ -82,6 +83,7 @@
       "close": "Close"
     },
     "quick": {
+      "returnMenu": "Return to start",
       "ariaLabel": "Quick actions",
       "inventory": "Inventory",
       "inventoryTitle": "Inventory [Z]",
@@ -318,6 +320,8 @@
       }
     },
     "mobile": {
+      "chooseSlot": "Tap a slot to equip",
+      "choosePetal": "Select a petal, then tap a slot",
       "ariaLabel": "Mobile controls",
       "bagLabel": "Bag",
       "inventory": "Inventory",
@@ -552,6 +556,7 @@
       "triangle": "Triangle",
       "sawblade": "Sawblade",
       "fragment": "Fragment",
+      "mjolnir": "Mjölnir",
       "mimic": "Mimic",
       "glass": "Glass",
       "stinger": "Stinger",
@@ -613,6 +618,8 @@
       "summoned_beetle": "Summoned Beetle",
       "summoned_soldier_ant": "Summoned Soldier Ant",
       "bandage_beetle": "Bandage Beetle",
+      "summoned_mummy": "Summoned Mummy",
+      "summoned_sandstorm": "Summoned Sandstorm",
       "bee": "Bee",
       "hornet": "Hornet",
       "bumble_bee": "Bumble Bee",
@@ -715,6 +722,30 @@
     }
   },
   "codex": {
+    "stats": {
+      "health": "Health",
+      "damage": "Contact damage",
+      "armor": "Armor",
+      "radius": "Body radius",
+      "mass": "Mass",
+      "horizon": "Vision",
+      "speed": "Base maximum speed",
+      "acceleration": "Acceleration",
+      "turnSpeed": "Turn speed",
+      "pickupRange": "Pickup range",
+      "detectionMultiplier": "Detection multiplier",
+      "extraHits": "Extra hit count",
+      "segments": "Body segments",
+      "units": "units",
+      "unitsPerSecond": "units/s",
+      "unitsPerSecondSquared": "units/s²",
+      "degreesPerSecond": "°/s",
+      "immovable": "Fixed",
+      "baseline": "Base template values. Equipment, states and AI movement modifiers are excluded; projectile and skill damage are separate.",
+      "randomSize": "Spawn size varies within the shown range.",
+      "loading": "Loading stats…",
+      "unavailable": "Stats unavailable. Reopen the card to retry."
+    },
     "descriptions": {
       "beetle": "Actively chases enemies in sight and deals contact damage. Leave yourself room to move when it approaches.",
       "bandage_beetle": "An aggressive beetle wrapped in bandages. Lethal damage triggers a brief undead state, so it can remain dangerous after its health runs out.",

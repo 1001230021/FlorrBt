@@ -1,6 +1,7 @@
 #pragma once
 #include "party.h"
 #include "entity_type.h"
+#include "entity_presentation.h"
 #include "dev_debug_protocol.h"
 #include "inventory.h"
 #include "economy.h"
@@ -29,6 +30,8 @@ constexpr uint8_t client_auth_packet_type = 0xf0;
 constexpr uint8_t client_chat_packet_type = 0xf1;
 constexpr uint8_t client_talent_packet_type = 0xf4;
 constexpr uint8_t client_state_request_packet_type = 0xf5;
+constexpr uint8_t client_mob_info_packet_type = 0xf6;
+constexpr size_t client_mob_info_packet_size = 8;
 constexpr uint8_t client_snapshot_ack_packet_type = 0xf7;
 constexpr uint8_t client_input_frame_packet_type = 0xf8;
 // 旧操作头的两位类型已用完，单次技能请求使用独立消息。
@@ -265,6 +268,26 @@ struct ClientVersionPacket
     }
 };
 
+struct ClientMobInfoRequest
+{
+    std::uint32_t request_id = 0;
+    std::uint16_t mob_type = 0;
+    std::uint8_t rarity = 0;
+
+    static ClientMobInfoRequest parse(const uint8_t* data, size_t len, bool* ok = nullptr)
+    {
+        if (ok) *ok = false;
+        ClientMobInfoRequest request;
+        if (!data || len != client_mob_info_packet_size || data[0] != client_mob_info_packet_type) return request;
+        request.request_id = std::uint32_t(data[1]) | (std::uint32_t(data[2]) << 8) |
+            (std::uint32_t(data[3]) << 16) | (std::uint32_t(data[4]) << 24);
+        request.mob_type = std::uint16_t(data[5]) | (std::uint16_t(data[6]) << 8);
+        request.rarity = data[7];
+        if (ok) *ok = true;
+        return request;
+    }
+};
+
 struct ClientAuthRequest
 {
     enum class Mode : uint8_t
@@ -277,6 +300,7 @@ struct ClientAuthRequest
         AccountLogin = 5,
         AccountRegister = 6,
         EnterGame = 7,
+        ReturnToMenu = 8,
     };
 
     Mode mode = Mode::Login;
@@ -307,7 +331,7 @@ struct ClientAuthRequest
         size_t offset = 0;
         offset++;
         const uint8_t mode = data[offset++];
-        if (mode > static_cast<uint8_t>(Mode::EnterGame)) return request;
+        if (mode > static_cast<uint8_t>(Mode::ReturnToMenu)) return request;
         request.mode = static_cast<Mode>(mode);
         uint8_t name_len = data[offset++];
         uint8_t password_len = data[offset++];
@@ -760,6 +784,10 @@ constexpr uint8_t server_entity_snap_full = 0;
 constexpr uint8_t server_entity_snap_compact = 1;
 constexpr uint8_t server_entity_snap_compact_states = 2;
 constexpr uint8_t server_entity_snap_full_states = 3;
+constexpr uint8_t server_entity_snap_full_presentation = 4;
+constexpr uint8_t server_entity_snap_full_runtime = 5;
+constexpr uint8_t server_entity_snap_full_segment = 6;
+constexpr size_t entity_presentation_packet_size = 10;
 constexpr float net_coord_scale = 64.f;
 constexpr float net_relative_coord_scale = 1.f;
 constexpr float net_radius_scale = 1.f;
@@ -921,6 +949,7 @@ enum class ServerEntityFlag : uint16_t
     Shortcut = 1 << 9,
     Attached = 1 << 10,
     CarryingLeafPiece = 1 << 10,
+    OwnedPetal = 1 << 11,
     SkillWindupMask = 0xf000,
 };
 
@@ -964,6 +993,8 @@ struct SOwnerPetalSlot
         Angle = 1,
         Size = 2,
         Counter = 3, // 各副本的无符号计数，如充能数或累计命中。
+        CounterFloat = 4,
+        Variant = 5,
     };
 
     uint8_t petal_type = 0;
@@ -980,6 +1011,7 @@ struct SOwnerPetalSlot
         ECopyState state = ECopyState::Loading;
         uint8_t progress = 0;
         uint16_t visual_value = 0;
+        float visual_number = 0.f;
     };
 
     std::vector<SCopy> copies;
@@ -992,13 +1024,15 @@ constexpr size_t entity_owner_slot_copy_visual_size = 2;
 inline bool IsKnownOwnerPetalVisualType(SOwnerPetalSlot::EVisualType type)
 {
     return type == SOwnerPetalSlot::EVisualType::None || type == SOwnerPetalSlot::EVisualType::Angle ||
-           type == SOwnerPetalSlot::EVisualType::Size || type == SOwnerPetalSlot::EVisualType::Counter;
+           type == SOwnerPetalSlot::EVisualType::Size || type == SOwnerPetalSlot::EVisualType::Counter ||
+           type == SOwnerPetalSlot::EVisualType::CounterFloat || type == SOwnerPetalSlot::EVisualType::Variant;
 }
 
 inline size_t GetEntityOwnerPetalCopyPackedSize(const SOwnerPetalSlot& slot)
 {
     return entity_owner_slot_copy_base_size +
-           (slot.visual_type == SOwnerPetalSlot::EVisualType::None ? 0 : entity_owner_slot_copy_visual_size);
+           (slot.visual_type == SOwnerPetalSlot::EVisualType::None ? 0 :
+            slot.visual_type == SOwnerPetalSlot::EVisualType::CounterFloat ? sizeof(float) : entity_owner_slot_copy_visual_size);
 }
 
 inline bool ParseEntityOwnerPetalSlot(const uint8_t* data, size_t len, size_t& offset, SOwnerPetalSlot& slot)
@@ -1020,7 +1054,12 @@ inline bool ParseEntityOwnerPetalSlot(const uint8_t* data, size_t len, size_t& o
         SOwnerPetalSlot::SCopy copy;
         copy.state = static_cast<SOwnerPetalSlot::ECopyState>(data[offset++]);
         copy.progress = data[offset++];
-        if (slot.visual_type != SOwnerPetalSlot::EVisualType::None) copy.visual_value = ReadU16(data, offset);
+        if (slot.visual_type == SOwnerPetalSlot::EVisualType::CounterFloat)
+        {
+            copy.visual_number = ReadF32(data, offset);
+            if (!std::isfinite(copy.visual_number) || copy.visual_number < 0.f) return false;
+        }
+        else if (slot.visual_type != SOwnerPetalSlot::EVisualType::None) copy.visual_value = ReadU16(data, offset);
         if (copy.state != SOwnerPetalSlot::ECopyState::Alive &&
             copy.state != SOwnerPetalSlot::ECopyState::Loading)
             return false;
@@ -1040,7 +1079,9 @@ inline void PackEntityOwnerPetalSlot(const SOwnerPetalSlot& slot, uint8_t* out, 
     {
         out[offset++] = static_cast<uint8_t>(slot.copies[i].state);
         out[offset++] = slot.copies[i].progress;
-        if (slot.visual_type != SOwnerPetalSlot::EVisualType::None)
+        if (slot.visual_type == SOwnerPetalSlot::EVisualType::CounterFloat)
+            WriteF32(out, offset, slot.copies[i].visual_number);
+        else if (slot.visual_type != SOwnerPetalSlot::EVisualType::None)
             WriteU16(out, offset, slot.copies[i].visual_value);
     }
 }
@@ -1061,6 +1102,13 @@ struct SEntityStateSnap
 // 结构体与差量比较共用字段表：X(成员, 类型, 初始值, 比较器)。
 // 含逗号的模板类型须先定义别名，避免被宏拆成多个参数。
 using SnapHallucinationArray = std::array<float, entity_hallucination_parameter_count>;
+struct SEntitySegmentSnap
+{
+    net_entity_id root_id = 0;
+    std::uint64_t root_generation = 0;
+    std::uint16_t index = 0;
+    bool operator==(const SEntitySegmentSnap&) const = default;
+};
 
 #define PER_SNAPSHOT_FIELD(X)                                                             \
     X(entity_id, net_entity_id, = 0, snap_eq::Scalar)                                      \
@@ -1079,7 +1127,10 @@ using SnapHallucinationArray = std::array<float, entity_hallucination_parameter_
     X(name, std::string, , snap_eq::Name)                                                  \
     X(primary_slots, std::vector<SOwnerPetalSlot>, , snap_eq::OwnerSlots)                  \
     X(states, std::vector<SEntityStateSnap>, , snap_eq::States)                            \
-    X(hallucinations, std::vector<SnapHallucinationArray>, , snap_eq::Hallucinations)
+    X(hallucinations, std::vector<SnapHallucinationArray>, , snap_eq::Hallucinations)         \
+    X(presentation, SEntityPresentation, = {}, snap_eq::Scalar)                            \
+    X(runtime_value, std::optional<float>, = {}, snap_eq::Scalar)                          \
+    X(segment, std::optional<SEntitySegmentSnap>, = {}, snap_eq::Scalar)
 
 struct ServerEntitySnap
 {
@@ -1094,6 +1145,7 @@ struct ServerEntitySnap
         if ((snap.flags & static_cast<uint16_t>(ServerEntityFlag::Owner)) != 0) return false;
         if (!snap.name.empty() || !snap.primary_slots.empty()) return false;
         if (!snap.hallucinations.empty()) return false;
+        if (snap.presentation.HasState() || snap.runtime_value.has_value() || snap.segment) return false;
         return CanPackRelativeCoord(snap.pos.x - origin.x) && CanPackRelativeCoord(snap.pos.y - origin.y);
     }
 
@@ -1108,6 +1160,9 @@ struct ServerEntitySnap
         snap.hallucinations.clear();
         snap.mana = 0.f;
         snap.max_mana = 0.f;
+        snap.presentation = {};
+        snap.runtime_value.reset();
+        snap.segment.reset();
 
         uint8_t format = data[offset++];
         if (format == server_entity_snap_compact || format == server_entity_snap_compact_states)
@@ -1147,7 +1202,11 @@ struct ServerEntitySnap
             return true;
         }
 
-        if (format != server_entity_snap_full && format != server_entity_snap_full_states) return false;
+        const bool with_segment = format == server_entity_snap_full_segment;
+        const bool with_runtime = format == server_entity_snap_full_runtime;
+        const bool with_presentation = format == server_entity_snap_full_presentation || with_runtime || with_segment;
+        const bool with_states = format == server_entity_snap_full_states || with_presentation;
+        if (format != server_entity_snap_full && !with_states) return false;
         if (offset + server_entity_fixed_size > len) return false;
 
         snap.entity_id = ReadU32(data, offset);
@@ -1188,7 +1247,7 @@ struct ServerEntitySnap
 
         if (offset + 1 > len) return false;
         uint8_t state_count = data[offset++];
-        const size_t state_packet_size = format == server_entity_snap_full_states
+        const size_t state_packet_size = with_states
                                              ? entity_state_packet_size
                                              : legacy_entity_state_packet_size;
         if (offset + static_cast<size_t>(state_count) * state_packet_size > len) return false;
@@ -1198,12 +1257,12 @@ struct ServerEntitySnap
             SEntityStateSnap state;
             state.type = static_cast<EStateType>(data[offset++]);
             state.rarity = data[offset++];
-            if (format == server_entity_snap_full_states) state.value = data[offset++];
+            if (with_states) state.value = data[offset++];
             if (!IsKnownStateType(state.type)) return false;
             snap.states.push_back(state);
         }
 
-        if (format == server_entity_snap_full_states)
+        if (with_states)
         {
             if (offset + 1 > len) return false;
             const uint8_t hallucination_count = data[offset++];
@@ -1218,6 +1277,40 @@ struct ServerEntitySnap
                                 net_hallucination_param_scale;
                 snap.hallucinations.push_back(parameters);
             }
+        }
+        if (with_presentation)
+        {
+            if (offset + entity_presentation_packet_size > len) return false;
+            snap.presentation.action = static_cast<EEntityAnimation>(data[offset++]);
+            snap.presentation.variant = data[offset++];
+            snap.presentation.sequence = ReadU16(data, offset);
+            snap.presentation.elapsed = static_cast<float>(ReadU16(data, offset)) / 1000.f;
+            snap.presentation.duration = static_cast<float>(ReadU16(data, offset)) / 1000.f;
+            snap.presentation.aim_angle = UnpackAngle(static_cast<int16_t>(ReadU16(data, offset)));
+            if (!snap.presentation.IsValid()) return false;
+        }
+        std::uint8_t extra_flags = 0;
+        if (with_segment)
+        {
+            if (offset + 1 > len) return false;
+            extra_flags = data[offset++];
+            if (extra_flags & ~1u) return false;
+        }
+        if (with_runtime || (extra_flags & 1))
+        {
+            if (offset + sizeof(float) > len) return false;
+            const float value = ReadF32(data, offset);
+            if (!std::isfinite(value) || value < 0.f) return false;
+            snap.runtime_value = value;
+        }
+        if (with_segment)
+        {
+            if (offset + 14 > len) return false;
+            SEntitySegmentSnap segment;
+            segment.root_id = ReadU32(data, offset); segment.root_generation = ReadU64(data, offset);
+            segment.index = ReadU16(data, offset);
+            if (!segment.root_generation || !segment.index || segment.root_id == snap.entity_id) return false;
+            snap.segment = segment;
         }
         return true;
     }
@@ -1255,7 +1348,8 @@ struct ServerEntitySnap
             return;
         }
 
-        out[offset++] = server_entity_snap_full_states;
+        out[offset++] = snap.segment ? server_entity_snap_full_segment : snap.runtime_value ? server_entity_snap_full_runtime :
+                        snap.presentation.HasState() ? server_entity_snap_full_presentation : server_entity_snap_full_states;
         WriteU32(out, offset, snap.entity_id);
         WriteU64(out, offset, snap.generation);
         out[offset++] = snap.entity_type;
@@ -1301,6 +1395,22 @@ struct ServerEntitySnap
                 WriteU16(out, offset, static_cast<uint16_t>(static_cast<int16_t>(packed)));
             }
         }
+        if (snap.presentation.HasState() || snap.runtime_value || snap.segment)
+        {
+            out[offset++] = static_cast<uint8_t>(snap.presentation.action);
+            out[offset++] = snap.presentation.variant;
+            WriteU16(out, offset, snap.presentation.sequence);
+            WriteU16(out, offset, static_cast<uint16_t>(std::clamp(std::round(snap.presentation.elapsed * 1000.f), 0.f, 65535.f)));
+            WriteU16(out, offset, static_cast<uint16_t>(std::clamp(std::round(snap.presentation.duration * 1000.f), 0.f, 65535.f)));
+            WriteU16(out, offset, static_cast<uint16_t>(PackAngle(snap.presentation.aim_angle)));
+        }
+        if (snap.segment) out[offset++] = snap.runtime_value ? 1 : 0;
+        if (snap.runtime_value) WriteF32(out, offset, *snap.runtime_value);
+        if (snap.segment)
+        {
+            WriteU32(out, offset, snap.segment->root_id); WriteU64(out, offset, snap.segment->root_generation);
+            WriteU16(out, offset, snap.segment->index);
+        }
     }
 
     static size_t GetPackedSize(const ServerEntitySnap& snap)
@@ -1310,6 +1420,9 @@ struct ServerEntitySnap
                       std::min<size_t>(snap.states.size(), UINT8_MAX) * entity_state_packet_size + 1 +
                       std::min<size_t>(snap.hallucinations.size(), UINT8_MAX) * entity_hallucination_packet_size;
         if ((snap.flags & static_cast<uint16_t>(ServerEntityFlag::Owner)) != 0) size += sizeof(float) * 2;
+        if (snap.presentation.HasState() || snap.runtime_value || snap.segment) size += entity_presentation_packet_size;
+        if (snap.runtime_value) size += sizeof(float);
+        if (snap.segment) size += 15;
         const size_t slot_count = std::min<size_t>(snap.primary_slots.size(), UINT8_MAX);
         for (size_t i = 0; i < slot_count; ++i) size += GetEntityOwnerPetalSlotPackedSize(snap.primary_slots[i]);
         return size;
@@ -1351,7 +1464,8 @@ inline bool OwnerSlots(const std::vector<SOwnerPetalSlot>& a, const std::vector<
         {
             if (lhs.copies[copy].state != rhs.copies[copy].state ||
                 lhs.copies[copy].progress != rhs.copies[copy].progress ||
-                lhs.copies[copy].visual_value != rhs.copies[copy].visual_value)
+                lhs.copies[copy].visual_value != rhs.copies[copy].visual_value ||
+                lhs.copies[copy].visual_number != rhs.copies[copy].visual_number)
                 return false;
         }
     }
@@ -1400,6 +1514,7 @@ enum class EAuthResultCode : uint8_t
     VerificationCodeSending = 3,
     VerificationCodeSent = 4,
     EmailBound = 5,
+    ReturnedToMenu = 6,
 };
 
 enum class ESkillRequestResult : uint8_t
@@ -1425,7 +1540,7 @@ inline bool IsKnownEmailPolicy(uint8_t value)
 
 inline bool IsKnownAuthResultCode(uint8_t value)
 {
-    return value <= static_cast<uint8_t>(EAuthResultCode::EmailBound);
+    return value <= static_cast<uint8_t>(EAuthResultCode::ReturnedToMenu);
 }
 
 inline bool IsKnownSkillRequestResult(uint8_t value)
@@ -1457,6 +1572,7 @@ struct ServerMessage
         PartyState = 0x1f,
         ClientFeatures = 0x20,
         AccountLinks = 0x21,
+        MobInfo = 0x22,
         Unknown = 0xff,
     } type = Type::Unknown;
 
@@ -1687,7 +1803,8 @@ struct ServerMessage
             break;
         }
         case Type::ClientFeatures:
-        case Type::AccountLinks: {
+        case Type::AccountLinks:
+        case Type::MobInfo: {
             if (len < 3) { msg.type = Type::Unknown; break; }
             const auto count = ReadU16(data, offset);
             if (!count || count > max_service_payload_size || offset + count != len) { msg.type = Type::Unknown; break; }
@@ -2143,6 +2260,7 @@ struct ServerMessage
             return offset;
         case Type::ClientFeatures:
         case Type::AccountLinks:
+        case Type::MobInfo:
             if (msg.service_payload.empty() || msg.service_payload.size() > max_service_payload_size) return 0;
             WriteU16(out, offset, static_cast<uint16_t>(msg.service_payload.size()));
             std::copy(msg.service_payload.begin(), msg.service_payload.end(), out + offset);
@@ -2407,6 +2525,7 @@ struct ServerMessage
                    std::min<size_t>(msg.chat.message.size(), max_chat_message_size);
         case Type::ClientFeatures:
         case Type::AccountLinks:
+        case Type::MobInfo:
             return msg.service_payload.empty() || msg.service_payload.size() > max_service_payload_size ? 0 : 3 + msg.service_payload.size();
         case Type::PartyState: {
             if (!IsValidPartyState(msg.party)) return 0;

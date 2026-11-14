@@ -39,11 +39,13 @@ struct lootable_player
     float damage = 0.f;
 };
 
-bool MatchesRewardScope(const CGameWorld& world, const CPlayer& player)
+bool MatchesRewardScope(CGameWorld& world, const CPlayer& player)
 {
-    const bool isolated = world.GetController() && world.GetController()->UsesIsolatedProgress();
+    CGameWorld* scope = world.GameContext() ? world.GameContext()->Worlds().AffiliationWorld(world) : &world;
+    if (!scope) return false;
+    const bool isolated = scope->GetController() && scope->GetController()->UsesIsolatedProgress();
     return isolated ? player.HasIsolatedProgress() &&
-        player.ProgressWorld() == SWorldHandle{world.GetId(), world.GetInstanceGeneration()} :
+        player.ProgressWorld() == SWorldHandle{scope->GetId(), scope->GetInstanceGeneration()} :
         !player.HasIsolatedProgress();
 }
 
@@ -180,11 +182,45 @@ void ConvertDropsToMagicVariants(std::vector<SDropRate>& drops, const CPlayer& p
     const float rarity_cap = GetRaritySortRank(orb_rarity);
     for (SDropRate& drop : drops)
     {
+        const EPetalType expansion_type = expansion_drop_rates::MagicVariantForBasePetal(drop.type);
+        if (expansion_type != EPetalType::None)
+        {
+            // New Wiki variants require an active primary Ultra+ Orb. Keep this
+            // gate local: legacy magic conversions intentionally accept lower Orbs.
+            if (!IsAtLeastRarity(orb_rarity, ERarity::Ultra)) continue;
+            drop.type = expansion_type;
+            if (GetRaritySortRank(drop.rarity) > rarity_cap) drop.rarity = orb_rarity;
+            continue;
+        }
         const EPetalType magic_type = MagicVariantForDrop(drop.type);
         if (magic_type == EPetalType::None) continue;
         drop.type = magic_type;
         if (GetRaritySortRank(drop.rarity) > rarity_cap) drop.rarity = orb_rarity;
     }
+}
+
+bool OwnsPharaohCrownPrerequisites(const CPlayer& player)
+{
+    if (!player.IsAuthenticated()) return false;
+    // The cached body says OWN at least four Super petals, not equip four.
+    // Equipped cards are removed from the backpack, so count all three persisted
+    // containers in the same scope that will receive the reward. Never count
+    // temporary runtime slots or borrow inventory from the player's login scope.
+    std::uint32_t remaining = 4;
+    const auto count_owned = [&remaining](const std::vector<SInventoryItem>& items) {
+        for (const auto& item : items)
+        {
+            if (!IsKnownPetalTypeId(item.petal_type) || item.rarity != static_cast<uint8_t>(ERarity::Super))
+                continue;
+            remaining -= std::min(remaining, item.count);
+            if (remaining == 0) return true;
+        }
+        return false;
+    };
+    const auto& account = player.GetInventoryAccountName();
+    return count_owned(CAccountDataStore::GetInventory(account)) ||
+           count_owned(CAccountDataStore::GetSlots(account)) ||
+           count_owned(CAccountDataStore::GetSecondarySlots(account));
 }
 
 void LogSuperLootIssue(const CMobBase& mob, const std::string& reason)
@@ -366,6 +402,25 @@ std::vector<SDropRate> RollUniqueSuperRepeatDrops(EMobType mob_type)
 }
 }
 
+void COpenRewardService::PersonalizeDropsForPlayer(std::vector<SDropRate>& drops, const CPlayer& player)
+{
+    ConvertDropsToMagicVariants(drops, player);
+    if (std::none_of(drops.begin(), drops.end(), [](const SDropRate& drop) {
+            return drop.type == EPetalType::PharaohCrown;
+        })) return;
+
+    const bool eligible = OwnsPharaohCrownPrerequisites(player);
+    bool crown_kept = false;
+    std::erase_if(drops, [&](const SDropRate& drop) {
+        if (drop.type != EPetalType::PharaohCrown) return false;
+        if (!eligible || crown_kept) return true;
+        crown_kept = true;
+        return false;
+    });
+    // No inventory grant or early ownership claim here. CDrop::PickUpTo routes
+    // Unique rewards through IUniquePetalAccess::ClaimUniquePetal atomically.
+}
+
 void COpenRewardService::OnMobSpawned(CGameWorld& world, CMobBase& mob)
 {
     if (DefeatRewardsSuppressed(world, mob)) return;
@@ -413,7 +468,7 @@ void COpenRewardService::OnMobDefeated(CGameWorld& world, CMobBase& mob)
         std::vector<SDropRate> drops =
             unique_mob ? RollUniqueSuperRepeatDrops(mob.GetMobType()) : RollDrops(mob.GetMobType(), mob.GetRarity());
         // 魔法掉落按接收者自身装备个性化，并以其 Orb 为稀有度上限，其他玩家的 Orb 不参与判定。
-        ConvertDropsToMagicVariants(drops, *lootable.player);
+        PersonalizeDropsForPlayer(drops, *lootable.player);
         if (drops.empty())
         {
             if (log_loot_issues)

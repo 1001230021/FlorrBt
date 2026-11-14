@@ -28,6 +28,7 @@ enum class EPlayerSpawnReason : std::uint8_t
 {
     Login,
     Respawn,
+    MenuResume,
 };
 
 class IGameController

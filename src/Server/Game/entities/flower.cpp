@@ -7,6 +7,7 @@
 #include "../states/states.h"
 #include "../talent.h"
 #include "../zone_mob_tools.h"
+#include "../world_transition.h"
 #include "blood_sacrifice_ritual.h"
 #include "petals/petal.h"
 #include <algorithm>
@@ -383,31 +384,120 @@ void CFlower::ClampShieldToMaxHealth()
     m_shield = std::clamp(m_shield, 0.f, std::max(0.f, shield_cap));
 }
 
+void CFlower::GrantShield(float amount)
+{
+    if (!std::isfinite(amount) || amount <= 0.f || IsDead()) return;
+    m_shield += amount;
+    ClampShieldToMaxHealth();
+}
+
+float CFlower::EffectivePetalLuck() const
+{
+    float value = std::max(0.f, GetFinalStats()->luck);
+    auto* world = GameWorld();
+    if (!world || !AllowsStatModifiers()) return 0.f;
+    const float tile = world->GetMap() ? static_cast<float>(world->GetMap()->tile_width) : game_config::garden_tile_world_size;
+    world->ForEachEntityInEdgeRange(Pos(), tile * 2.f, [&](CEntity* entity) {
+        const auto* flower = dynamic_cast<const CFlower*>(entity);
+        if (!flower || flower == this || flower->IsDead() || flower->IsMarkedForDes() || !CheckTeam(Team(), flower->Team())) return;
+        if (LengthSq(flower->Pos() - Pos()) > tile * tile * 4.f) return;
+        value += std::max(0.f, flower->GetFinalStats()->luck);
+    });
+    return std::isfinite(value) ? value : 0.f;
+}
+
+bool CFlower::TryCompleteDarkMark(CPlayerFlower& corpse, ERarity rarity)
+{
+    auto* context = GameContext();
+    auto* source = GameWorld();
+    if (!context || !source || corpse.GameWorld() != source || !corpse.m_is_dead || corpse.IsMarkedForDes()) return false;
+    auto* player = context->FindPlayerFromEntity(&corpse);
+    if (!player || !player->IsAuthenticated()) return false;
+    auto destinations = context->Worlds().FindWorldsByMapName("hel");
+    CGameWorld* destination = nullptr;
+    for (auto* candidate : destinations)
+        if (candidate && !candidate->IsRecovering() && player->CanEnterWorld(*candidate)) { destination = candidate; break; }
+    const bool found_hel = destination != nullptr;
+    if (!destination) destination = source;
+    florrbt::Vector2f position = corpse.Pos();
+    if (auto* controller = destination->GetController())
+        if (auto spawn = controller->SelectPlayerSpawn(*destination, *player, EPlayerSpawnReason::Respawn)) position = *spawn;
+    const auto safe_position = destination->NearestUnblockedPosition(position, corpse.WallCollisionRadius());
+    if (!safe_position) return false;
+    position = *safe_position;
+    const float stay = found_hel ? (IsAtLeastRarity(rarity, ERarity::Eternal) ? 3600.f : 300.f) : 0.f;
+    const SDeferredWorldTransfer request{player->SessionRef(), {source->GetId(), source->GetInstanceGeneration()},
+        {destination->GetId(), destination->GetInstanceGeneration()}, corpse.GetHandle(), position, true, stay};
+    if (context->Worlds().DeferWorldTransfer(request)) return true;
+    const auto result = CWorldTransfer::Move(*player, *source, *destination, position);
+    if (!result) return false;
+    auto* moved = dynamic_cast<CPlayerFlower*>(player->GetEntity());
+    if (!moved || !moved->ReviveFromYggdrasil(1.f)) return false;
+    if (stay > 0.f) player->RestrictWorldStay(request.destination, stay);
+    context->Scenes().NotifyPlayerWorldChanged(*player);
+    return true;
+}
+
+void CFlower::ApplyDeferredDamage(float damage, CEntity* attacker, EDamageType type)
+{
+    struct Guard { bool& flag; bool old; Guard(bool& f) : flag(f), old(f) { flag = true; } ~Guard() { flag = old; } } guard(m_applying_deferred_damage);
+    TakeDamage(damage, attacker, type);
+}
+
+void CFlower::NotifyKilledEntity(CEntity* target)
+{
+    if (!target || IsDead() || ArePetalsSuppressed()) return;
+    std::vector<CPetal*> petals;
+    for (auto& slot : m_slots) if (slot.m_available && !slot.IsBanned())
+        for (auto* petal : slot.m_p_petals) if (petal && !petal->IsMarkedForDes() && !petal->IsDead()) petals.push_back(petal);
+    for (auto* petal : petals)
+        if (const auto* proto = FindPetalPrototype(petal->GetPetalType()); proto && proto->m_p_behavior && !petal->IsMarkedForDes())
+            proto->m_p_behavior->OnFlowerKilledEntity(petal, petal->m_rarity, this, target);
+}
+
 void CFlower::OnTakeDamage(float dmg, CEntity* attacker, EDamageType damage_type)
 {
     if (ShouldBlockDiggingDamage(this, attacker, damage_type)) return;
-
-    for (auto& slot : GetSlots())
+    if (HasState<CInvincibleState>() || HasState<CUndeadState>()) return;
+    struct Hook { CPetal* petal; CPetalBehavior* behavior; };
+    std::vector<Hook> hooks;
+    if (!ArePetalsSuppressed()) for (auto& slot : GetSlots())
     {
-        if (!slot.m_p_proto || !slot.m_p_proto->m_p_behavior) continue;
-
+        if (!slot.m_available || slot.IsBanned()) continue;
         for (auto* petal : slot.m_p_petals)
-        {
-            if (petal && !petal->IsMarkedForDes())
-            {
-                slot.m_p_proto->m_p_behavior->OnFlowerTakeDamage(petal, slot.m_stored_rarity, this, dmg, damage_type,
-                                                                 attacker);
-            }
-        }
+            if (petal && !petal->IsMarkedForDes() && !petal->IsDead())
+                if (const auto* proto = FindPetalPrototype(petal->GetPetalType()); proto && proto->m_p_behavior)
+                    hooks.push_back({petal, proto->m_p_behavior.get()});
     }
-
+    std::stable_sort(hooks.begin(), hooks.end(), [](const auto& a, const auto& b) { return a.behavior->GetFlowerDamagePriority() < b.behavior->GetFlowerDamagePriority(); });
+    const auto apply_stage = [&](EPetalDamageStage stage, float& amount) {
+        for (const auto& hook : hooks)
+            if (amount > 0.f && !hook.petal->IsMarkedForDes() && hook.behavior->GetFlowerDamageStage() == stage)
+                hook.behavior->OnFlowerTakeDamage(hook.petal, hook.petal->m_rarity, this, amount, damage_type, attacker);
+        if (!std::isfinite(amount)) amount = 0.f;
+    };
+    bool armor_paid = m_applying_deferred_damage;
+    if (!m_applying_deferred_damage)
+    {
+        apply_stage(EPetalDamageStage::BeforeMitigation, dmg);
+        const bool has_defer = std::any_of(hooks.begin(), hooks.end(), [](const auto& h) { return !h.petal->IsMarkedForDes() && h.behavior->GetFlowerDamageStage() == EPetalDamageStage::Defer; });
+        if (has_defer && damage_type == EDamageType::Normal)
+        { dmg = std::max(0.f, dmg - CombatArmor(GetFinalStats()->armor)); armor_paid = true; }
+        apply_stage(EPetalDamageStage::Defer, dmg);
+    }
+    // 延迟伤害只跳过已处理的减伤/延缓，仍必须经过专属吸收、通用吸收与护盾。
+    apply_stage(EPetalDamageStage::Absorb, dmg);
     if (dmg <= 0.f) return;
     const float absorbed = std::min(std::max(0.f, m_shield), dmg);
     m_shield -= absorbed;
     dmg -= absorbed;
     if (dmg <= 0.f) return;
 
-    CAttackableMob<SFlowerStats>::OnTakeDamage(dmg, attacker, damage_type);
+    const float before = Health();
+    if (!armor_paid && damage_type == EDamageType::Normal) dmg = std::max(0.f, dmg - CombatArmor(GetFinalStats()->armor));
+    if (dmg > 0.f && !TrySharePsionicDamage(this, dmg, attacker, damage_type)) ApplyDamageDirect(dmg, attacker, damage_type);
+    float applied = std::clamp(before - Health(), 0.f, std::max(0.f, before));
+    apply_stage(EPetalDamageStage::AfterDamage, applied);
 }
 
 void CFlower::ClearPetals()
@@ -428,8 +518,8 @@ void CFlower::DestroyPetalEntities()
         {
             if (petal)
             {
-                petal->NotifyCleared();
                 petal->MarkForDestroy(EEntityRemovalReason::OwnerRemoved);
+                petal->NotifyCleared();
             }
             petal = nullptr;
         }
@@ -462,8 +552,8 @@ void CFlower::ReloadPetals()
             {
                 CPetal* petal = slot.m_p_petals[i];
                 // 替换花瓣前先清理行为附属物，尤其是 Egg 召唤物；此路径不会经过 ClearPetal。
-                petal->NotifyCleared();
                 petal->MarkForDestroy(EEntityRemovalReason::Replaced);
+                petal->NotifyCleared();
                 slot.m_p_petals[i] = nullptr;
             }
             if (i < slot.m_bonus_active.size()) slot.m_bonus_active[i] = false;

@@ -429,6 +429,18 @@ std::vector<CGameWorld*> CServer::GetWorlds() const
     return result;
 }
 
+bool CServer::EnterMountedWorld(CPlayer& player, const SEntityHandle& entrance)
+{ return m_p_world_module && m_p_world_module->EnterMountedWorld(player, entrance); }
+
+bool CServer::RequestCloseMountedWorld(SWorldHandle child, bool completed)
+{ return m_p_world_module && m_p_world_module->RequestCloseMountedWorld(child, completed); }
+
+bool CServer::HasMountedWorldForEntrance(const SEntityHandle& entrance) const
+{ return m_p_world_module && m_p_world_module->HasMountedWorldForEntrance(entrance); }
+
+CGameWorld* CServer::AffiliationWorld(CGameWorld& world) const
+{ return m_p_world_module ? m_p_world_module->AffiliationWorld(world) : &world; }
+
 CGameWorld* CServer::FindRandomWorldByMapName(const std::string& map_name) const
 {
     return m_p_world_module ? m_p_world_module->FindRandomWorldByMapName(map_name) : nullptr;

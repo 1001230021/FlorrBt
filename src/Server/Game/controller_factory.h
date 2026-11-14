@@ -2,6 +2,8 @@
 
 #include "controllers/melee_controller.h"
 #include "controllers/player_controller.h"
+#include "controllers/expansion_controller.h"
+#include "controllers/ghost_controller.h"
 #include <array>
 #include <memory>
 #include <stdexcept>
@@ -22,7 +24,9 @@ template <class T> SControllerFactory SnapshotControllerFactory()
 inline const auto& SnapshotControllerFactories()
 {
     static const auto factories = [] {
-        std::array<SControllerFactory, 18> result{{
+        std::array<SControllerFactory, 20> result{{
+            SnapshotControllerFactory<CGhostController>(),
+            SnapshotControllerFactory<CExpansionController>(),
             SnapshotControllerFactory<CPlayerController>(),
             SnapshotControllerFactory<CMeleeController>(),
             SnapshotControllerFactory<CLeafcutterSoldierController>(),

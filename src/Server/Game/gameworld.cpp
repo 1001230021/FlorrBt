@@ -5,12 +5,14 @@
 #include "../../Shared/circle_contact.h"
 #include "../../Shared/petal_motion.h"
 #include "../../Shared/spawn_dominance.h"
+#include "../../Shared/luck_difficulty.h"
 #include "controllers/melee_controller.h"
 #include "controllers/pickup_controller.h"
 #include "entities/drop.h"
 #include "entities/flower.h"
 #include "entities/mob.h"
 #include "entities/petals/petal.h"
+#include "entities/petals/expansion_petals.h"
 #include "entities/portal.h"
 #include "entities/projectile.h"
 #include "gamecontext.h"
@@ -636,6 +638,12 @@ bool ShouldIgnoreFriendlyCollision(const collision_pair_context& pair)
 {
     if (pair.team_heal) return false;
     if (!pair.same_team) return false;
+    const auto passes_friends = [](const collision_entity_view& view) {
+        if (!view.mob) return false;
+        return view.mob->GetMobType() == EMobType::SummonedSandstorm ||
+               (view.mob->GetMobType() == EMobType::Square && view.entity->HasTag(EEntityTag::NoDefeatRewards));
+    };
+    if (passes_friends(pair.lhs) || passes_friends(pair.rhs)) return true;
     // 召唤物穿过同队花朵，只阻挡敌人。
     if (pair.lhs.flower && HasSummonOwnerLink(pair.rhs_summon)) return true;
     if (pair.rhs.flower && HasSummonOwnerLink(pair.lhs_summon)) return true;
@@ -929,6 +937,18 @@ void RefreshAttachedMissileTransforms(const std::vector<CEntity*>& entities)
     }
 }
 
+void DealPetalContact(CPetal* petal, CEntity* target, float damage)
+{
+    const auto* proto = FindPetalPrototype(petal->GetPetalType());
+    const auto kind = proto && proto->m_p_behavior ? proto->m_p_behavior->GetPetalDamageType(petal) : EDamageType::Normal;
+    const float before = target->Health();
+    target->TakeDamage(damage, GetExpansionPetalDamageOwner(petal), kind);
+    const float applied = std::clamp(before - target->Health(), 0.f, std::max(0.f, before));
+    if (applied > 0.f && proto && proto->m_p_behavior)
+        if (auto* flower = dynamic_cast<CFlower*>(petal->GetOwner()))
+            proto->m_p_behavior->OnPetalDamageDealt(petal, petal->m_rarity, flower, target, applied, kind);
+}
+
 void ApplyPetalMobContact(CPetal* petal, CMobBase* mob, float dt)
 {
     if (!petal || !mob) return;
@@ -958,7 +978,7 @@ void ApplyPetalMobContact(CPetal* petal, CMobBase* mob, float dt)
                                      : 0.f;
 
         // 即使第一侧伤害标记端点移除，仍完成本次双向交换；下一次接触重新筛选。
-        if (petal_damage > 0.f) mob->TakeDamage(petal_damage, petal->GetOwner(), EDamageType::Normal);
+        if (petal_damage > 0.f) DealPetalContact(petal, mob, petal_damage);
         if (mob_damage > 0.f) petal->TakeDamage(mob_damage, mob, EDamageType::Normal);
     }
 }
@@ -992,8 +1012,8 @@ void ApplyPetalPetalContact(CPetal* lhs, CPetal* rhs, float dt)
         }
 
         // 双方攻击先于伤害回调确定，保证致死接触对称。
-        if (lhs_damage > 0.f) rhs->TakeDamage(lhs_damage, lhs->GetOwner(), EDamageType::Normal);
-        if (rhs_damage > 0.f) lhs->TakeDamage(rhs_damage, rhs->GetOwner(), EDamageType::Normal);
+        if (lhs_damage > 0.f) DealPetalContact(lhs, rhs, lhs_damage);
+        if (rhs_damage > 0.f) DealPetalContact(rhs, lhs, rhs_damage);
     }
 }
 
@@ -1004,7 +1024,9 @@ void ApplyContactDamageToMissile(CMissile* missile, const collision_entity_view&
     if (CPetal* petal = target.petal)
     {
         const int hit_count = CalculatePetalPhysicalHitCount(petal, missile, dt);
-        ApplyPhysicalDamageHits(missile, CalculatePetalContactDamage(petal, missile), petal->GetOwner(), hit_count, petal);
+        const float damage = CalculatePetalContactDamage(petal, missile);
+        for (int hit = 0; hit < CollisionDamageHitCount(petal, hit_count) && CollisionPairAlive(petal, missile); ++hit)
+            if (damage > 0.f) DealPetalContact(petal, missile, damage);
         return;
     }
 
@@ -1106,7 +1128,16 @@ bool ApplyPollenHit(CPollenProjectile* pollen, const collision_entity_view& targ
         retaliation_owner = projectile->GetOwner();
     }
     if (!CollisionPairAlive(pollen, target.entity)) return true;
-    if (retaliation > 0.f) ApplyPhysicalDamageHits(pollen, retaliation, retaliation_owner, 1, target.entity);
+    if (retaliation > 0.f)
+    {
+        if (petal)
+        {
+            const int hits = CollisionDamageHitCount(petal, 1);
+            for (int hit = 0; hit < hits && CollisionPairAlive(petal, pollen); ++hit)
+                DealPetalContact(petal, pollen, retaliation);
+        }
+        else ApplyPhysicalDamageHits(pollen, retaliation, retaliation_owner, 1, target.entity);
+    }
     return true;
 }
 
@@ -1128,6 +1159,7 @@ bool CollisionPairUsableForPetalContact(const CEntity* lhs, const CEntity* rhs)
     if (!lhs || !rhs || lhs == rhs || !lhs->CanCollide() || !rhs->CanCollide() || !lhs->GameWorld() ||
         lhs->GameWorld() != rhs->GameWorld())
         return false;
+    if (!CanDealDamageToTarget(lhs, rhs) || !CanDealDamageToTarget(rhs, lhs)) return false;
     const auto removed_by_owner = [](const CEntity* entity) {
         return entity->IsMarkedForDes() && entity->RemovalReason() == EEntityRemovalReason::OwnerRemoved;
     };
@@ -1197,7 +1229,17 @@ void ResolveOverlappingEntityPair(CEntity* entity, CEntity* other, float dt, boo
 
     // 物理响应独立于伤害资格，标记移除后不再施加位置推挤。
     if (resolve_physical_collision && !entity->IsMarkedForDes() && !other->IsMarkedForDes())
+    {
+        const auto lhs_velocity = pair.lhs.flower ? pair.lhs.flower->m_vel : florrbt::Vector2f{};
+        const auto rhs_velocity = pair.rhs.flower ? pair.rhs.flower->m_vel : florrbt::Vector2f{};
         ResolvePhysicalCollision(pair);
+        // 身体批量压力解算在批次末尾放大一次；独立投射物碰撞在此处理。
+        if (allow_damage)
+        {
+            if (pair.lhs.flower) AmplifyExpansionFlowerKnockback(*pair.lhs.flower, lhs_velocity);
+            if (pair.rhs.flower) AmplifyExpansionFlowerKnockback(*pair.rhs.flower, rhs_velocity);
+        }
+    }
 
     if (!allow_damage) return;
     // 伤害只用于敌对接触或明确的队友治疗交互。
@@ -2932,7 +2974,16 @@ void CGameWorld::RetireInactiveMobs(float elapsed)
         if (visible_to_player) continue;
         mob->AddInactiveSeconds(elapsed);
         if (retire_seconds > 0.f && mob->InactiveSeconds() >= retire_seconds)
+        {
+            // 子世界仍挂载时，入口不能因父世界无人观看而自然消退。
+            // 主动销毁入口和副本关闭仍经过原来的移除流程。
+            if (m_p_game_context && m_p_game_context->Worlds().HasMountedWorldForEntrance(mob->GetHandle()))
+            {
+                mob->ResetInactiveSeconds();
+                continue;
+            }
             mob->MarkForDestroy(EEntityRemovalReason::Despawned);
+        }
     }
 }
 
@@ -3130,7 +3181,8 @@ int CGameWorld::GetMobSpawnRarityExcess(const CMobBase& mob) const
 {
     if (!m_map || mob.IsDead() || mob.IsMarkedForDes() || mob.GameWorld() != this ||
         mob.GetMobType() == EMobType::PlayerFlower || mob.GetMobType() == EMobType::SummonedBeetle ||
-        mob.GetMobType() == EMobType::SummonedSoldierAnt || GetLevel(mob.GetRarity()) < 3 ||
+        mob.GetMobType() == EMobType::SummonedSoldierAnt || mob.GetMobType() == EMobType::SummonedMummy ||
+        mob.GetMobType() == EMobType::SummonedSandstorm || GetLevel(mob.GetRarity()) < 3 ||
         dynamic_cast<const CSummonedMeleeController*>(mob.GetController())) return 0;
     auto& cached = m_spawn_habitat_cache[mob.Id()];
     if (!cached.valid || cached.generation != mob.Generation() || cached.position != mob.Pos())
@@ -3145,6 +3197,22 @@ int CGameWorld::GetMobSpawnRarityExcess(const CMobBase& mob) const
         game_config::open_rarity_difficulty_scale) : 0;
 }
 
+float CGameWorld::GetZoneLuckDifficultyBonus(const FlorrBtMap::Zone& zone) const
+{
+    if (!m_p_game_context) return 0.f;
+    double luck = 0;
+    for (const auto& player : m_p_game_context->Players())
+    {
+        const auto* flower = player ? dynamic_cast<const CFlower*>(player->GetEntity()) : nullptr;
+        if (!flower || flower->GameWorld() != this || flower->IsDead() || flower->IsMarkedForDes() ||
+            flower->ArePetalsSuppressed() || !IsPointInZone(zone, flower->Pos())) continue;
+        // 只汇总玩家自身属性，不重复叠加两格内共享的概率幸运。
+        const float value = flower->GetFinalStats()->luck;
+        if (std::isfinite(value) && value > 0.f) luck += value;
+    }
+    return CloverDifficultyBonus(static_cast<float>(std::min(luck, static_cast<double>(std::numeric_limits<float>::max()))));
+}
+
 ERarity CGameWorld::GetSpawnZoneRarity(const florrbt::Vector2f& pos) const
 {
     float max_difficulty = 0.f;
@@ -3153,7 +3221,7 @@ ERarity CGameWorld::GetSpawnZoneRarity(const florrbt::Vector2f& pos) const
         for (const FlorrBtMap::Zone& zone : m_map->zones)
         {
             if (!IsPointInZone(zone, pos)) continue;
-            max_difficulty = std::max(max_difficulty, zone.difficulty);
+            max_difficulty = std::max(max_difficulty, zone.difficulty + GetZoneLuckDifficultyBonus(zone));
         }
     }
 
@@ -3469,6 +3537,7 @@ void CGameWorld::ResolveWallCollisions(std::span<CEntity* const> entities, bool 
 void CGameWorld::ResolveBodyGeometry(const std::vector<CEntity*>& entities, float dt)
 {
     if (entities.empty()) { m_body_contact_sweep.clear(); return; }
+    std::vector<std::pair<CFlower*, florrbt::Vector2f>> flower_velocities;
     const int velocity_passes = std::clamp(game_config::mob_contact_velocity_passes, 1, 8);
     auto& mob_contacts = m_collision_mob_contacts;
     mob_contacts.clear();
@@ -3499,6 +3568,7 @@ void CGameWorld::ResolveBodyGeometry(const std::vector<CEntity*>& entities, floa
         entry.bounds = bounds; entry.entity = entity; entry.id = entity->Id(); entry.active = active;
         entry.handle = entity->GetHandle(); entry.position = entity->Pos(); entry.radius = std::max(0.f, entity->Radius());
         sweep.push_back(entry);
+        if (auto* flower = dynamic_cast<CFlower*>(entity)) flower_velocities.emplace_back(flower, flower->m_vel);
     }
     florrbt::VisitSweptCirclePairs(sweep, [&](const auto& first, const auto& second) {
         CEntity* entity = first.entity;
@@ -3541,6 +3611,9 @@ void CGameWorld::ResolveBodyGeometry(const std::vector<CEntity*>& entities, floa
         else
             for (const auto& contact : mob_contacts) transfer_contact_velocity(contact);
     }
+
+    for (const auto& [flower, before] : flower_velocities)
+        AmplifyExpansionFlowerKnockback(*flower, before);
 
     for (CEntity* entity : inactive_collision_entities)
     {
@@ -3648,6 +3721,7 @@ void CGameWorld::Cleanup()
                 continue;
 
             const EEntityRemovalReason removal_reason = entity->RemovalReason();
+            entity->NotifyDefeatOnce();
             entity->OnBeforeRemoved(removal_reason);
             if (entity->GameWorld() != this || !entity->IsMarkedForDes())
                 continue;

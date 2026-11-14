@@ -1,5 +1,6 @@
 // 独立于玩家连接的特权观察服务。
 #include "dev_debug_service.h"
+#include "dev_entity_snapshot.h"
 #include "../../Engine/logger.h"
 #include "../../Shared/dev_debug_protocol.h"
 #include "../../Shared/tools.h"
@@ -11,6 +12,7 @@
 #include "../Game/entities/drop.h"
 #include "../Game/entities/petals/petal.h"
 #include "../Game/systems/snapshot_service.h"
+#include "../Game/systems/observer_snapshot.h"
 #include "../Module/network_module.h"
 #include "../Persistence/account_store.h"
 #include "../server.h"
@@ -145,7 +147,7 @@ json_t* Stats(const SMobStats* stats)
 }
 json_t* SerializeEntityJson(const CEntity& entity, const CSnapshotService& snapshots, bool detailed = false)
 {
-    const auto snap = snapshots.BuildEntitySnap(entity, entity);
+    const auto snap = BuildObserverSnapshot(snapshots,entity);
     const SEntityHandle handle = entity.GetHandle();
     auto* out = json_object();
     Set(out, "entityId", json_integer(entity.Id())); Set(out, "generation", Str(std::to_string(entity.Generation())));
@@ -157,6 +159,20 @@ json_t* SerializeEntityJson(const CEntity& entity, const CSnapshotService& snaps
     Set(out, "shieldPercent", Num(snap.shield_percent)); Set(out, "rarity", json_integer(snap.rarity));
     Set(out, "flags", json_integer(snap.flags & ~static_cast<std::uint16_t>(ServerEntityFlag::Owner)));
     Set(out, "name", Str(snap.name)); Set(out, "team", json_integer(entity.Team()));
+    Set(out,"renderTeam",json_integer(snap.team));
+    Set(out,"renderRadius",Num(snap.radius));
+    if(snap.presentation.HasState() || snap.runtime_value || snap.segment){
+        auto* p=json_object();Set(p,"action",json_integer(static_cast<int>(snap.presentation.action)));
+        Set(p,"variant",json_integer(snap.presentation.variant));Set(p,"sequence",json_integer(snap.presentation.sequence));
+        Set(p,"elapsed",Num(snap.presentation.elapsed));Set(p,"duration",Num(snap.presentation.duration));
+        Set(p,"aimAngle",Num(snap.presentation.aim_angle));Set(out,"presentation",p);
+    }
+    if(snap.runtime_value)Set(out,"runtimeValue",Num(*snap.runtime_value));
+    if(snap.segment){auto* s=json_object();Set(s,"rootId",json_integer(snap.segment->root_id));
+        Set(s,"rootGeneration",Str(std::to_string(snap.segment->root_generation)));
+        Set(s,"index",json_integer(snap.segment->index));Set(out,"segment",s);}
+    if(const auto* mob=dynamic_cast<const CMobBase*>(&entity))Set(out,"velocity",Position(mob->m_vel));
+    else if(const auto* projectile=dynamic_cast<const CProjectile*>(&entity))Set(out,"velocity",Position(projectile->m_vel));
     Set(out, "health", Num(entity.Health())); Set(out, "visible", json_boolean(entity.IsVisible()));
     auto* states = json_array();
     for (const auto& state : snap.states)
@@ -169,16 +185,25 @@ json_t* SerializeEntityJson(const CEntity& entity, const CSnapshotService& snaps
     if (const auto* flower = dynamic_cast<const CFlower*>(&entity))
     {
         auto* slots = json_array();
-        for (const auto& slot : CSnapshotService::BuildPrimarySlots(*flower))
+        for (const auto& slot : snap.primary_slots)
         {
             auto* entry = json_object(); Set(entry, "petalType", json_integer(slot.petal_type));
             Set(entry, "rarity", json_integer(slot.rarity));
+            Set(entry,"visualType",json_integer(static_cast<int>(slot.visual_type)));
             auto* copies = json_array();
             for (const auto& copy : slot.copies)
             {
                 auto* c = json_object(); Set(c, "state", json_integer(static_cast<int>(copy.state)));
                 Set(c, "loading", json_boolean(copy.state == SOwnerPetalSlot::ECopyState::Loading));
-                Set(c, "progress", Num(copy.progress / 255.0)); json_array_append_new(copies, c);
+                Set(c, "progress", Num(copy.progress / 255.0));
+                switch(slot.visual_type){
+                case SOwnerPetalSlot::EVisualType::Angle: Set(c,"visual",Num(UnpackAngle(static_cast<int16_t>(copy.visual_value))));break;
+                case SOwnerPetalSlot::EVisualType::Size: Set(c,"visual",Num(copy.visual_value/65535.0));break;
+                case SOwnerPetalSlot::EVisualType::CounterFloat: Set(c,"visual",Num(copy.visual_number));break;
+                case SOwnerPetalSlot::EVisualType::Counter:
+                case SOwnerPetalSlot::EVisualType::Variant: Set(c,"visual",json_integer(copy.visual_value));break;
+                default: break;}
+                json_array_append_new(copies,c);
             }
             Set(entry, "copies", copies); json_array_append_new(slots, entry);
         }
@@ -221,6 +246,9 @@ json_t* SerializeEntityJson(const CEntity& entity, const CSnapshotService& snaps
     return out;
 }
 }
+
+json_t* BuildDebugEntitySnapshot(const CEntity& entity,const CSnapshotService& snapshots,bool detailed)
+{ return SerializeEntityJson(entity,snapshots,detailed); }
 
 bool EditDebugInventory(CServer& server, CPlayer& player, const std::string& operation,
                         std::uint8_t type, std::uint8_t rarity, std::uint32_t count, std::string& result)
@@ -438,7 +466,7 @@ json_t* CDevDebugService::Impl::PlayerJson(const CPlayer& player, bool detailed)
             Set(out, "map", Str(world->GetMapName()));
             Set(out, "mapPath", Str(world->GetMapPath()));
         }
-        if (detailed) Set(out, "entity", SerializeEntityJson(*entity, snapshots, true));
+        if (detailed) Set(out, "entity", BuildDebugEntitySnapshot(*entity, snapshots, true));
     }
     if (detailed)
     {
@@ -540,7 +568,7 @@ void CDevDebugService::Impl::SendSnapshot(Session& session)
     Set(out, "mapPath", Str(world->GetMapPath()));
     Set(out, "total", json_integer(total)); Set(out, "truncated", json_boolean(total > candidates.size()));
     auto* entities = json_array();
-    for (const auto& candidate : candidates) json_array_append_new(entities, SerializeEntityJson(*candidate.entity, snapshots));
+    for (const auto& candidate : candidates) json_array_append_new(entities, BuildDebugEntitySnapshot(*candidate.entity, snapshots));
     Set(out, "entities", entities); Queue(session, out);
 }
 
@@ -748,7 +776,7 @@ void CDevDebugService::Impl::Handle(Session& session, json_t* request)
         CEntity* entity = nullptr;
         ReadDebugEntityHandle(request, world, entity);
         if (!entity || entity->IsMarkedForDes()) throw std::runtime_error("Entity no longer exists");
-        Reply(session, request, true, "Entity", SerializeEntityJson(*entity, snapshots, true));
+        Reply(session, request, true, "Entity", BuildDebugEntitySnapshot(*entity, snapshots, true));
     }
     else if (op == "player") Reply(session, request, true, "Player", PlayerJson(RequestPlayer(request), true));
     else if (op == "entity_action") EntityAction(session, request);

@@ -1,9 +1,11 @@
 import { rarityColor, rarityName } from "./protocol.js";
+import { createVirtualRows } from "./virtual_rows.js";
 
 // 分组和物品按身份复用；数量变化只更新角标，保留焦点、拖动捕获和现有图片。
 export function createInventoryView({ groupInventoryItems, makePetalStack, effectivePetalCardCopy,
   getPetalDisplayName, formatPetalItem, formatCount = String, attachPetalInfoTooltip,
-  beginDrag, shouldSuppressClick, equipFromInventory }) {
+  beginDrag, shouldSuppressClick, equipFromInventory, isOpen = () => true,
+  virtualRowsOptions = {} }) {
   const containers = new WeakMap();
   const variantsOf = item => Array.isArray(item?.typeStack) && item.typeStack.length ? item.typeStack : [item];
 
@@ -23,14 +25,14 @@ export function createInventoryView({ groupInventoryItems, makePetalStack, effec
     return stack;
   }
 
-  function updateCard(record, item) {
+  function updateCard(record, item, prepare = true) {
     record.item = item;
     const variants = variantsOf(item), visible = variants.slice(0, 3);
     const key = visible.map(v => [v.petalType, v.rarity, effectivePetalCardCopy(v.petalType, v.rarity), getPetalDisplayName(v.petalType)].join(":")).join("|");
-    const className = "inventory-item" + (variants.length > 1 ? " type-stacked" : "");
-    if (record.button.className !== className) record.button.className = className;
-    if (record.key !== key) {
-      record.key = key;
+    record.button.classList.toggle("type-stacked", variants.length > 1);
+    if (record.visualKey !== key) {
+      if (!prepare) return false;
+      record.visualKey = key;
       const stack = makeStack(variants);
       record.front = variants.length > 1 ? stack.lastElementChild : stack;
       record.button.replaceChildren(stack);
@@ -50,58 +52,52 @@ export function createInventoryView({ groupInventoryItems, makePetalStack, effec
     }
     const title = variants.map(v => formatPetalItem(v.petalType, v.rarity, v.count)).join("\n");
     if (record.button.title !== title) record.button.title = title;
-  }
-
-  function place(parent, children, cursor = parent.firstElementChild) {
-    for (const child of children) {
-      if (child === cursor) cursor = cursor.nextElementSibling;
-      else parent.insertBefore(child, cursor);
-    }
+    return true;
   }
 
   function render(container, items) {
-    let cache = containers.get(container);
-    if (!cache) { cache = new Map(); containers.set(container, cache); }
-    const groups = groupInventoryItems(items), liveGroups = new Set(), sections = [];
-    container.classList.toggle("hidden", groups.length === 0);
-    for (const group of groups) {
-      const key = group.showHeader ? "rarity:" + group.rarity : "stacked";
-      liveGroups.add(key);
-      let record = cache.get(key);
-      if (!record) {
-        const section = document.createElement("section"), grid = document.createElement("div");
-        section.className = "inventory-group"; section.dataset.groupKey = key; grid.className = "inventory-grid";
-        let header = null;
-        if (group.showHeader) { header = document.createElement("div"); header.className = "inventory-group-title"; section.appendChild(header); }
-        section.appendChild(grid);
-        record = { section, grid, header, cards: new Map() }; cache.set(key, record);
-      }
-      if (record.header) {
-        const name = rarityName(group.rarity);
-        if (record.header.textContent !== name) record.header.textContent = name;
-        record.header.style.color = rarityColor(group.rarity, 1);
-      }
-      const live = new Set(), buttons = [];
-      for (const item of group.items) {
-        const id = group.showHeader ? item.petalType + ":" + item.rarity : String(item.petalType);
-        live.add(id);
-        let card = record.cards.get(id);
-        if (!card) {
-          const button = document.createElement("button"); button.type = "button";
-          card = { button, item, key: null, front: null, badge: null };
-          button.addEventListener("pointerdown", event => beginDrag(event, button, "inventory", -1, card.item));
-          button.addEventListener("click", () => { if (!shouldSuppressClick()) equipFromInventory(card.item); });
-          record.cards.set(id, card);
-        }
-        updateCard(card, item); buttons.push(card.button);
-      }
-      for (const [id, card] of record.cards) if (!live.has(id)) { card.button.remove(); record.cards.delete(id); }
-      place(record.grid, buttons); sections.push(record.section);
+    let view = containers.get(container);
+    if (!view) {
+      view = createVirtualRows({ ...virtualRowsOptions, root: container,
+        isOpen: () => isOpen(container), itemClass: "inventory-item",
+        keyOf: (item, group) => group.showHeader ? item.petalType + ":" + item.rarity : String(item.petalType),
+        createGroup(group) {
+          const section = document.createElement("section"), grid = document.createElement("div");
+          section.className = "inventory-group"; section.dataset.groupKey = group.key; grid.className = "inventory-grid";
+          let header = null;
+          if (group.showHeader) {
+            header = document.createElement("div"); header.className = "inventory-group-title"; section.appendChild(header);
+          }
+          section.appendChild(grid);
+          return { element: section, grid, header };
+        },
+        updateGroup(record, group) {
+          if (!record.header) return;
+          const name = rarityName(group.rarity);
+          if (record.header.textContent !== name) record.header.textContent = name;
+          record.header.style.color = rarityColor(group.rarity, 1);
+        },
+        createItem(item) {
+          const button = document.createElement("button"); button.type = "button"; button.className = "inventory-item";
+          const card = { element: button, button, item, visualKey: null, front: null, badge: null };
+          button.addEventListener("pointerdown", event => {
+            if (card.item) beginDrag(event, button, "inventory", -1, card.item);
+          });
+          button.addEventListener("click", () => { if (card.item && !shouldSuppressClick()) equipFromInventory(card.item); });
+          return card;
+        },
+        updateItem: updateCard,
+      });
+      containers.set(container, view);
     }
-    for (const [id, group] of cache) if (!liveGroups.has(id)) { group.section.remove(); cache.delete(id); }
-    // 自定义滚动条不属于物品列表，不能随库存刷新删除。
-    place(container, sections, [...container.children].find(child => child.classList.contains("inventory-group")) || null);
+    const groups = groupInventoryItems(items);
+    container.classList.toggle("hidden", groups.length === 0);
+    view.render(groups.map(group => ({ ...group, key: group.showHeader ? "rarity:" + group.rarity : "stacked" })));
   }
 
-  return { render };
+  return { render,
+    setVisible(container, visible) { containers.get(container)?.setVisible(visible); },
+    refresh(container) { containers.get(container)?.refresh(); },
+    dispose(container) { containers.get(container)?.dispose(); containers.delete(container); },
+  };
 }

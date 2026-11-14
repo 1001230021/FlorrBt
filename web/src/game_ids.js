@@ -16,6 +16,7 @@ import {
   MOB_IDS,
   STATE_IDS,
 } from "./generated_ids.js";
+import { expansionNonStackKeys } from './expansion_petal_info.js';
 
 export const flagAttacking = 1 << 0;
 export const flagDefending = 1 << 1;
@@ -28,6 +29,7 @@ export const flagSummoned = 1 << 8;
 export const flagShortcut = 1 << 9;
 export const flagAttached = 1 << 10;
 export const flagCarryingLeafPiece = flagAttached;
+export const flagOwnedPetal = 1 << 11;
 export const flagSkillWindupShift = 12;
 export const flagSkillWindupMask = 0xf000;
 
@@ -206,7 +208,7 @@ export const flowerTextureVersion = "20260925b";
 
 export const PetalIconIds = GENERATED_PETAL_ICON_IDS;
 
-export const worldPetalSizeScale = 6;
+export { PETAL_WORLD_CANVAS_SCALE as worldPetalSizeScale } from './petal_geometry.js';
 export const worldDropSizeScale = 3.25;
 export const hallucinogenicMushroomLiveVisualScale = 1 / 3;
 export const waxLivePetalVisualScale = 0.52;
@@ -217,6 +219,7 @@ export const mobSpriteCoverScale = mobSpriteViewBox / mobSpriteEffectiveBox;
 export const beetleSpriteForwardOffsetScale = 0.42;
 
 export const nonStackPetalTypes = new Set([
+  ...expansionNonStackKeys.map(key => PETAL_IDS[key]).filter(Number.isInteger),
   petalAirType,
   petalAntennaeType,
   petalMoonType,

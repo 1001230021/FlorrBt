@@ -241,6 +241,8 @@ export const clientRuntimeConfig = Object.freeze({
   viewZoomMinPercent: 25,
   viewZoomMaxPercent: 100,
   viewZoomStepPercent: 5,
+  // 默认玩家视野 3072 的原 25% 最近端；较小的权威视野仍是显示上限。
+  viewZoomMinRadius: 768,
   mouseMoveDeadzonePx: 4,
   mouseMoveFullSpeedRadiusRatio: 0.105,
   entityFrameMinScreenRadius: 8,

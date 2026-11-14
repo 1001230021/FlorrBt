@@ -24,6 +24,12 @@ enum class EModMobType : int
 
     // 复合生物的内部实体，预留 [80..95]；使用基础视觉代理，不单独列入图鉴。
     FireflyLarvaBody = 80,
+    CentipedeBody = 96,
+    EvilCentipedeBody = 97,
+    DesertCentipedeBody = 98,
+    HelCentipedeBody = 99,
+    LeechBody = 100,
+
 };
 
 struct SModMobTypeName
@@ -33,7 +39,7 @@ struct SModMobTypeName
 };
 
 // 名称使用 snake_case，可由控制台和区域工具直接匹配。
-inline constexpr std::array<SModMobTypeName, 7> mod_mob_type_names = { {
+inline constexpr std::array<SModMobTypeName, 12> mod_mob_type_names = { {
     { static_cast<int>(EModMobType::EouWorker), "eou_worker" },
     { static_cast<int>(EModMobType::EouFood), "eou_food" },
     { static_cast<int>(EModMobType::EouCell), "eou_cell" },
@@ -41,6 +47,12 @@ inline constexpr std::array<SModMobTypeName, 7> mod_mob_type_names = { {
     { static_cast<int>(EModMobType::EouQueen), "eou_queen" },
     { static_cast<int>(EModMobType::EouSoldier), "eou_soldier" },
     { static_cast<int>(EModMobType::FireflyLarvaBody), "firefly_larva_body" },
+    { static_cast<int>(EModMobType::CentipedeBody), "centipede_body" },
+    { static_cast<int>(EModMobType::EvilCentipedeBody), "evil_centipede_body" },
+    { static_cast<int>(EModMobType::DesertCentipedeBody), "desert_centipede_body" },
+    { static_cast<int>(EModMobType::HelCentipedeBody), "hel_centipede_body" },
+    { static_cast<int>(EModMobType::LeechBody), "leech_body" },
+
 } };
 
 inline constexpr std::string_view GetModMobTypeName(int type)
@@ -50,7 +62,7 @@ inline constexpr std::string_view GetModMobTypeName(int type)
     return {};
 }
 
-inline constexpr bool IsModMobTypeId(int type) { return type >= kModMobTypeBase && type < kMobIdCapacity; }
+inline constexpr bool IsModMobTypeId(int type) { return !GetModMobTypeName(type).empty(); }
 
 namespace mod_mob_type_detail
 {

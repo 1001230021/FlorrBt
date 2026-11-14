@@ -20,6 +20,11 @@
   --inventory-width: 360px; --inventory-height: 520px;
   --settings-width: 400px; --settings-height: 520px;
   --codex-width: 528px; --codex-height: 520px;
+  --mobile-left: max(10px, env(safe-area-inset-left));
+  --mobile-right: max(10px, env(safe-area-inset-right));
+  --mobile-top: max(10px, env(safe-area-inset-top));
+  --mobile-bottom: max(10px, env(safe-area-inset-bottom));
+  --mobile-a-size: 76px; --mobile-small-size: 52px;
 }
 
 
@@ -216,18 +221,95 @@ body:not(.mobile-ui) .codex-grid {
 }
 
 /* 移动端保留两行槽位、上方聊天及 A/B/X，不整体缩放页面和触摸区域。 */
-body.mobile-ui .slot-key-hints, body.mobile-ui .slot-swap-hint { display: none; }
+body.mobile-ui .slot-key-hints, body.mobile-ui .slot-swap-hint,
+body.mobile-ui :is(.quick-action, .top-action) kbd { display: none; }
+/* Native row scrolling keeps every slot and its selected state in the DOM. */
+body.mobile-ui .slot-row {
+  max-width: var(--loadout-width); overflow-x: auto; overflow-y: hidden;
+  justify-content: start; touch-action: pan-x; overscroll-behavior-x: contain;
+  scrollbar-width: none; scroll-snap-type: x proximity;
+}
+body.mobile-ui .slot-row::-webkit-scrollbar { display: none; }
+body.mobile-ui .slot-row.secondary { overflow-x: auto; overflow-y: hidden; }
+body.mobile-ui .slot { min-width: 44px; min-height: 44px; touch-action: pan-x; scroll-snap-align: start; }
 body.mobile-ui.slots-collapsed .slot-row-wrap.secondary-wrap { margin-top: 0; }
 body.mobile-ui.slots-collapsed .slot-row.secondary { max-height: 0; overflow: hidden; }
 body.mobile-ui .slot-collapse-btn { left: calc(100% + 4px); width: 44px; height: 44px; }
 body.mobile-ui .mobile-action-cluster,
 body.mobile-ui.slots-collapsed .mobile-action-cluster { bottom: var(--touch-action-bottom); }
-body.mobile-ui .chat-composer { height: 34px; }
+body.mobile-ui .chat-composer, body.mobile-ui .chat-hint { min-height: 44px; font-size: 14px; }
 body.mobile-ui.mobile-keyboard-open .chat-panel.open { bottom: calc(var(--mobile-keyboard-inset, 0px) + 8px); }
 body.mobile-ui .settings-row[data-setting-type="toggle"] { grid-template-columns: 44px minmax(0, 1fr); }
-body.mobile-ui .talent-panel { grid-template-rows: auto minmax(0, 1fr) auto; }
-body.mobile-ui .talent-points { position: absolute; top: calc(var(--mobile-top) + 8px); left: var(--mobile-left); font-size: 18px; }
-body.mobile-ui .mobile-slot-menu { left: var(--loadout-left); bottom: calc(var(--loadout-bottom) + var(--loadout-height) + 8px); }
+body.mobile-ui .game-panel {
+  left: 0; right: auto; top: var(--mobile-vv-top, 0px); bottom: auto;
+  width: var(--panel-full-width, 100vw); max-width: none;
+  height: min(var(--panel-full-height, 100dvh), var(--mobile-vv-height, 100dvh));
+  max-height: var(--mobile-vv-height, 100dvh);
+  padding: var(--mobile-top) var(--mobile-right) var(--mobile-bottom) var(--mobile-left);
+  overflow-y: auto;
+}
+body.mobile-ui .game-panel .panel-close { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+body.mobile-ui .backpack-panel { grid-template-rows: auto auto minmax(0, 1fr); }
+/* The same slot elements become an inventory dock; no cloned slots or selection state. */
+body.mobile-ui.mobile-inventory-open .slots-panel {
+  --loadout-left: var(--inventory-dock-left);
+  --loadout-width: var(--inventory-dock-width);
+  --loadout-bottom: var(--inventory-dock-bottom);
+  z-index: 36;
+}
+body.mobile-ui.mobile-inventory-open .backpack-panel {
+  padding-bottom: var(--inventory-dock-clearance);
+}
+body.mobile-ui.mobile-inventory-open .backpack-panel[data-mobile-instruction]:not([data-mobile-instruction=""]) {
+  grid-template-rows: auto auto auto minmax(0, 1fr); gap: 4px;
+}
+body.mobile-ui.mobile-inventory-open .slot-row-wrap.secondary-wrap { margin-top: var(--slot-row-gap); }
+body.mobile-ui.mobile-inventory-open .slot-row.secondary {
+  max-height: var(--slot-secondary-size); overflow-x: auto; overflow-y: hidden;
+}
+body.mobile-ui.mobile-inventory-open .slot-collapse-btn { display: none; }
+body.mobile-ui.mobile-inventory-open .mobile-controls { z-index: 37; }
+body.mobile-ui.mobile-inventory-open :is(.mobile-action-cluster, .mobile-joystick) { visibility: hidden; }
+body.mobile-ui.mobile-inventory-open .mobile-slot-menu {
+  left: var(--inventory-dock-left);
+  bottom: calc(var(--inventory-dock-bottom) + var(--inventory-dock-height) + 8px);
+  width: min(300px, calc(100vw - var(--inventory-dock-left) - var(--mobile-right)));
+  max-height: calc(var(--mobile-vv-height, 100dvh) - var(--inventory-dock-clearance) - var(--mobile-top) - 8px);
+}
+/* Panel transitions can outlive the parent's class update by a frame. */
+body.mobile-ui.mobile-inventory-open:not(:has(.backpack-panel:is(.open, .ui-panel-entering))) :is(.slots-panel, .mobile-slot-menu),
+body.mobile-ui.mobile-inventory-open:has(.game-panel:not(.backpack-panel):is(.open, .ui-panel-entering, .ui-panel-exiting), .console-panel.open) :is(.slots-panel, .mobile-slot-menu) {
+  visibility: hidden; pointer-events: none;
+}
+body.mobile-ui.mobile-inventory-open.mobile-keyboard-open .backpack-panel { padding-bottom: var(--mobile-bottom); }
+body.mobile-ui .craft-panel {
+  grid-template-columns: var(--mobile-craft-columns, minmax(0, 1fr));
+  grid-template-rows: var(--mobile-craft-rows, auto auto auto minmax(52px, 1fr));
+  grid-template-areas: var(--mobile-craft-areas, "title" "bench" "notes" "list");
+  column-gap: 16px;
+}
+body.mobile-ui .craft-panel > .panel-title { grid-area: title; }
+body.mobile-ui .craft-workbench {
+  grid-area: bench; min-width: 0;
+  --craft-card-size: var(--mobile-craft-card-size, 48px);
+  --craft-orbit-radius: var(--mobile-craft-orbit-radius, 68px);
+  grid-template-columns: minmax(0, 1fr) var(--mobile-craft-action-width, 80px);
+}
+body.mobile-ui .craft-stage { height: var(--mobile-craft-stage-height, 218px); margin: 0; transform: none; }
+body.mobile-ui .craft-notes { grid-area: notes; min-width: 0; }
+body.mobile-ui .craft-list {
+  grid-area: list; min-width: 0; min-height: 52px;
+  overflow: auto; touch-action: pan-x pan-y; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+body.mobile-ui .talent-panel { grid-template-rows: auto auto minmax(100px, 1fr) auto; }
+body.mobile-ui .talent-points { position: static; font-size: 18px; text-align: left; }
+body.mobile-ui .mobile-slot-menu {
+  left: var(--loadout-left); bottom: calc(var(--loadout-bottom) + var(--loadout-height) + 8px);
+  width: min(300px, calc(100vw - var(--loadout-left) - var(--mobile-right)));
+  max-height: calc(var(--mobile-vv-height, 100dvh) - var(--loadout-bottom) - var(--loadout-height) - var(--mobile-top) - 16px);
+  overflow-y: auto;
+}
 
 
 #authPanel {
@@ -243,6 +325,42 @@ body.mobile-ui .mobile-slot-menu { left: var(--loadout-left); bottom: calc(var(-
 #authPanel .auth-version { display: block; margin: 4px 0 0; font-size: 12px; }
 #authPanel label { margin: 8px 0; }
 #authPanel .auth-status { min-height: 18px; }
-.death-loot-panel { top: calc(18px * var(--ui-scale)); right: calc(20px * var(--ui-scale)); }
-body:not(.mobile-ui) .death-portrait { width: calc(176px * var(--ui-scale)); height: calc(176px * var(--ui-scale)); }
-body:not(.mobile-ui) .death-card { gap: calc(5px * var(--ui-scale)); }
+/* Death geometry follows the game viewport, not the browser screenshot's chrome. */
+body:not(.mobile-ui) .death-card {
+  width: min(calc(320px * var(--ui-scale)), calc(100vw - 28px));
+  gap: calc(5px * var(--ui-scale));
+}
+body:not(.mobile-ui) .death-title { font-size: calc(17px * var(--ui-scale)); }
+body:not(.mobile-ui) .death-source { font-size: calc(25px * var(--ui-scale)); }
+body:not(.mobile-ui) .death-portrait {
+  width: calc(192px * var(--ui-scale)); height: calc(144px * var(--ui-scale));
+}
+body:not(.mobile-ui) .death-actions { gap: calc(6px * var(--ui-scale)); }
+body:not(.mobile-ui) .revive-button {
+  width: calc(138px * var(--ui-scale)); height: calc(46px * var(--ui-scale));
+  border-width: calc(5px * var(--ui-scale)); border-radius: calc(7px * var(--ui-scale));
+  font-size: calc(24px * var(--ui-scale));
+}
+body:not(.mobile-ui) .death-close-button {
+  width: calc(68px * var(--ui-scale)); height: calc(28px * var(--ui-scale));
+  border-width: calc(3px * var(--ui-scale)); font-size: calc(16px * var(--ui-scale));
+}
+body:not(.mobile-ui) .death-loot-panel {
+  top: calc(var(--layout-safe-top) + 18px * var(--ui-scale));
+  right: calc(var(--layout-safe-right) + 20px * var(--ui-scale));
+  width: calc(280px * var(--ui-scale));
+  padding: calc(10px * var(--ui-scale)) calc(14px * var(--ui-scale)) calc(14px * var(--ui-scale));
+  max-height: 32vh;
+}
+body:not(.mobile-ui) .death-loot-title {
+  font-size: calc(24px * var(--ui-scale)); margin-bottom: calc(10px * var(--ui-scale));
+}
+body:not(.mobile-ui) .death-loot { gap: calc(6px * var(--ui-scale)); max-height: 24vh; }
+body:not(.mobile-ui) .death-loot-item {
+  width: calc(56px * var(--ui-scale)); height: calc(56px * var(--ui-scale));
+}
+/* The exit button is visually smaller than its neighbours in the reference. */
+body:not(.mobile-ui) #returnMenuBtn.top-action-exit {
+  align-self: center; width: calc(34px * var(--ui-scale)); height: calc(34px * var(--ui-scale));
+  border-width: calc(3px * var(--ui-scale)); font-size: calc(32px * var(--ui-scale));
+}

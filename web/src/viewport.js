@@ -1,7 +1,9 @@
 import { dom, state } from "./app_context.js";
+import { renderProfile } from "./render_profile.js";
 
 // 独立管理画布尺寸、像素比与渲染比例，避免依赖游戏模块。
 const { canvas, ctx } = dom;
+let appliedDpr = 0;
 
 // 最多四倍渲染比例，兼容高像素比及主动超采样。
 export const maxRenderScale = 4;
@@ -11,13 +13,23 @@ export function nativeDpr() {
   return Math.max(1, Math.min(maxRenderScale, window.devicePixelRatio || 1));
 }
 
+export function initialAutoDpr() {
+  return Math.min(maxAutoDpr(), renderProfile.initialAutoDpr);
+}
+
+export function maxAutoDpr() {
+  return Math.min(nativeDpr(), renderProfile.maxAutoDpr);
+}
+
 // auto 按帧预算调整原生像素比；native 固定原生比例；数值配置使用固定比例。
 export function resolveRenderScale() {
   const mode = state.renderScaleMode;
   if (typeof mode === "number" && Number.isFinite(mode) && mode > 0)
     return mode;
   if (mode === "native") return nativeDpr();
-  return state.adaptiveDpr > 0 ? state.adaptiveDpr : nativeDpr();
+  return state.adaptiveDpr > 0
+    ? Math.min(state.adaptiveDpr, maxAutoDpr())
+    : initialAutoDpr();
 }
 
 export function resizeCanvas() {
@@ -27,9 +39,18 @@ export function resizeCanvas() {
   );
   state.canvasWidth = window.innerWidth;
   state.canvasHeight = window.innerHeight;
-  canvas.width = Math.round(state.canvasWidth * state.dpr);
-  canvas.height = Math.round(state.canvasHeight * state.dpr);
-  canvas.style.width = `${state.canvasWidth}px`;
-  canvas.style.height = `${state.canvasHeight}px`;
-  ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+  const width = Math.round(state.canvasWidth * state.dpr);
+  const height = Math.round(state.canvasHeight * state.dpr);
+  const resized = canvas.width !== width || canvas.height !== height;
+  // Assigning even the same size clears/reallocates a canvas and resets its context.
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+  const cssWidth = `${state.canvasWidth}px`, cssHeight = `${state.canvasHeight}px`;
+  if (canvas.style.width !== cssWidth) canvas.style.width = cssWidth;
+  if (canvas.style.height !== cssHeight) canvas.style.height = cssHeight;
+  if (resized || appliedDpr !== state.dpr) {
+    ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+    appliedDpr = state.dpr;
+  }
+  return resized;
 }

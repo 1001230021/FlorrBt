@@ -96,7 +96,8 @@ inline float GetOrbitReach(const CPetal* owner, const CFlower* flower, bool incl
     float reach = game_config::default_petal_neutral_reach;
     const EPetalType type = owner ? owner->GetPetalType() : EPetalType::None;
     const bool heavy = type == EPetalType::Heavy;
-    const bool base_only = owner && UsesBaseAndDefenseReach(type);
+    const bool base_only = owner && (UsesBaseAndDefenseReach(type) || type == EPetalType::Sponge ||
+                                     type == EPetalType::Totem || type == EPetalType::Laser);
     const bool ignores_bonus = owner && IgnoresReachBonus(type);
 
     // 特殊花瓣可忽略攻击/Third Eye 延伸，但非 Heavy 花瓣都使用防御距离缩减。
@@ -350,6 +351,9 @@ inline float GetEnemyTargetRange(const CPetal* owner, const CFlower* flower, boo
 {
     if (!owner) return 0.f;
 
+    // Pearl/Grapes 保持放置或直线发射玩法，不进入 Lentil 自动索敌和加速路径。
+    if (owner->GetPetalType() == EPetalType::Pearl || owner->GetPetalType() == EPetalType::Grapes) return 0.f;
+
     float range = owner->Radius() + game_config::default_petal_attraction_range;
     if (include_final_bonus && flower && flower->GetFinalStats())
         range += flower->GetFinalStats()->petal_attraction_range;
@@ -359,7 +363,8 @@ inline float GetEnemyTargetRange(const CPetal* owner, const CFlower* flower, boo
 inline CEntity* FindTarget(CPetal* owner, CFlower* flower)
 {
     if (!owner || !flower || !flower->GetFinalStats()) return nullptr;
-    if (owner->GetPetalType() == EPetalType::Glass)
+    if (owner->GetPetalType() == EPetalType::Glass || owner->GetPetalType() == EPetalType::Pearl ||
+        owner->GetPetalType() == EPetalType::Grapes)
     {
         ClearPetalTarget(owner);
         return nullptr;
@@ -1726,8 +1731,8 @@ class CStingerBehavior : public CPetalBehavior
         SPetalStats stats;
         stats.damage = game_config::default_stinger_base_damage * GetPetalRarityScale(rarity);
         stats.health = game_config::default_stinger_base_health;
-        stats.reload = game_config::default_stinger_reload;
-        stats.preload = game_config::default_stinger_reload;
+        stats.reload = .1f;
+        stats.preload = .1f;
         stats.copy = copy;
         stats.mass = game_config::default_stinger_mass;
         stats.radius = game_config::default_stinger_base_radius;
@@ -3352,13 +3357,15 @@ class CFragmentBehavior : public CPetalBehavior
 {
   public:
     bool IsOpen() const override { return true; }
+    EDamageType GetPetalDamageType(const CPetal* owner) const override
+    { return owner && owner->m_rarity == ERarity::Unique ? EDamageType::Lighting : EDamageType::Normal; }
 
     SFlowerStats GetStats(ERarity) const override { return EmptyFlowerStats(); }
 
     SPetalStats GetPetalStats(ERarity rarity) const override
     {
         SPetalStats stats;
-        float value = FragmentValue(rarity);
+        float value = rarity == ERarity::Unique ? 328050.f : FragmentValue(rarity);
         stats.damage = value;
         stats.health = value;
         stats.reload = rarity == ERarity::Unique ? game_config::default_fragment_reload_unique
@@ -3853,7 +3860,7 @@ class CMissileBehavior : public CPetalBehavior
         stats.damage = game_config::default_missile_base_damage * GetPetalRarityScale(rarity);
         stats.health = game_config::default_missile_base_health * GetPetalRarityScale(rarity);
         stats.reload = game_config::default_missile_reload;
-        stats.preload = game_config::default_missile_reload;
+        stats.preload = 0.f;
         stats.copy = static_cast<int>(game_config::default_missile_copy);
         stats.mass = game_config::default_missile_mass;
         stats.radius = game_config::default_missile_base_radius;
@@ -3875,7 +3882,8 @@ class CMissileBehavior : public CPetalBehavior
         owner->FacingAngle() = std::atan2(radial.y, radial.x);
         owner->HasFacing() = true;
 
-        if (!flower->m_attacking || owner->m_lifetime < game_config::default_missile_arm_time) return;
+        // 发射不再等待存活时长；各类导弹仍各自保留重载配置。
+        if (!flower->m_attacking) return;
 
         florrbt::Vector2f direction = owner->Pos() - GetOrbitCenter(owner, flower);
         float len = Length(direction);
@@ -4065,7 +4073,7 @@ class CCarrotBehavior : public CMissileBehavior
 
 inline florrbt::Vector2f GetPetalThrowDirection(CPetal* owner, CFlower* flower)
 {
-    florrbt::Vector2f direction = owner && flower ? owner->Pos() - flower->Pos() : florrbt::Vector2f{ 0.f, 0.f };
+    florrbt::Vector2f direction = owner && flower ? owner->Pos() - GetOrbitCenter(owner,flower) : florrbt::Vector2f{ 0.f, 0.f };
     float len = Length(direction);
     if (len <= game_config::entity_collision_epsilon && flower)
         direction = { std::cos(flower->FacingAngle()), std::sin(flower->FacingAngle()) };
@@ -5256,7 +5264,7 @@ class CMagicStingerBehavior final : public CPetalBehavior
         stats.damage = 100.f * MagicAttributeScale(rarity);
         stats.health = 1.f;
         stats.reload = 0.1f;
-        stats.preload = 0.1f;
+        stats.preload = .1f;
         stats.copy = 1;
         stats.mass = game_config::default_stinger_mass;
         stats.radius = game_config::default_stinger_base_radius;
@@ -5283,7 +5291,7 @@ class CMagicMissileBehavior final : public CMissileBehavior
         stats.damage = 35.f * scale;
         stats.health = 2.f * scale;
         stats.reload = 0.1f;
-        stats.preload = 0.1f;
+        stats.preload = 0.f;
         stats.copy = 1;
         stats.mass = game_config::default_missile_mass;
         stats.radius = game_config::default_missile_base_radius;

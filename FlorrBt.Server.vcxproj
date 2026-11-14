@@ -126,6 +126,9 @@
     <ClInclude Include="src\Server\Game\controller_params.h" />
     <ClInclude Include="src\Server\Game\controllers\player_controller.h" />
     <ClInclude Include="src\Server\Game\entities\flower.h" />
+    <ClInclude Include="src\Server\Game\entities\ghost_flower.h" />
+    <ClInclude Include="src\Server\Game\entities\ghost_perception.h" />
+    <ClInclude Include="src\Server\Game\controllers\ghost_controller.h" />
     <ClInclude Include="src\Server\Game\entities\mob.h" />
     <ClInclude Include="src\Server\Game\entities\eou_mob.h" />
     <ClInclude Include="src\Server\Game\entities\petals\petal.h" />
@@ -191,6 +194,20 @@
     <ClCompile Include="src\Server\HotReload\snapshot_archive.cpp" />
     <ClCompile Include="src\Server\commands.cpp" />
     <ClCompile Include="src\Server\Game\controllers\melee_controller.cpp" />
+    <ClInclude Include="src\Server\Game\controllers\expansion_controller.h" />
+    <ClInclude Include="src\Server\Game\controllers\expansion_rules.h" />
+    <ClInclude Include="src\Server\Game\controllers\termite_mound_controller.h" />
+    <ClInclude Include="src\Server\Game\entities\expansion_mobs.h" />
+    <ClInclude Include="src\Server\Game\entities\petals\expansion_petals.h" />
+    <ClInclude Include="src\Server\Game\entities\petals\expansion_logic.h" />
+    <ClInclude Include="src\Shared\entity_presentation.h" />
+    <ClInclude Include="src\Shared\expansion_drop_rates.h" />
+    <ClInclude Include="src\Shared\mob_skill_rules.h" />
+    <ClCompile Include="src\Server\Game\controllers\expansion_controller.cpp" />
+    <ClCompile Include="src\Server\Game\controllers\termite_mound_controller.cpp" />
+    <ClCompile Include="src\Server\Game\entities\expansion_mobs.cpp" />
+    <ClCompile Include="src\Server\Game\entities\petals\expansion_petals.cpp" />
+    <ClCompile Include="src\Server\Module\mounted_worlds.cpp" />
     <ClCompile Include="src\Server\Game\controllers\pickup_controller.cpp" />
     <ClCompile Include="src\Server\Game\controller_params.cpp" />
     <ClCompile Include="src\Server\Game\controllers\player_controller.cpp" />
@@ -231,6 +248,7 @@
     <ClCompile Include="src\Server\Game\state_zone.cpp" />
     <ClCompile Include="src\Server\Game\states\states.cpp" />
     <ClCompile Include="src\Server\Game\systems\player_lifecycle_service.cpp" />
+    <ClCompile Include="src\Server\Game\systems\player_menu.cpp" />
     <ClCompile Include="src\Server\Game\systems\snapshot_service.cpp" />
     <ClCompile Include="src\Server\Game\systems\environment_system.cpp" />
     <ClCompile Include="src\Server\Game\extensions\weather_extension.cpp" />
@@ -261,6 +279,9 @@
   <ItemGroup>
     <ClCompile Include="src\Server\Game\extensions\player_feature_extensions.cpp" />
     <ClCompile Include="src\Server\Module\network_features.cpp" />
+    <ClCompile Include="src\Server\Module\network_mob_info.cpp" />
+    <ClCompile Include="src\Server\Game\entities\ghost_flower.cpp" />
+    <ClCompile Include="src\Server\Game\controllers\ghost_controller.cpp" />
     <ClCompile Include="src\Server\Module\network_account_links.cpp" />
     <ClCompile Include="src\Server\Auth\oauth_provider.cpp" />
     <ClCompile Include="src\Server\Auth\account_link_service.cpp" />

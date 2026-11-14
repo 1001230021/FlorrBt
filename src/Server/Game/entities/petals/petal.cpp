@@ -5,6 +5,7 @@
 #include "../../player.h"
 #include "../../talent.h"
 #include "petal_slot.h"
+#include "expansion_petals.h"
 #include <algorithm>
 #include <cmath>
 
@@ -63,6 +64,7 @@ SPetalStats GetSlotPetalStats(const CPetalSlot* slot, const CFlower* flower)
     talent_ctx.petal_type = runtime_proto ? runtime_proto->m_type : slot->m_p_proto->m_type;
     talent_ctx.rarity = slot->m_stored_rarity;
     player->ApplyTalents(ETalentEvent::RebuildPetalStats, talent_ctx);
+    if(talent_ctx.petal_type==EPetalType::Ankh) stats.copy=1;
     return stats;
 }
 
@@ -101,8 +103,8 @@ void ClearSlotPetal(const CPetalSlot* slot, CPetal* petal, CFlower* flower)
     if (!petal) return;
     (void)slot;
     (void)flower;
-    petal->NotifyCleared();
     petal->MarkForDestroy(EEntityRemovalReason::Replaced);
+    petal->NotifyCleared();
 }
 }
 
@@ -427,6 +429,8 @@ void CPetalSlot::SpawnCopy(int copy_index, CFlower* flower)
     if (!petal) return;
 
     petal->m_copy_index = copy_index;
+    if (auto* expansion = dynamic_cast<CExpansionPetal*>(petal.get()))
+        expansion->slot_epoch = GetLifecycleEpoch();
     petal->RefreshOrbitAnchor(flower);
     petal->m_max_slot_num = static_cast<int>(m_p_petals.size());
     ApplySlotPetalStats(petal.get(), GetSlotPetalStats(this, flower), flower, true);
@@ -470,19 +474,22 @@ void CPetalSlot::SetPetal(const CPetalPrototype* proto, int slot_index, ERarity 
 
 void CPetalSlot::ClearPetal()
 {
-    for (CPetal* petal : m_p_petals)
-    {
-        if (!petal) continue;
-        auto* flower = dynamic_cast<CFlower*>(petal->GetOwner());
-        ClearSlotPetal(this, petal, flower);
-    }
-    m_p_petals.clear();
+    m_lifecycle_epoch = ++s_next_epoch;
+    // 清算可能造成花朵死亡并再次清槽，先移出容器再调用行为。
+    auto petals = std::move(m_p_petals);
+    m_p_petals = {};
     m_bonus_active.clear();
     m_reload_timers.clear();
     m_reload_durations.clear();
     m_reload_ignore_multiplier.clear();
     m_spawn_cost_paid.clear();
     m_runtime_type = EPetalType::None;
+    for (CPetal* petal : petals)
+    {
+        if (!petal) continue;
+        auto* flower = dynamic_cast<CFlower*>(petal->GetOwner());
+        ClearSlotPetal(this, petal, flower);
+    }
 }
 
 void CPetalSlot::NormalizeRuntimeState()
@@ -642,12 +649,12 @@ void CPetalSlot::Tick(float dt, CFlower* flower, bool state_refreshed)
         if (petal->m_hidden)
         {
             active_behavior->OnTick(petal, m_stored_rarity, flower, dt);
-            if (petal->Health() <= 0.f || petal->IsMarkedForDes())
+            if (petal->IsDead() || petal->IsMarkedForDes())
             {
                 float reload =
                     petal->m_reload_override >= 0.f ? petal->m_reload_override : petal->m_final_petal_stats.reload;
                 if (!petal->IsMarkedForDes())
-                    petal->MarkForDestroy(petal->Health() <= 0.f ? EEntityRemovalReason::Defeated
+                    petal->MarkForDestroy(petal->IsDead() ? EEntityRemovalReason::Defeated
                                                                  : EEntityRemovalReason::Despawned);
                 m_p_petals[i] = nullptr;
                 StartReload(static_cast<int>(i), reload);
@@ -695,7 +702,7 @@ void CPetalSlot::Tick(float dt, CFlower* flower, bool state_refreshed)
             continue;
         }
 
-        if (petal->Health() <= 0.f || petal->IsMarkedForDes())
+        if (petal->IsDead() || petal->IsMarkedForDes())
         {
             float reload =
                 petal->m_reload_override >= 0.f ? petal->m_reload_override : petal->m_final_petal_stats.reload;
@@ -705,7 +712,7 @@ void CPetalSlot::Tick(float dt, CFlower* flower, bool state_refreshed)
             if (should_reload)
             {
                 if (!petal->IsMarkedForDes())
-                    petal->MarkForDestroy(petal->Health() <= 0.f ? EEntityRemovalReason::Defeated
+                    petal->MarkForDestroy(petal->IsDead() ? EEntityRemovalReason::Defeated
                                                                  : EEntityRemovalReason::Despawned);
                 m_p_petals[i] = nullptr;
                 StartReload(static_cast<int>(i), reload);
@@ -739,7 +746,7 @@ int CPetalSlot::GetBonusCopyCount(const CFlower* flower) const
         int count = 0;
         for (const CPetal* petal : m_p_petals)
         {
-            if (petal && !petal->IsMarkedForDes() && petal->Health() > 0.f) ++count;
+            if (petal && !petal->IsMarkedForDes() && !petal->IsDead()) ++count;
         }
         return count;
     }
@@ -762,7 +769,7 @@ int CPetalSlot::GetCurrentCopyCount(const CFlower* flower) const
     // 重载中的空副本仍保留轨道位置；已释放的 Egg/Linker 仅维持召唤或链条归属，不再占布局位置。
     int layout_count = 0;
     for (const CPetal* petal : m_p_petals)
-        if (!petal || behavior->CountsForPetalLayout(petal))
+        if (behavior->CountsForPetalLayout(petal))
             ++layout_count;
     if (behavior->IsOpen()) return layout_count;
     return layout_count > 0 ? 1 : 0;

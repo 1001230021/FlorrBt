@@ -2,6 +2,10 @@
 #include "../../Shared/game_config.h"
 #include "../../Shared/circle_contact.h"
 #include "gameworld.h"
+#include "entities/flower.h"
+#include "entities/projectile.h"
+#include "gamecontext.h"
+#include "player.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -22,7 +26,7 @@ void CEntity::TickPhase(ETickPhase phase, float dt)
     if (IsMarkedForDes()) return;
     switch (phase)
     {
-    case ETickPhase::Begin: OnTickBegin(dt); break;
+    case ETickPhase::Begin: m_presentation.Advance(dt); OnTickBegin(dt); break;
     case ETickPhase::Intent: OnTickIntent(dt); break;
     case ETickPhase::Forces: OnTickForces(dt); break;
     case ETickPhase::Motion: OnTickMotion(dt); break;
@@ -68,6 +72,7 @@ bool CEntity::IsCollision(const CEntity& other) const
 void CEntity::TakeDamage(float dmg, CEntity* attacker, EDamageType damage_type)
 {
     if (!std::isfinite(dmg) || dmg <= 0.f) return;
+    if (!CanDealDamageToTarget(attacker, this)) return;
     auto* events = GameWorld() ? &GameWorld()->CombatEvents() : nullptr;
     CCombatEventScope scope(events);
     if (events)
@@ -75,7 +80,40 @@ void CEntity::TakeDamage(float dmg, CEntity* attacker, EDamageType damage_type)
         events->Touch(*this);
         if (attacker) events->Touch(*attacker);
     }
+    const float previous_health = Health();
     OnTakeDamage(dmg, attacker, damage_type);
+    if (attacker && Health() < previous_health)
+    {
+        if (GameContext())
+            if (auto* player = GameContext()->FindPlayerFromEntity(attacker))
+                if (auto* entity = player->GetEntity()) attacker = entity;
+        m_last_damage_source = attacker->GetHandle();
+    }
+    if (IsDead() && IsMarkedForDes() && RemovalReason() == EEntityRemovalReason::Defeated) NotifyDefeatOnce();
+}
+
+bool CanDealDamageToTarget(const CEntity* source, const CEntity* target)
+{
+    if (!target) return false;
+    // 投射物与花瓣继承来源的伤害限制；限制深度，拒绝损坏的循环归属。
+    for (int depth = 0; source && depth < 8; ++depth)
+    {
+        if (!source->CanDealDamageTo(*target)) return false;
+        const auto* projectile = dynamic_cast<const CProjectile*>(source);
+        if (!projectile) return true;
+        source = projectile->GetOwner();
+    }
+    return source == nullptr;
+}
+
+void CEntity::NotifyDefeatOnce()
+{
+    if (m_defeat_notified || !IsEntityType(EEntityType::Mob) || HasTag(EEntityTag::NoDefeatRewards) ||
+        RemovalReason() != EEntityRemovalReason::Defeated || !GameWorld()) return;
+    m_defeat_notified = true;
+    CEntity* source = GameWorld()->ResolveEntity(m_last_damage_source);
+    if (source == this) return;
+    if (auto* flower = dynamic_cast<CFlower*>(source)) flower->NotifyKilledEntity(this);
 }
 
 void CEntity::OnTakeDamage(float dmg, CEntity*, EDamageType)

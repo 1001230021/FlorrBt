@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { beginDeathMotion, stepDeathMotion, clearDeathMotion, getDeathTilt,
   stepDeathViewFactor, captureDeathLoadout } from "../web/src/death_motion.js";
-import { buildDeathPortraitPetals, drawDeathPortrait } from "../web/src/death_portrait.js";
+import { freezeDeathPortrait, drawDeathPortrait } from "../web/src/death_portrait.js";
 import { stepFlowerFace, flowerAttachmentLayout } from "../web/src/flower_renderer.js";
 import { PETAL_IDS } from "../web/src/generated_ids.js";
 
@@ -62,38 +62,87 @@ living.primarySlots[0].copies[0].state = 1;
 living.primarySlots[0].petalType = PETAL_IDS.basic;
 assert.equal(loadout[0].petalType, PETAL_IDS.bubble);
 assert.equal(loadout[0].copies[0].state, 0);
-const petals = buildDeathPortraitPetals(loadout);
-assert.equal(petals.length, 2); assert.equal(petals[1].alpha, 0.45);
-assert.ok(petals.every(petal => petal.petalType !== PETAL_IDS.antennae));
-assert.equal(buildDeathPortraitPetals(Array.from({ length: 16 }, () => loadout[0]), () => 100).length, 32);
-assert.equal(buildDeathPortraitPetals(Array.from({ length: 16 }, () => ({ ...loadout[0], copies: [] })), () => 100).length, 64);
+const lastLivingFrame = {
+  flowerRadius: 25,
+  petals: [
+    { petalType: PETAL_IDS.bubble, rarity: 6, x: -55, y: -28, angle: 0.3, radius: 18, alpha: 1 },
+    { petalType: PETAL_IDS.bubble, rarity: 6, x: 43, y: 32, angle: -0.4, radius: 18, alpha: 0.45 },
+  ],
+  attachments: { antennae: true, bandage: true }, states: [],
+};
+const frozenFrame = freezeDeathPortrait(lastLivingFrame);
+assert.ok(Object.isFrozen(frozenFrame) && Object.isFrozen(frozenFrame.petals[0]) && Object.isFrozen(frozenFrame.attachments));
+lastLivingFrame.petals[0].x = 999;
+lastLivingFrame.attachments.bandage = false;
+assert.equal(frozenFrame.petals[0].x, -55);
+assert.equal(frozenFrame.attachments.bandage, true);
 
 let saves = 0, restores = 0, images = 0;
 const imageCalls = [];
+const operations = [];
 const ctx = new Proxy({}, { get: (_, key) => (...args) => {
+  operations.push([key, ...args]);
   if (key === "save") saves++; if (key === "restore") restores++; if (key === "drawImage") images++;
   if (key === "drawImage") imageCalls.push(args);
   for (const arg of args) if (typeof arg === "number") assert.ok(Number.isFinite(arg));
-} });
+}, set: (_, key, value) => { operations.push([`set:${String(key)}`, value]); return true; } });
 const canvas = { width: 0, height: 0, getContext: () => ctx };
 const attachmentImages = {
   antennae: { complete: true, naturalWidth: 110, id: "antennae-svg" },
   bandage: { complete: true, naturalWidth: 110, id: "bandage-svg" },
 };
-drawDeathPortrait(canvas, { slots: loadout, snapshot: { states: [] }, startedAt: 0 }, 300, {
+drawDeathPortrait(canvas, { portrait: frozenFrame }, 300, {
   getImage: () => ({ complete: true, naturalWidth: 100 }),
   getAttachmentImage: kind => attachmentImages[kind],
 });
 assert.equal(saves, restores); assert.equal(images, 4);
-assert.equal(imageCalls[0][0], attachmentImages.bandage);
-assert.equal(imageCalls[1][0], attachmentImages.antennae);
+assert.ok(imageCalls.findIndex(call => call[0] === attachmentImages.bandage) > 0,
+  "upper petals are drawn behind the flower and its attachments");
 for (const kind of ["antennae", "bandage"]) {
   const layout = flowerAttachmentLayout[kind];
   const size = 36 * layout.size;
   assert.deepEqual(imageCalls.find(call => call[0] === attachmentImages[kind]),
     [attachmentImages[kind], -size / 2, 36 * layout.y - size / 2, size, size]);
 }
-assert.ok(canvas.width >= 176 && canvas.width <= 528);
+assert.equal(canvas.width, 192);
+assert.equal(canvas.height, 144);
+
+const originalSvg = { complete: true, naturalWidth: 110, id: "original-petal-svg" };
+const summary = { portrait: structuredClone(frozenFrame), slots: loadout, snapshot: { states: [] }, startedAt: 0 };
+const drawBuild = time => {
+  imageCalls.length = 0; operations.length = 0;
+  drawDeathPortrait(canvas, summary, time, {
+    getImage: (type, rarity) => {
+      assert.equal(type, PETAL_IDS.bubble); assert.equal(rarity, 6); return originalSvg;
+    },
+    getCopyCount: () => { throw new Error('must never query current copy count'); },
+    getAttachmentImage: kind => attachmentImages[kind],
+  });
+  return operations.map(call => [...call]);
+};
+const initialCluster = drawBuild(0);
+assert.deepEqual(drawBuild(60000), initialCluster, "portrait petals remain gathered instead of orbiting");
+assert.equal(imageCalls.filter(call => call[0] === originalSvg).length, 2, "only the two visible copies from the living frame");
+assert.ok(initialCluster.some(([op, angle]) => op === 'rotate' && angle === 0.3), 'first captured heading is preserved');
+assert.ok(initialCluster.some(([op, angle]) => op === 'rotate' && angle === -0.4), 'second captured heading is preserved');
+summary.slots = [{ petalType: PETAL_IDS.pearl, rarity: 7 }];
+summary.portrait.petals[0].petalType = PETAL_IDS.pearl;
+summary.portrait.petals[0].x = 1e6; summary.portrait.petals[0].angle = 2;
+summary.portrait.petals.push({ petalType: PETAL_IDS.basic, rarity: 8, x: 0, y: 0, radius: 18 });
+summary.portrait.attachments.antennae = false; summary.portrait.attachments.bandage = false;
+summary.portrait.states.push({ type: 1 });
+assert.deepEqual(drawBuild(61000), initialCluster, "later slots, snapshot positions, decorations and states cannot change the frozen death frame");
+summary.portrait = { petals: [], attachments: {} };
+assert.deepEqual(drawBuild(61500), initialCluster, "replacing portrait data within the same death event cannot restart it");
+globalThis.devicePixelRatio = 2;
+drawBuild(62000);
+assert.equal(canvas.width, 384); assert.equal(canvas.height, 288);
+delete globalThis.devicePixelRatio;
+drawDeathPortrait(canvas, { slots: [] }, 0);
+imageCalls.length = 0;
+drawDeathPortrait(canvas, { slots: loadout }, 0, { getImage: () => originalSvg, getAttachmentImage: kind => attachmentImages[kind] });
+assert.equal(imageCalls.length, 0, "missing pre-death frame must not reconstruct petals or attachments from post-death slots");
+assert.equal(saves, restores, "all portrait layers restore the shared context");
 
 const game = readFileSync(new URL("../web/src/game.js", import.meta.url), "utf8");
 const ownerHandler = game.slice(game.indexOf("function handleOwnerSnapshot("), game.indexOf("function shouldFadeMissingEntity("));

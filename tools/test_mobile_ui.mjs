@@ -66,7 +66,7 @@ function evaluate(file, exports) {
     .replace(/^import[\s\S]*?from "[^"]+";\r?\n/gm, "").replace(/^export /gm, "");
   return vm.runInNewContext(`${source}\n;({${exports}})`, scope);
 }
-const { createMobileControls, mobileActionBindings, getJoystickVector } = evaluate("mobile_controls.js", "createMobileControls,mobileActionBindings,getJoystickVector");
+const { createMobileControls, mobileActionBindings, getJoystickVector, revealMobileSlot } = evaluate("mobile_controls.js", "createMobileControls,mobileActionBindings,getJoystickVector,revealMobileSlot");
 const operations = [], input = { attacking: false, defending: false,
   setMoveVector() {}, setAttacking(value) { this.attacking = value; }, setDefending(value) { this.defending = value; },
   quickSwapAllSlots: () => operations.push("swap"), toggleBackpack: () => operations.push("inventory"),
@@ -95,7 +95,7 @@ assert.equal(find("mobile-nav"), undefined, "keep the original corner icons, do 
 assert.equal(find("mobile-menu-toggle"), undefined);
 assert.equal(find("mobile-move-hint"), undefined);
 assert.equal(find("mobile-joystick").classList.contains("hidden"), true, "idle joystick must not cover the world");
-assert.equal(Number(document.body.style.getPropertyValue("--mob-scale")), 390 / 678);
+assert.equal(document.body.style.getPropertyValue("--mob-scale"), "", "ui_layout owns geometry");
 assert.deepEqual(Object.keys(mobileActionBindings.touch), ["attack", "defend", "swap"]);
 for (const commands of Object.values(mobileActionBindings.touch)) for (const command of commands) assert.ok(findBuiltinCommand(command));
 emit(button("swap"), "click"); assert.equal(operations.at(-1), "swap");
@@ -144,6 +144,36 @@ assert.ok(Math.abs(Math.hypot(diagonal.x, diagonal.y) - 1) < 1e-9);
 ui.showSlotActions({ title: "Basic", onSwap: () => operations.push("slot-swap"), onRemove: () => operations.push("slot-remove") });
 assert.ok(!find("mobile-slot-menu").classList.contains("hidden"));
 emit(find("mobile-slot-menu").children[2], "click"); assert.equal(operations.at(-1), "slot-remove");
+const slotActions = { title: "Basic", onSwap: () => operations.push("dock-swap"), onRemove: () => operations.push("dock-remove") };
+ui.setBlocked(true); ui.showSlotActions(slotActions);
+assert.ok(find("mobile-slot-menu").classList.contains("hidden"), "other blocking panels cannot open slot actions");
+document.body.classList.add("mobile-inventory-open");
+ui.showSlotActions(slotActions);
+assert.ok(!find("mobile-slot-menu").classList.contains("hidden"), "inventory dock can open slot actions while gameplay is blocked");
+ui.setBlocked(true);
+assert.ok(!find("mobile-slot-menu").classList.contains("hidden"), "repeated game ticks leave inventory menu usable");
+const beforeBlockedActions = operations.length;
+emit(canvas, "pointerdown", { pointerId: 41 }); emit(canvas, "pointermove", { pointerId: 41, clientX: 118 });
+emit(button("attack"), "pointerdown", { pointerId: 42 });
+emit(button("defend"), "pointerdown", { pointerId: 43 }); emit(button("swap"), "click");
+assert.equal(ui.hasMovement(), false); assert.equal(input.attacking, false); assert.equal(input.defending, false);
+assert.equal(operations.length, beforeBlockedActions, "inventory exception never enables gameplay actions");
+ui.showSlotActions(slotActions);
+emit(find("mobile-slot-menu").children[1], "click"); assert.equal(operations.at(-1), "dock-swap");
+ui.showSlotActions(slotActions);
+emit(find("mobile-slot-menu").children[2], "click"); assert.equal(operations.at(-1), "dock-remove");
+ui.showSlotActions(slotActions);
+const staleMenuButton = find("mobile-slot-menu").children[2], beforeClose = operations.length;
+ui.closeSlotActions(); ui.closeSlotActions();
+document.body.classList.remove("mobile-inventory-open");
+assert.ok(find("mobile-slot-menu").classList.contains("hidden"));
+assert.equal(find("mobile-slot-menu").children.length, 0, "closing drops old actions");
+assert.equal(find("mobile-controls").classList.contains("menu-open"), false);
+emit(staleMenuButton, "click"); assert.equal(operations.length, beforeClose, "closed menu callback is revoked");
+ui.showSlotActions(slotActions); assert.ok(find("mobile-slot-menu").classList.contains("hidden"));
+ui.setBlocked(false);
+ui.showSlotActions(slotActions); assert.ok(!find("mobile-slot-menu").classList.contains("hidden"), "normal gameplay slot menu remains available");
+ui.closeSlotActions();
 
 // Touch long press is deliberate; moving or pointer cancellation cancels it.
 const { bindTouchLongPress } = evaluate("touch_gestures.js", "bindTouchLongPress");
@@ -155,6 +185,20 @@ emit(slot, "pointerdown", { pointerId: 12 }); emit(slot, "pointercancel", { poin
 emit(slot, "pointerdown", { pointerId: 13 }); runTimers(); assert.equal(holds, 1);
 emit(slot, "pointerup", { pointerId: 13 }); assert.equal(emit(slot, "click").defaultPrevented, true);
 clock += 1100; assert.equal(emit(slot, "click").defaultPrevented, undefined);
+for (const [clientX, clientY] of [[100, 450], [80, 470], [95, 465]]) {
+  emit(slot, "pointerdown", { pointerId: 14 });
+  const move = emit(slot, "pointermove", { pointerId: 14, clientX, clientY });
+  runTimers(); assert.equal(holds, 1, "either scroll axis must cancel long press");
+  assert.equal(move.defaultPrevented, undefined, "native scroll is not intercepted");
+  emit(slot, "pointercancel", { pointerId: 14 });
+}
+const row = { clientWidth: 200, scrollWidth: 640, scrollLeft: 0,
+  getBoundingClientRect: () => ({ left: 60, right: 260 }) };
+const selected = { closest: () => row, getBoundingClientRect: () => ({ left: 638 - row.scrollLeft, right: 700 - row.scrollLeft }) };
+revealMobileSlot(selected); assert.equal(row.scrollLeft, 440, "last selected slot is fully reachable");
+revealMobileSlot(selected); assert.equal(row.scrollLeft, 440, "visible selection does not move the row");
+revealMobileSlot({ closest: () => row, getBoundingClientRect: () => ({ left: -380, right: -318 }) });
+assert.equal(row.scrollLeft, 0, "first slot is reachable without moving page vertically");
 
 // Software keyboards resize chrome, never transform the canvas's ancestor.
 window.visualViewport = Object.assign(node(), { height: 844, offsetTop: 0 });
@@ -179,8 +223,11 @@ assert.equal(cssDepth, 0, "mobile stylesheet blocks must be balanced");
 assert.doesNotMatch(readFileSync(new URL("../web/styles.css", import.meta.url), "utf8"), /body\.mobile-ui\s+button\s*\{/,
   "legacy blanket button shrinking must not override the touch targets");
 assert.match(css, /min-width: 44px; min-height: 44px/);
-assert.match(css, /var\(--slot-primary-size\) \* var\(--mob-scale\)/);
-assert.match(css, /var\(--slot-secondary-size\) \* var\(--mob-scale\)/);
+assert.doesNotMatch(css, /--mob-scale/, "no second geometry scale");
+const layoutCss = readFileSync(new URL("../web/layout.css", import.meta.url), "utf8");
+assert.match(layoutCss, /touch-action: pan-x;/);
+assert.match(layoutCss, /overflow: auto; touch-action: pan-x pan-y/);
+assert.match(css, /height: 52px; touch-action: pan-x pan-y/);
 assert.match(css, /grid-template-areas: "attack swap" "attack defend"/);
 assert.match(css, /border: 0; border-radius: 50%; background: rgba\(0, 0, 0, \.32\)/);
 for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {

@@ -198,6 +198,7 @@ class CGameWorld
     const std::string& GetMapPath() const { return m_map_path; }
     std::string GetMapName() const;
     ERarity GetSpawnZoneRarity(const florrbt::Vector2f& pos) const;
+    float GetZoneLuckDifficultyBonus(const FlorrBtMap::Zone& zone) const;
     int GetMobSpawnRarityExcess(const CMobBase& mob) const;
     bool SegmentBlockedByWall(florrbt::Vector2f start, florrbt::Vector2f end) const;
     bool CircleBlockedByWall(florrbt::Vector2f center, float radius, EWallQuery mask = EWallQuery::All) const;
@@ -219,6 +220,7 @@ class CGameWorld
 
   private:
     friend class CWorldTransfer;
+    friend class CPlayerLifecycleService;
     friend class CServerTestAccess;
     bool m_transition_active = false;
     bool m_tick_active = false;

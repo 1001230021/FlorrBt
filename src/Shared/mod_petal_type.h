@@ -8,7 +8,7 @@
 // 每项须在下方名称清单中登记，注册器拒绝未命名的 ID。
 
 inline constexpr int kModPetalTypeBase = 68;
-inline constexpr int kPetalIdCapacity = 128;
+inline constexpr int kPetalIdCapacity = 156;
 
 enum class EModPetalType : int
 {

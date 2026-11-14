@@ -3,7 +3,17 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { createMapChunkCache } from "../web/src/map_chunk_cache.js";
+import { createMapChunkCache, getMapRasterBounds } from "../web/src/map_chunk_cache.js";
+import * as geometry from "../web/src/map_geometry.js";
+import { createMapResourceCache } from "../web/src/map_resources.js";
+import { sceneRasterBudget } from "../web/src/raster_budget.js";
+async function runPreparation(work,{valid=()=>true}={}) {
+  if(typeof work==='function')return valid()?work():undefined;
+  let step=work.next();
+  while(!step.done && valid())step=work.next(await step.value);
+  if(!valid()){work.return?.();return;}
+  return step.value;
+}
 import { mapLayerRole, defaultPlayerLightRadius, shortcutReveal } from "../web/src/terrain_rules.js";
 import { flagShortcut, flagDead } from "../web/src/game_ids.js";
 import { drawRasterImage } from "../web/src/map_raster_geometry.js";
@@ -63,7 +73,9 @@ const source = readFileSync(new URL("../web/src/map_renderer.js", import.meta.ur
   .replace(/^import[\s\S]*?from "[^"]+";\r?\n/gm, "").replace(/^export /gm, "");
 const state = { map: null, mapLoadToken: 0, mapLoadPromise: null, mapLoadPath: "", ownerEntityId: 7,
   entities: new Map(), camera: { x: 384, y: 128 }, canvasWidth: 512, canvasHeight: 256, dpr: 1 };
-const scope = { createMapChunkCache, mapLayerRole, shortcutReveal, drawRasterImage, appState: state, dom: { ctx: target.getContext() },
+const scope = { ...geometry, AbortController, sceneRasterBudget, getMapRasterBounds,
+  enqueuePreparation:runPreparation,prepareMapGeometry:input=>runPreparation(geometry.deriveMapSteps(input)),
+  createMapChunkCache:options=>createMapChunkCache({...options,enqueue:runPreparation}), mapLayerRole, shortcutReveal, drawRasterImage, appState: state, dom: { ctx: target.getContext() },
   clientRuntimeConfig: { minimapTileSubdivisions: 2, minimapTextureSampleSizePx: 4,
     minimapTextureCoverageThreshold: 0.002, minimapCollisionSamplesPerAxis: 2, minimapCollisionCoverageThreshold: 0.08 },
   clamp: (value, lo, hi) => Math.max(lo, Math.min(hi, value)), t: key => key,
@@ -72,6 +84,7 @@ const scope = { createMapChunkCache, mapLayerRole, shortcutReveal, drawRasterIma
   whenVisualReady: async () => true,
   fetch: async path => ({ ok: resources.has(path), status: 404, json: async () => structuredClone(resources.get(path)) }),
 };
+scope.loadMapResource=createMapResourceCache({fetcher:scope.fetch}).load;
 const { createMapRenderer } = vm.runInNewContext(`${source}\n;({createMapRenderer})`, scope);
 const errors = [];
 const renderer = createMapRenderer({ state, ctx: target.getContext(), worldScale: () => 1,
@@ -81,6 +94,7 @@ globalThis.requestAnimationFrame = fn => scheduled.push(fn);
 try {
   const map = await renderer.loadMap("shortcuts");
   assert.ok(map, JSON.stringify(errors));
+  await map.geometryReadyPromise;
   assert.equal(map.collisionWalls.length, 1, "visual cover must not generate a second solid wall");
   assert.equal(map.collisionWalls[0].shortcut, true);
   assert.equal(map.renderLayers.length, 1);
@@ -124,7 +138,9 @@ try {
   renderer.applyTerrainDelta(1, 0, 1, 127);
   renderer.drawShortcutSurface(1003);
   assert(target.getContext().commands.length > emptyDraws, "terrain edits update the sparse coverage index");
+  await map.backgroundReady;
+  const overviews=map.overlayPasses.map(pass=>pass.overviewCanvas).filter(Boolean);
   renderer.dispose();
-  for (const pass of map.overlayPasses) assert.equal(pass.overviewCanvas.width, 0);
+  for (const canvas of overviews) assert.equal(canvas.width, 0);
 } finally { globalThis.requestAnimationFrame = previousAnimationFrame; }
 console.log("PASS quarter-tile outlines, layer roles, authoritative movement boundary, independent alpha masks, base light radius, scene identity and cache lifetime");

@@ -52,6 +52,46 @@ enum class EMobType : int
     Jellyfish,
     MagicFirefly,
     FireflyLarva,
+    Cactus = 45,
+    Centipede = 46,
+    EvilCentipede = 47,
+    DesertCentipede = 48,
+    Square = 49,
+    DarkLadybug = 50,
+    YellowLadybug = 51,
+    Scorpion = 52,
+    FireAntBurrow = 53,
+    Shell = 54,
+    Starfish = 55,
+    Digger = 56,
+    Sponge = 57,
+    Leech = 58,
+    Fly = 59,
+    Leafbug = 60,
+    Mantis = 61,
+    TermiteMound = 62,
+    Bush = 63,
+    Roach = 70,
+    Moth = 71,
+    HelBeetle = 72,
+    Wasp = 73,
+    HelSpider = 74,
+    HelCentipede = 75,
+    HelWasp = 76,
+    NazarBeetle = 77,
+    MechaWasp = 78,
+    MechaSpider = 79,
+    GoldenLeafbug = 81,
+    MechaCrab = 82,
+    PharaohBeetle = 83,
+    Tomb = 84,
+    Silverfish = 85,
+    Garbage = 86,
+    DiverAnt = 87,
+    Ghost = 88,
+    SummonedMummy = 89,
+    SummonedSandstorm = 90,
+
 };
 
 using MobType = EMobType;
@@ -59,26 +99,30 @@ using MobType = EMobType;
 // 玩法专属 ID 映射到基础类型之外的共享编号空间。
 constexpr EMobType ToMobType(EModMobType type) { return static_cast<EMobType>(type); }
 
-inline constexpr std::array<std::string_view, 45> mob_type_names = {
-    "None",          "Beetle",        "Gambler",        "NormalLadybug",  "MechaFlower",    "NormalFlower",
-    "PlayerFlower",  "SoldierAnt",    "SoldierFireAnt", "SoldierTermite", "SummonedBeetle", "SummonedSoldierAnt",
-    "BandageBeetle", "Bee",           "Hornet",         "BumbleBee",      "Rock",           "BabyAnt",
-    "WorkerAnt",     "QueenAnt",      "AntHole",        "Spider",         "Sandstorm",      "Dummy",
-    "Dandelion",     "AntEgg",        "FireAntEgg",     "TermiteEgg",     "QueenAntEgg",    "QueenFireAntEgg",
-    "BabyFireAnt",   "WorkerFireAnt", "FireQueenAnt",   "BabyTermite",    "WorkerTermite",  "TermiteOvermind",
-    "LeafPiece",     "LeafcutterSoldier", "Titan",      "Firefly",        "Bubble",       "Crab",
-    "Jellyfish",      "MagicFirefly", "FireflyLarva",
+inline constexpr std::array<std::string_view, 91> mob_type_names = {
+    "None", "Beetle", "Gambler", "NormalLadybug", "MechaFlower", "NormalFlower", "PlayerFlower", "SoldierAnt",
+    "SoldierFireAnt", "SoldierTermite", "SummonedBeetle", "SummonedSoldierAnt", "BandageBeetle", "Bee", "Hornet", "BumbleBee",
+    "Rock", "BabyAnt", "WorkerAnt", "QueenAnt", "AntHole", "Spider", "Sandstorm", "Dummy",
+    "Dandelion", "AntEgg", "FireAntEgg", "TermiteEgg", "QueenAntEgg", "QueenFireAntEgg", "BabyFireAnt", "WorkerFireAnt",
+    "FireQueenAnt", "BabyTermite", "WorkerTermite", "TermiteOvermind", "LeafPiece", "LeafcutterSoldier", "Titan", "Firefly",
+    "Bubble", "Crab", "Jellyfish", "MagicFirefly", "FireflyLarva", "Cactus", "Centipede", "EvilCentipede",
+    "DesertCentipede", "Square", "DarkLadybug", "YellowLadybug", "Scorpion", "FireAntBurrow", "Shell", "Starfish",
+    "Digger", "Sponge", "Leech", "Fly", "Leafbug", "Mantis", "TermiteMound", "Bush",
+    "None", "None", "None", "None", "None", "None", "Roach", "Moth",
+    "HelBeetle", "Wasp", "HelSpider", "HelCentipede", "HelWasp", "NazarBeetle", "MechaWasp", "MechaSpider",
+    "None", "GoldenLeafbug", "MechaCrab", "PharaohBeetle", "Tomb", "Silverfish", "Garbage", "DiverAnt",
+    "Ghost", "SummonedMummy", "SummonedSandstorm",
 };
 
-static_assert(static_cast<size_t>(EMobType::FireflyLarva) + 1 == mob_type_names.size(),
+static_assert(static_cast<size_t>(EMobType::SummonedSandstorm) + 1 == mob_type_names.size(),
               "mob type names must stay aligned with EMobType");
-static_assert(mob_type_names.size() <= static_cast<size_t>(kModMobTypeBase),
-              "native mob ids grew into the reserved mod range");
+static_assert(mob_type_names.size() <= 91,
+              "native mob ids grew into the reserved network entity range");
 
 inline std::string_view GetMobTypeName(EMobType type)
 {
     size_t index = static_cast<size_t>(type);
-    if (index < mob_type_names.size()) return mob_type_names[index];
+    if (index < mob_type_names.size() && (index == 0 || mob_type_names[index] != "None")) return mob_type_names[index];
     const std::string_view mod_name = GetModMobTypeName(static_cast<int>(index));
     return mod_name.empty() ? "UnknownMob" : mod_name;
 }
@@ -89,7 +133,7 @@ inline std::string_view GetMobTypeName(uint8_t type) { return GetMobTypeName(sta
 inline bool IsKnownMobTypeId(int value)
 {
     if (value <= static_cast<int>(EMobType::None) || value >= kMobIdCapacity) return false;
-    if (static_cast<size_t>(value) < mob_type_names.size()) return true;
+    if (static_cast<size_t>(value) < mob_type_names.size() && mob_type_names[static_cast<size_t>(value)] != "None") return true;
     return !GetModMobTypeName(value).empty();
 }
 

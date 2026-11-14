@@ -1,22 +1,27 @@
 import { PETAL_IDS } from './generated_ids.js';
 import { loadVisualImage } from './visual_assets.js';
 import { createMenuPetalField } from './menu_petal_motion.js';
+import { sceneRasterBudget } from './raster_budget.js';
 
 // 菜单装饰复用草地和花瓣素材，只由现有渲染循环驱动，不创建游戏实体。
 export function createMenuBackdrop({ getPetalImage, isEnabled = () => true }) {
   const icons = new Map();
   const field = createMenuPetalField();
   let ground = null, pattern = null, patternScale = 0, previous = 0;
+  const groundBudgetKey={};
 
   function grass(context, scale) {
     ground ??= [0, 1, 2, 3].map(index => loadVisualImage(`/data/tiles/grass_c_${index}.svg`));
     if (!pattern && ground.every(image => image.visualState === 'ready')) {
+      if(!sceneRasterBudget.makeRoom(1024*1024*4))return null;
       const tile = document.createElement('canvas'); tile.width = tile.height = 1024;
       const drawing = tile.getContext('2d');
       if (!drawing) return null;
       ground.forEach((image, index) => drawing.drawImage(image, (index % 2) * 512, Math.floor(index / 2) * 512, 512, 512));
+      if(!sceneRasterBudget.store(groundBudgetKey,1024*1024*4,()=>{tile.width=tile.height=0;pattern=null;patternScale=0;})){tile.width=tile.height=0;return null;}
       pattern = context.createPattern(tile, 'repeat');
     }
+    if(pattern)sceneRasterBudget.touch(groundBudgetKey);
     if (pattern && patternScale !== scale) {
       pattern.setTransform(new DOMMatrix().scale(scale)); patternScale = scale;
     }
@@ -28,20 +33,25 @@ export function createMenuBackdrop({ getPetalImage, isEnabled = () => true }) {
     if (!icons.has(key)) icons.set(key, { image: getPetalImage(type, rarity), raster: null });
     const entry = icons.get(key);
     if (!entry.raster && entry.image?.visualState === 'ready') {
+      if(!sceneRasterBudget.makeRoom(192*192*4))return null;
       const raster = document.createElement('canvas'); raster.width = raster.height = 192;
       const drawing = raster.getContext('2d');
       if (!drawing) return null;
-      drawing.drawImage(entry.image, 0, 0, 192, 192); entry.raster = raster;
+      drawing.drawImage(entry.image, 0, 0, 192, 192);
+      if(!sceneRasterBudget.store(entry,192*192*4,()=>{raster.width=raster.height=0;entry.raster=null;})){raster.width=raster.height=0;return null;}
+      entry.raster = raster;
     }
+    if(entry.raster)sceneRasterBudget.touch(entry);
     return entry.raster;
   }
 
   return {
     setInventory(items) {
       field.setInventory(items);
-      if (!field.particles.length) icons.clear();
+      if (!field.particles.length) {for(const entry of icons.values())sceneRasterBudget.remove(entry);icons.clear();}
     },
     draw(context, { width, height, dpr, scale, now }) {
+      sceneRasterBudget.beginFrame(now);
       const dt = previous ? Math.min(.1, Math.max(0, (now - previous) / 1000)) : 0;
       previous = now;
       field.step(dt, { width, height, scale, enabled: isEnabled() });
@@ -61,7 +71,7 @@ export function createMenuBackdrop({ getPetalImage, isEnabled = () => true }) {
         context.globalAlpha = petal.alpha;
         context.drawImage(image, -size / 2, -size / 2, size, size); context.restore();
       }
-      for (const key of icons.keys()) if (!liveKeys.has(key)) icons.delete(key);
+      for (const key of icons.keys()) if (!liveKeys.has(key)) {sceneRasterBudget.remove(icons.get(key));icons.delete(key);}
       context.restore();
     },
   };

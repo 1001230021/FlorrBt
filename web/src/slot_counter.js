@@ -18,8 +18,8 @@ export function getSlotCounter(slot, runtime, kind) {
   // 旧服务器曾将闪电接触累计当作 Counter，该值不属于可展示资源。
   if (slot.petalType === PETAL_IDS.lightning) return null;
   const sameSlot = kind === "primary" && runtime?.petalType === slot.petalType && runtime?.rarity === slot.rarity;
-  const counterType = slot.petalType === PETAL_IDS.battery || slot.petalType === PETAL_IDS.linker;
-  if (sameSlot && runtime.visualType === PetalSlotVisualType.Counter) {
+  const counterType = [PETAL_IDS.battery, PETAL_IDS.linker, PETAL_IDS.sponge, PETAL_IDS.root, PETAL_IDS.totem].includes(slot.petalType);
+  if (sameSlot && [PetalSlotVisualType.Counter, PetalSlotVisualType.CounterFloat].includes(runtime.visualType)) {
     return (runtime.copies || []).reduce((total, copy) =>
       total + (!runtime.banned && !copy.loading && Number.isFinite(copy.visual)
         ? Math.max(0, Math.floor(copy.visual)) : 0), 0);

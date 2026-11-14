@@ -312,5 +312,6 @@ void CPlayerController::TryManualAttack(CMobBase* mob)
         mob->FacingAngle() = std::atan2(m_aim_dir.y, m_aim_dir.x);
         mob->HasFacing() = true;
     }
-    attackable->TryAttack(nullptr);
+    const auto direction = m_has_aim_dir ? m_aim_dir : florrbt::Vector2f{std::cos(mob->FacingAngle()), std::sin(mob->FacingAngle())};
+    attackable->TryAttackInDirection(direction);
 }

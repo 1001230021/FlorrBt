@@ -1,0 +1,956 @@
+{
+  "version": 1,
+  "modifiers": [
+    {
+      "id": "night",
+      "when": {
+        "time": {
+          "from": "18:00",
+          "until": "06:00",
+          "fade_minutes": 30
+        }
+      },
+      "density_multiplier": 1.0,
+      "weight_multipliers": {
+        "spider": 1.4,
+        "hornet": 1.15,
+        "soldier_ant": 1.2,
+        "worker_ant": 1.2,
+        "baby_ant": 1.2,
+        "bee": 0,
+        "bumble_bee": 0
+      }
+    },
+    {
+      "id": "cloudy_firefly",
+      "when": {
+        "weather": [
+          "cloudy"
+        ]
+      },
+      "add": [
+        {
+          "mob": "firefly",
+          "weight": 0.15
+        }
+      ]
+    },
+    {
+      "id": "dusk_fireflies",
+      "when": {
+        "time": {
+          "from": "17:00",
+          "until": "20:30",
+          "fade_minutes": 75
+        }
+      },
+      "add": [
+        {
+          "mob": "firefly",
+          "weight": 0.1
+        }
+      ]
+    },
+    {
+      "id": "night_fireflies",
+      "when": {
+        "time": {
+          "from": "19:30",
+          "until": "05:30",
+          "fade_minutes": 60
+        }
+      },
+      "add": [
+        {
+          "mob": "firefly",
+          "weight": 0.5
+        }
+      ]
+    },
+    {
+      "id": "rain",
+      "when": {
+        "weather": [
+          "rain"
+        ]
+      },
+      "density_multiplier": 0.9,
+      "difficulty_offset": 2,
+      "weight_multipliers": {
+        "bee": 0.1,
+        "bumble_bee": 0.2,
+        "hornet": 0.45,
+        "normal_ladybug": 0.4,
+        "spider": 1.55,
+        "ant_hole": 1.15,
+        "worker_ant": 1.3,
+        "soldier_ant": 1.3
+      }
+    },
+    {
+      "id": "fog",
+      "when": {
+        "weather": [
+          "fog"
+        ]
+      },
+      "difficulty_offset": 1,
+      "weight_multipliers": {
+        "spider": 1.25,
+        "hornet": 1.15
+      },
+      "add": [
+        {
+          "mob": "firefly",
+          "weight": 0.1
+        }
+      ]
+    }
+  ],
+  "profiles": {
+    "garden_mixed_no_hornet": {
+      "base_pool": [
+        {
+          "mob": "normal_ladybug",
+          "weight": 0.15
+        },
+        {
+          "mob": "spider",
+          "weight": 0.15
+        },
+        {
+          "mob": "bee",
+          "weight": 0.15
+        },
+        {
+          "mob": "bumble_bee",
+          "weight": 0.15
+        },
+        {
+          "mob": "soldier_ant",
+          "weight": 0.1
+        },
+        {
+          "mob": "worker_ant",
+          "weight": 0.1
+        },
+        {
+          "mob": "baby_ant",
+          "weight": 0.1
+        },
+        {
+          "mob": "rock",
+          "weight": 0.034
+        },
+        {
+          "mob": "ant_hole",
+          "weight": 0.033
+        },
+        {
+          "mob": "dandelion",
+          "weight": 0.033
+        }
+      ]
+    },
+    "garden_hornet_flight": {
+      "base_pool": [
+        {
+          "mob": "MechaWasp",
+          "weight": 14
+        },
+        {
+          "mob": "MechaSpider",
+          "weight": 14
+        },
+        {
+          "mob": "MechaCrab",
+          "weight": 8
+        }
+      ],
+      "modifiers": [
+        {
+          "id": "fbt_expansion_habitat",
+          "disable": [
+            "firefly"
+          ],
+          "difficulty_offset": 20,
+          "density_multiplier": 1
+        }
+      ]
+    },
+    "garden_mixed": {
+      "base_pool": [
+        {
+          "mob": "normal_ladybug",
+          "weight": 0.12
+        },
+        {
+          "mob": "spider",
+          "weight": 0.12
+        },
+        {
+          "mob": "bee",
+          "weight": 0.12
+        },
+        {
+          "mob": "bumble_bee",
+          "weight": 0.12
+        },
+        {
+          "mob": "hornet",
+          "weight": 0.12
+        },
+        {
+          "mob": "soldier_ant",
+          "weight": 0.1
+        },
+        {
+          "mob": "worker_ant",
+          "weight": 0.1
+        },
+        {
+          "mob": "baby_ant",
+          "weight": 0.1
+        },
+        {
+          "mob": "rock",
+          "weight": 0.034
+        },
+        {
+          "mob": "ant_hole",
+          "weight": 0.033
+        },
+        {
+          "mob": "dandelion",
+          "weight": 0.033
+        }
+      ]
+    },
+    "garden_rock_nest": {
+      "base_pool": [
+        {
+          "mob": "Cactus",
+          "weight": 22
+        },
+        {
+          "mob": "DesertCentipede",
+          "weight": 12
+        },
+        {
+          "mob": "Scorpion",
+          "weight": 8
+        },
+        {
+          "mob": "Sandstorm",
+          "weight": 6
+        },
+        {
+          "mob": "FireAntBurrow",
+          "weight": 3
+        },
+        {
+          "mob": "BandageBeetle",
+          "weight": 5
+        },
+        {
+          "mob": "Beetle",
+          "weight": 12
+        },
+        {
+          "mob": "Square",
+          "weight": 0.05
+        }
+      ],
+      "modifiers": [
+        {
+          "id": "fbt_expansion_habitat",
+          "disable": [
+            "firefly"
+          ]
+        }
+      ]
+    },
+    "garden_rocky_mixed": {
+      "base_pool": [
+        {
+          "mob": "Centipede",
+          "weight": 10
+        },
+        {
+          "mob": "DarkLadybug",
+          "weight": 6
+        },
+        {
+          "mob": "YellowLadybug",
+          "weight": 2
+        },
+        {
+          "mob": "Square",
+          "weight": 0.05
+        },
+        {
+          "mob": "Moth",
+          "weight": 5
+        },
+        {
+          "mob": "Wasp",
+          "weight": 2
+        },
+        {
+          "mob": "NormalLadybug",
+          "weight": 20
+        },
+        {
+          "mob": "SoldierAnt",
+          "weight": 15
+        },
+        {
+          "mob": "Beetle",
+          "weight": 10
+        }
+      ],
+      "modifiers": [
+        {
+          "id": "fbt_expansion_habitat",
+          "disable": [
+            "firefly"
+          ]
+        }
+      ]
+    },
+    "garden_meadow": {
+      "base_pool": [
+        {
+          "mob": "Leafbug",
+          "weight": 18
+        },
+        {
+          "mob": "Mantis",
+          "weight": 10
+        },
+        {
+          "mob": "TermiteMound",
+          "weight": 2
+        },
+        {
+          "mob": "Bush",
+          "weight": 18
+        },
+        {
+          "mob": "GoldenLeafbug",
+          "weight": 1
+        },
+        {
+          "mob": "Centipede",
+          "weight": 10
+        },
+        {
+          "mob": "Moth",
+          "weight": 7
+        },
+        {
+          "mob": "Square",
+          "weight": 0.05
+        }
+      ],
+      "modifiers": [
+        {
+          "id": "fbt_expansion_habitat",
+          "disable": [
+            "firefly"
+          ]
+        }
+      ]
+    },
+    "garden_ant_hole_colony": {
+      "base_pool": [
+        {
+          "mob": "Leech",
+          "weight": 12
+        },
+        {
+          "mob": "Fly",
+          "weight": 18
+        },
+        {
+          "mob": "Roach",
+          "weight": 18
+        },
+        {
+          "mob": "Garbage",
+          "weight": 10
+        },
+        {
+          "mob": "EvilCentipede",
+          "weight": 5
+        },
+        {
+          "mob": "Square",
+          "weight": 0.05
+        }
+      ],
+      "modifiers": [
+        {
+          "id": "fbt_expansion_habitat",
+          "disable": [
+            "firefly"
+          ]
+        }
+      ]
+    },
+    "garden_ant_colony": {
+      "base_pool": [
+        {
+          "mob": "Shell",
+          "weight": 18
+        },
+        {
+          "mob": "Starfish",
+          "weight": 18
+        },
+        {
+          "mob": "Sponge",
+          "weight": 14
+        },
+        {
+          "mob": "Crab",
+          "weight": 12
+        },
+        {
+          "mob": "Jellyfish",
+          "weight": 8
+        },
+        {
+          "mob": "Digger",
+          "weight": 4
+        },
+        {
+          "mob": "DiverAnt",
+          "weight": 3
+        },
+        {
+          "mob": "Bubble",
+          "weight": 8
+        },
+        {
+          "mob": "Square",
+          "weight": 0.05
+        }
+      ],
+      "modifiers": [
+        {
+          "id": "fbt_expansion_habitat",
+          "disable": [
+            "firefly"
+          ]
+        }
+      ]
+    },
+    "garden_rock_dandelion": {
+      "base_pool": [
+        {
+          "mob": "HelBeetle",
+          "weight": 12
+        },
+        {
+          "mob": "HelSpider",
+          "weight": 8
+        },
+        {
+          "mob": "HelCentipede",
+          "weight": 6
+        },
+        {
+          "mob": "HelWasp",
+          "weight": 4
+        },
+        {
+          "mob": "NazarBeetle",
+          "weight": 5
+        },
+        {
+          "mob": "Ghost",
+          "weight": 5
+        },
+        {
+          "mob": "Square",
+          "weight": 0.05
+        },
+        {
+          "mob": "PharaohBeetle",
+          "weight": 4
+        },
+        {
+          "mob": "Tomb",
+          "weight": 8
+        },
+        {
+          "mob": "Silverfish",
+          "weight": 16
+        },
+        {
+          "mob": "BandageBeetle",
+          "weight": 12
+        }
+      ],
+      "modifiers": [
+        {
+          "id": "fbt_expansion_habitat",
+          "disable": [
+            "firefly"
+          ],
+          "difficulty_offset": 15,
+          "density_multiplier": 0.35
+        }
+      ]
+    },
+    "garden_pollinator": {
+      "base_pool": [
+        {
+          "mob": "bee",
+          "weight": 0.35
+        },
+        {
+          "mob": "bumble_bee",
+          "weight": 0.35
+        },
+        {
+          "mob": "hornet",
+          "weight": 0.1
+        },
+        {
+          "mob": "rock",
+          "weight": 0.1
+        },
+        {
+          "mob": "dandelion",
+          "weight": 0.1
+        }
+      ]
+    },
+    "garden_spider_den": {
+      "base_pool": [
+        {
+          "mob": "normal_ladybug",
+          "weight": 0.06
+        },
+        {
+          "mob": "spider",
+          "weight": 0.55
+        },
+        {
+          "mob": "bee",
+          "weight": 0.06
+        },
+        {
+          "mob": "bumble_bee",
+          "weight": 0.06
+        },
+        {
+          "mob": "hornet",
+          "weight": 0.06
+        },
+        {
+          "mob": "soldier_ant",
+          "weight": 0.04
+        },
+        {
+          "mob": "worker_ant",
+          "weight": 0.04
+        },
+        {
+          "mob": "baby_ant",
+          "weight": 0.04
+        },
+        {
+          "mob": "rock",
+          "weight": 0.03
+        },
+        {
+          "mob": "ant_hole",
+          "weight": 0.03
+        },
+        {
+          "mob": "dandelion",
+          "weight": 0.03
+        }
+      ]
+    },
+    "expansion_garden_edge": {
+      "base_pool": [
+        {
+          "mob": "Centipede",
+          "weight": 10
+        },
+        {
+          "mob": "DarkLadybug",
+          "weight": 6
+        },
+        {
+          "mob": "YellowLadybug",
+          "weight": 2
+        },
+        {
+          "mob": "Square",
+          "weight": 0.05
+        },
+        {
+          "mob": "Moth",
+          "weight": 5
+        },
+        {
+          "mob": "Wasp",
+          "weight": 2
+        },
+        {
+          "mob": "NormalLadybug",
+          "weight": 20
+        },
+        {
+          "mob": "SoldierAnt",
+          "weight": 15
+        },
+        {
+          "mob": "Beetle",
+          "weight": 10
+        }
+      ],
+      "modifiers": [
+        {
+          "id": "fbt_expansion_habitat",
+          "disable": [
+            "firefly"
+          ]
+        }
+      ]
+    },
+    "expansion_desert": {
+      "base_pool": [
+        {
+          "mob": "Cactus",
+          "weight": 22
+        },
+        {
+          "mob": "DesertCentipede",
+          "weight": 12
+        },
+        {
+          "mob": "Scorpion",
+          "weight": 8
+        },
+        {
+          "mob": "Sandstorm",
+          "weight": 6
+        },
+        {
+          "mob": "FireAntBurrow",
+          "weight": 3
+        },
+        {
+          "mob": "BandageBeetle",
+          "weight": 5
+        },
+        {
+          "mob": "Beetle",
+          "weight": 12
+        },
+        {
+          "mob": "Square",
+          "weight": 0.05
+        }
+      ],
+      "modifiers": [
+        {
+          "id": "fbt_expansion_habitat",
+          "disable": [
+            "firefly"
+          ]
+        }
+      ]
+    },
+    "expansion_ocean": {
+      "base_pool": [
+        {
+          "mob": "Shell",
+          "weight": 18
+        },
+        {
+          "mob": "Starfish",
+          "weight": 18
+        },
+        {
+          "mob": "Sponge",
+          "weight": 14
+        },
+        {
+          "mob": "Crab",
+          "weight": 12
+        },
+        {
+          "mob": "Jellyfish",
+          "weight": 8
+        },
+        {
+          "mob": "Digger",
+          "weight": 4
+        },
+        {
+          "mob": "DiverAnt",
+          "weight": 3
+        },
+        {
+          "mob": "Bubble",
+          "weight": 8
+        },
+        {
+          "mob": "Square",
+          "weight": 0.05
+        }
+      ],
+      "modifiers": [
+        {
+          "id": "fbt_expansion_habitat",
+          "disable": [
+            "firefly"
+          ]
+        }
+      ]
+    },
+    "expansion_sewer": {
+      "base_pool": [
+        {
+          "mob": "Leech",
+          "weight": 12
+        },
+        {
+          "mob": "Fly",
+          "weight": 18
+        },
+        {
+          "mob": "Roach",
+          "weight": 18
+        },
+        {
+          "mob": "Garbage",
+          "weight": 10
+        },
+        {
+          "mob": "EvilCentipede",
+          "weight": 5
+        },
+        {
+          "mob": "Square",
+          "weight": 0.05
+        }
+      ],
+      "modifiers": [
+        {
+          "id": "fbt_expansion_habitat",
+          "disable": [
+            "firefly"
+          ]
+        }
+      ]
+    },
+    "expansion_jungle": {
+      "base_pool": [
+        {
+          "mob": "Leafbug",
+          "weight": 18
+        },
+        {
+          "mob": "Mantis",
+          "weight": 10
+        },
+        {
+          "mob": "TermiteMound",
+          "weight": 2
+        },
+        {
+          "mob": "Bush",
+          "weight": 18
+        },
+        {
+          "mob": "GoldenLeafbug",
+          "weight": 1
+        },
+        {
+          "mob": "Centipede",
+          "weight": 10
+        },
+        {
+          "mob": "Moth",
+          "weight": 7
+        },
+        {
+          "mob": "Square",
+          "weight": 0.05
+        }
+      ],
+      "modifiers": [
+        {
+          "id": "fbt_expansion_habitat",
+          "disable": [
+            "firefly"
+          ]
+        }
+      ]
+    },
+    "expansion_hel": {
+      "base_pool": [
+        {
+          "mob": "HelBeetle",
+          "weight": 12
+        },
+        {
+          "mob": "HelSpider",
+          "weight": 8
+        },
+        {
+          "mob": "HelCentipede",
+          "weight": 6
+        },
+        {
+          "mob": "HelWasp",
+          "weight": 4
+        },
+        {
+          "mob": "NazarBeetle",
+          "weight": 5
+        },
+        {
+          "mob": "Ghost",
+          "weight": 5
+        },
+        {
+          "mob": "Square",
+          "weight": 0.05
+        }
+      ],
+      "modifiers": [
+        {
+          "id": "fbt_expansion_habitat",
+          "disable": [
+            "firefly"
+          ],
+          "difficulty_offset": 15,
+          "density_multiplier": 0.35
+        }
+      ]
+    },
+    "expansion_factory": {
+      "base_pool": [
+        {
+          "mob": "MechaWasp",
+          "weight": 14
+        },
+        {
+          "mob": "MechaSpider",
+          "weight": 14
+        },
+        {
+          "mob": "MechaCrab",
+          "weight": 8
+        }
+      ],
+      "modifiers": [
+        {
+          "id": "fbt_expansion_habitat",
+          "disable": [
+            "firefly"
+          ],
+          "difficulty_offset": 20,
+          "density_multiplier": 1
+        }
+      ]
+    },
+    "expansion_pyramid": {
+      "base_pool": [
+        {
+          "mob": "PharaohBeetle",
+          "weight": 4
+        },
+        {
+          "mob": "Tomb",
+          "weight": 8
+        },
+        {
+          "mob": "Silverfish",
+          "weight": 16
+        },
+        {
+          "mob": "BandageBeetle",
+          "weight": 12
+        }
+      ],
+      "modifiers": [
+        {
+          "id": "fbt_expansion_habitat",
+          "disable": [
+            "firefly"
+          ],
+          "difficulty_offset": 15,
+          "density_multiplier": 0.35
+        }
+      ]
+    },
+    "expansion_ruins": {
+      "base_pool": [
+        {
+          "mob": "HelBeetle",
+          "weight": 12
+        },
+        {
+          "mob": "HelSpider",
+          "weight": 8
+        },
+        {
+          "mob": "HelCentipede",
+          "weight": 6
+        },
+        {
+          "mob": "HelWasp",
+          "weight": 4
+        },
+        {
+          "mob": "NazarBeetle",
+          "weight": 5
+        },
+        {
+          "mob": "Ghost",
+          "weight": 5
+        },
+        {
+          "mob": "Square",
+          "weight": 0.05
+        },
+        {
+          "mob": "PharaohBeetle",
+          "weight": 4
+        },
+        {
+          "mob": "Tomb",
+          "weight": 8
+        },
+        {
+          "mob": "Silverfish",
+          "weight": 16
+        },
+        {
+          "mob": "BandageBeetle",
+          "weight": 12
+        }
+      ],
+      "modifiers": [
+        {
+          "id": "fbt_expansion_habitat",
+          "disable": [
+            "firefly"
+          ],
+          "difficulty_offset": 15,
+          "density_multiplier": 0.35
+        }
+      ]
+    }
+  }
+}

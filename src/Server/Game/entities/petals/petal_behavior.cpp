@@ -1,4 +1,5 @@
 #include "petals_behavior.h"
+#include "expansion_petals.h"
 
 bool RegisterPetals(std::string& error)
 {
@@ -89,5 +90,6 @@ bool RegisterPetals(std::string& error)
     RegisterModPetalDefinition<EModPetalType::MagicLightning, CMagicLightningBehavior>();
     RegisterModPetalDefinition<EModPetalType::MagicCactus, CMagicCactusBehavior>();
 
+    RegisterExpansionPetals();
     return registry.Finalize(error);
 }

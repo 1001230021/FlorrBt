@@ -1,7 +1,7 @@
 import { state } from "./app_context.js";
 import { sceneRasterBudget } from "./raster_budget.js";
-import { recordRenderPreparationCost } from "./render_timing.js";
 import { requestRedraw } from "./render_invalidate.js";
+import { enqueuePreparation } from "./preparation_queue.js";
 
 // SVG 按设备像素尺寸分桶缓存到画布，避免每实体每帧重新栅格化。
 // 桶按 1.25 倍递增并向上取整，绘制只轻微缩小。
@@ -12,8 +12,7 @@ const minBucketPx = 8;
 const bucketLogRatio = Math.log(1.25);
 const pixelBuckets = new Uint16Array(maxBucketPx + 1);
 const pendingRasters = new Map();
-const rasterJobs = [];
-let rasterPumpScheduled = false;
+let pendingRasterCount = 0;
 
 // 场景提供共用帧标记，避免每次绘制及缓存访问都读取时钟。
 export function setSpriteRasterFrameTime(now = performance.now()) {
@@ -46,12 +45,17 @@ export function drawSpriteImage(ctx, image, dx, dy, dw, dh) {
     typeof HTMLImageElement !== "undefined" &&
     image instanceof HTMLImageElement
   ) {
+    const transform=typeof ctx.getTransform==='function'?ctx.getTransform():null;
+    const fallback=state.dpr||1;
+    const scaleX=transform?Math.hypot(transform.a,transform.b):fallback;
+    const scaleY=transform?Math.hypot(transform.c,transform.d):fallback;
+    if(!Number.isFinite(scaleX)||!Number.isFinite(scaleY)||scaleX<=0||scaleY<=0)return;
     // 超大尺寸使用矢量源，避免拉伸有限尺寸缓存造成模糊。
-    if (Math.max(dw, dh) * (state.dpr || 1) > maxBucketPx && !whiteTintActive) {
+    if (Math.max(dw*scaleX, dh*scaleY) > maxBucketPx && !whiteTintActive) {
       ctx.drawImage(image, dx, dy, dw, dh);
       return;
     }
-    const entry = rasterizedSprite(image, dw, dh);
+    const entry = rasterizedSprite(image, dw, dh, false, scaleX, scaleY);
     if (entry) {
       const source = whiteTintActive
         ? whiteVariantForEntry(entry) || entry.canvas
@@ -73,7 +77,7 @@ export function drawSpriteImage(ctx, image, dx, dy, dw, dh) {
   ctx.drawImage(image, dx, dy, dw, dh);
 }
 
-function rasterizedSprite(image, dw, dh, prepare = false) {
+function rasterizedSprite(image, dw, dh, prepare = false, scaleX=state.dpr||1, scaleY=scaleX) {
   if (!image.complete || image.naturalWidth <= 0) return null;
 
   let cached = spriteRasterCache.get(image);
@@ -88,14 +92,13 @@ function rasterizedSprite(image, dw, dh, prepare = false) {
     spriteRasterCache.set(image, cached);
   }
 
-  const dpr = state.dpr || 1;
-  const bucketW = bucketPx(dw * dpr);
-  const bucketH = bucketPx(dh * dpr);
+  const bucketW = bucketPx(dw * scaleX);
+  const bucketH = bucketPx(dh * scaleY);
   const key = bucketW * 100000 + bucketH;
   let entry = cached.buckets.get(key);
   if (!entry) {
     if (!prepare) {
-      queueSpriteRaster(image, dw, dh, key, src);
+      queueSpriteRaster(image, dw, dh, key, src, scaleX, scaleY);
       // 缩小时可复用更清晰缓存等待目标桶，不能放大粗糙缓存或漏绘。
       let fallback = null;
       for (const candidate of cached.buckets.values()) {
@@ -105,17 +108,20 @@ function rasterizedSprite(image, dw, dh, prepare = false) {
       if (fallback) { sceneRasterBudget.touch(fallback); return fallback; }
       return null; // 位图就绪前直接绘制已解码矢量图。
     }
+    const bytes = bucketW * bucketH * 4;
+    if (!sceneRasterBudget.makeRoom(bytes)) return null;
     const canvas = document.createElement("canvas");
     canvas.width = bucketW;
     canvas.height = bucketH;
     const context = canvas.getContext("2d");
-    if (!context) return null;
+    if (!context) { canvas.width = canvas.height = 0; return null; }
     try {
       context.drawImage(image, 0, 0, bucketW, bucketH);
     } catch {
+      canvas.width = canvas.height = 0;
       return null;
     }
-    entry = { canvas, white: null, bytes: bucketW * bucketH * 4 };
+    entry = { canvas, white: null, bytes };
     const owner = cached, created = entry;
     if (!sceneRasterBudget.store(entry, entry.bytes, () => {
       if (created.white) sceneRasterBudget.remove(created.white);
@@ -134,61 +140,65 @@ function rasterizedSprite(image, dw, dh, prepare = false) {
   return entry;
 }
 
-function queueSpriteRaster(image, dw, dh, key, src) {
+function queueSpriteRaster(image, dw, dh, key, src, scaleX, scaleY) {
   let pending = pendingRasters.get(image);
   const existing = pending?.get(key);
-  if (existing) { existing.frame = sceneRasterBudget.frame; return; }
-  if (rasterJobs.length >= 128) return;
-  if (!pending) { pending = new Map(); pendingRasters.set(image, pending); }
-  const job = { image, dw, dh, key, src, frame: sceneRasterBudget.frame };
-  pending.set(key, job); rasterJobs.push(job);
-  scheduleRasterPump();
-}
-
-function scheduleRasterPump() {
-  if (rasterPumpScheduled || !rasterJobs.length) return;
-  rasterPumpScheduled = true;
-  requestAnimationFrame(now => {
-    rasterPumpScheduled = false;
-    sceneRasterBudget.beginFrame(now);
-    const start = performance.now();
-    let count = 0;
-    while (rasterJobs.length && count < 2 && performance.now() - start < 1.5) {
-      const job = rasterJobs.shift(), pending = pendingRasters.get(job.image);
-      pending?.delete(job.key);
-      if (!pending?.size) pendingRasters.delete(job.image);
-      if (sceneRasterBudget.frame - job.frame > 3 || (job.image.currentSrc || job.image.src || "") !== job.src) continue;
-      rasterizedSprite(job.image, job.dw, job.dh, true);
-      count++;
-    }
-    recordRenderPreparationCost(performance.now() - start);
-    if (count) requestRedraw();
-    scheduleRasterPump();
-  });
-}
-
-export async function primeSpriteRasters(images) {
-  let started = performance.now();
-  for (const image of images) {
-    if (!image?.complete || !image.naturalWidth || image.failed) continue;
-    rasterizedSprite(image, 64, 64, true);
-    if (performance.now() - started >= 1.5) {
-      await new Promise(resolve => setTimeout(resolve, 0));
-      started = performance.now();
-    }
+  const dpr = state.dpr || 1;
+  if (existing) {
+    // The same pixel bucket can be requested at a new zoom/DPR or image URL.
+    // Keep one queued job, using the most recent visible request.
+    Object.assign(existing, { dw, dh, src, dpr, scaleX, scaleY, frame: sceneRasterBudget.frame });
+    return;
   }
+  if (pendingRasterCount >= 128) return;
+  if (!pending) { pending = new Map(); pendingRasters.set(image, pending); }
+  const job = { image, dw, dh, key, src, dpr, scaleX, scaleY, frame: sceneRasterBudget.frame };
+  pending.set(key, job);
+  pendingRasterCount++;
+  const finish = () => {
+    if (pending.get(key) !== job) return;
+    pending.delete(key);
+    if (!pending.size) pendingRasters.delete(image);
+    pendingRasterCount--;
+  };
+  enqueuePreparation((function* () {
+    try { prepareSpriteRaster(job.image, job.dw, job.dh, job.scaleX, job.scaleY); }
+    finally { finish(); }
+  })(), {
+    priority: 2,
+    valid: () => sceneRasterBudget.frame - job.frame <= 3 &&
+      (state.dpr || 1) === job.dpr && (image.currentSrc || image.src || "") === job.src,
+  }).then(finish, finish); // A cancelled iterator may never enter its try/finally.
+}
+
+function prepareSpriteRaster(image, dw, dh, scaleX=state.dpr||1, scaleY=scaleX) {
+  // A single SVG draw is indivisible; the shared queue budgets and records CPU
+  // time between images. Do not record the same preparation time here again.
+  if (rasterizedSprite(image, dw, dh, true, scaleX, scaleY)) requestRedraw();
+}
+
+export function primeSpriteRasters(images) {
+  return enqueuePreparation((function* () {
+    for (const image of images) {
+      if (image?.complete && image.naturalWidth > 0 && !image.failed)
+        prepareSpriteRaster(image, 64, 64);
+      yield;
+    }
+  })(), { priority: -1 });
 }
 
 function whitenedCanvas(source, width, height) {
   if (!(width > 0) || !(height > 0)) return null;
+  if (!sceneRasterBudget.makeRoom(width * height * 4)) return null;
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d");
-  if (!context) return null;
+  if (!context) { canvas.width = canvas.height = 0; return null; }
   try {
     context.drawImage(source, 0, 0, width, height);
   } catch {
+    canvas.width = canvas.height = 0;
     return null;
   }
   context.globalCompositeOperation = "source-in";
@@ -219,6 +229,9 @@ function whiteVariantForSource(source) {
   const width = Math.floor(source.width || source.naturalWidth || 0);
   const height = Math.floor(source.height || source.naturalHeight || 0);
   if (!(width > 0) || !(height > 0)) return null;
+  // A canvas owned by the shared budget is visible too; keep it alive while
+  // making room for the copy, just as rasterizedSprite pins image entries.
+  sceneRasterBudget.touch(source);
   const cached = whiteSourceVariants.get(source);
   if (cached && cached.width === width && cached.height === height) {
     sceneRasterBudget.touch(cached.canvas);

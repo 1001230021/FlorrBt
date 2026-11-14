@@ -1,4 +1,6 @@
 #include "mob.h"
+#include "expansion_mobs.h"
+#include "../../HotReload/snapshot_archive.h"
 #include "../../../Engine/logger.h"
 #include "../../../Shared/game_config.h"
 #include "../../../Shared/circle_contact.h"
@@ -79,7 +81,8 @@ bool SharesMultiSegmentRootHealth(const CMobBase& mob)
 {
     const CMobBase* root = &mob;
     if (const auto* body = dynamic_cast<const IMultiSegmentBodyMob*>(&mob))
-        root = ResolveMultiSegmentRoot(mob.GameWorld(), body->RootHandle());
+        // 根死亡到清理之间仍决定共享血池，不能让体节在这一帧临时恢复独立生命。
+        root = mob.GameWorld() ? dynamic_cast<const CMobBase*>(mob.GameWorld()->ResolveEntity(body->RootHandle())) : nullptr;
     if (!root || !dynamic_cast<const IMultiSegmentRootMob*>(root)) return false;
     const CMobPrototype* prototype = FindMobPrototype(root->GetMobType());
     return prototype && prototype->m_share_segment_health;
@@ -120,7 +123,7 @@ void DetachMultiSegmentBody(CMobBase& body, const SEntityHandle& root_ref, int s
     if (!root_contract) return;
     root_contract->DetachSegment(body.GetHandle(), segment_index);
     // 硬约束多节体作为整体存续；部件异常消失时一并回收根，避免残留半条链。
-    if (UsesMultiSegmentChainConstraint(*root) && !root->IsMarkedForDes())
+    if (UsesMultiSegmentChainConstraint(*root) && SharesMultiSegmentRootHealth(*root) && !root->IsMarkedForDes())
         root->MarkForDestroy(EEntityRemovalReason::OwnerRemoved);
 }
 
@@ -180,6 +183,7 @@ void AssembleMultiSegmentMob(CMobBase& root)
         }
 
         segment->SetTeam(root.Team());
+        if (root.HasTag(EEntityTag::NoDefeatRewards)) segment->AddTag(EEntityTag::NoDefeatRewards);
         body_contract->SetRootReference(root.GetHandle(), index);
         CEntity* inserted = root.GameWorld()->InsertEntity(std::move(segment));
         if (!inserted || !root_contract->AttachSegment(inserted->GetHandle(), index))
@@ -414,12 +418,31 @@ bool IsUndeadDamageSource(CEntity* entity)
 
 bool ShouldBlockDiggingDamage(CMobBase* receiver, CEntity* attacker, EDamageType dmg_type)
 {
+    if (!receiver) return false;
+    // 不同队伍编号的普通玩家仍与挖掘者友好；腐化使用的零号阵营不享受此保护。
+    CEntity* source = attacker;
+    for (int depth = 0; source && depth < 8; ++depth)
+    {
+        if (const auto* mob = dynamic_cast<const CMobBase*>(source))
+        {
+            if (mob->GetMobType() == EMobType::Digger && receiver->Team() != 0 &&
+                (receiver->IsPlayerControlled() || dynamic_cast<CPlayerFlower*>(receiver))) return true;
+            if (receiver->GetMobType() == EMobType::Digger && mob->Team() != 0 &&
+                (mob->IsPlayerControlled() || dynamic_cast<const CPlayerFlower*>(mob))) return true;
+            if (const auto* ai = dynamic_cast<const CSummonedMeleeController*>(mob->GetController()))
+            { source = ai->GetOwner(mob->GameWorld()); continue; }
+        }
+        if (auto* projectile = dynamic_cast<CProjectile*>(source)) { source = projectile->GetOwner(); continue; }
+        break;
+    }
     return receiver && receiver->HasState<CDiggingState>() && BaseDamageType(dmg_type) != EDamageType::Poison &&
            !IsDiggingEntity(attacker);
 }
 
 void CMobBase::AddState(std::unique_ptr<CState> state, EStateApplyTiming timing)
 {
+    if ((GetMobType() == EMobType::HelSpider || GetMobType() == EMobType::MechaSpider) &&
+        dynamic_cast<CWebSpeedReduceState*>(state.get())) return;
     if (!state) return;
     if (timing == EStateApplyTiming::EventBoundary && GameWorld() && GameWorld()->CombatEvents().QueueAddition(*this, state)) return;
     AddStateImmediate(std::move(state));
@@ -481,10 +504,40 @@ void CMobBase::CollectTickDependencies(std::vector<SEntityHandle>& output) const
         if (const auto* carried = pickup->GetCarried(this)) output.push_back(carried->GetHandle());
 }
 
-void CMobBase::OnTickBegin(float)
+void CMobBase::OnTickBegin(float dt)
 {
+    m_armor_break_timer = std::max(0.f, m_armor_break_timer - std::max(0.f, dt));
+    if (m_armor_break_timer <= 0.f) m_armor_break = 0.f;
     BeginStateTick();
     SynchronizeEnvironment();
+}
+
+void CMobBase::CaptureExpansionCombatSnapshot(CSnapshotWriter& writer) const
+{
+    writer.Field("armor_break", m_armor_break);
+    writer.Field("armor_break_timer", m_armor_break_timer);
+}
+
+void CMobBase::RestoreExpansionCombatSnapshot(const CSnapshotReader& reader)
+{
+    const float amount = reader.Float("armor_break", 0.f), timer = reader.Float("armor_break_timer", 0.f);
+    m_armor_break = std::isfinite(amount) ? std::max(0.f, amount) : 0.f;
+    m_armor_break_timer = std::isfinite(timer) ? std::max(0.f, timer) : 0.f;
+}
+
+void CMobBase::TransferCombatStatesTo(CMobBase& destination)
+{
+    if (&destination == this || destination.GameWorld() != GameWorld()) return;
+    // 断节提升为新头部时迁移原体节的毒、减速及破甲，不通过销毁状态触发到期副作用。
+    auto states = std::move(m_states);
+    m_states.clear(); m_movement_target_states.clear(); m_frame_states.clear(); m_state_tick_prepared = false;
+    destination.m_armor_break = m_armor_break; destination.m_armor_break_timer = m_armor_break_timer;
+    m_armor_break = m_armor_break_timer = 0.f;
+    for (auto& state : states)
+    {
+        RevokeStateEffects(state->EffectSourceId());
+        destination.AddStateImmediate(std::move(state));
+    }
 }
 
 void CMobBase::OnTickIntent(float dt)
@@ -612,6 +665,8 @@ void CMobBase::ApplyDamageDirect(float dmg, CEntity* attacker, EDamageType damag
     }
 
     if (GameWorld()) GameWorld()->RecordCombatDamage(*this, std::min(dmg, std::max(0.f, Health())), damage_type, attacker);
+    if (const auto* controller = dynamic_cast<const CSummonedMeleeController*>(GetController()))
+        if (auto* parent = dynamic_cast<CExpansionMob*>(controller->GetOwner(GameWorld()))) parent->CreditChildDamage(*this);
     Health() -= dmg;
     if (m_p_controller) m_p_controller->OnDamaged(this, attacker);
     if (Health() <= 0.f)
@@ -918,6 +973,20 @@ bool CMobBase::RestorePlayerControlLease(bool active, int team, std::unique_ptr<
     m_suspended_controller = std::move(controller);
     m_control_return_equipment = std::move(equipment);
     return true;
+}
+
+void CMobBase::RetreatFrom(const florrbt::Vector2f& source, float dt, float factor)
+{
+    if(!std::isfinite(dt) || dt<=0.f || !std::isfinite(factor) || !GetFinalStats()) return;
+    const auto* stats=GetFinalStats();auto away=Pos()-source;
+    if(!std::isfinite(away.x) || !std::isfinite(away.y)) return;
+    const float length=Length(away);away=length>.001f?away/length:florrbt::Vector2f{1.f,0.f};
+    const auto delta=ApplyMovementTargetStates(Pos()+away*std::max(1.f,stats->horizon))-Pos();
+    const float distance=Length(delta),status=GetMobMovementSpeedMultiplier(this);
+    if(!std::isfinite(distance) || !std::isfinite(status)) return;
+    factor=std::clamp(factor,0.f,3.f);
+    const auto desired=distance>.001f?delta/distance*(stats->max_velocity*std::max(0.f,status)*factor):florrbt::Vector2f{};
+    m_vel=florrbt::StepVelocityTowards(m_vel,desired,stats->acceleration*factor,dt);
 }
 
 void CMobBase::IntegrateMovement(float dt)

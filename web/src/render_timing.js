@@ -11,10 +11,11 @@ export function takeRenderPreparationCost() {
 }
 
 export function stepRenderZoom(current, target, dt) {
+  if (!Number.isFinite(target)) return current;
   if (!Number.isFinite(current)) return target;
-  if (!(dt > 0)) return current;
-  const result = current + (target - current) * -Math.expm1(-18 * dt);
-  return Math.abs(result - target) < 0.01 ? target : result;
+  if (!Number.isFinite(dt) || !(dt > 0)) return current;
+  const result = current + (target - current) * -Math.expm1(-12 * Math.min(dt, 0.25));
+  return Math.abs(result - target) < 0.00001 ? target : result;
 }
 
 export function getRenderFrameTiming(elapsed) {

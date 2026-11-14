@@ -1,5 +1,5 @@
 import { t } from "./i18n.js";
-import { PETAL_NAMES, MOB_NAMES, RARITY_NAMES } from "./generated_ids.js";
+import { PETAL_IDS, RARITY_IDS, PETAL_NAMES, MOB_NAMES, RARITY_NAMES } from "./generated_ids.js";
 import { appVersionMajor, appVersionMinor, appVersionPatch } from "./version.js";
 
 const textEncoder = new TextEncoder();
@@ -45,6 +45,9 @@ const ENTITY_SNAPSHOT_FULL = 0;
 const ENTITY_SNAPSHOT_COMPACT = 1;
 const ENTITY_SNAPSHOT_COMPACT_STATES = 2;
 const ENTITY_SNAPSHOT_FULL_STATES = 3;
+const ENTITY_SNAPSHOT_FULL_PRESENTATION = 4;
+const ENTITY_SNAPSHOT_FULL_RUNTIME = 5;
+const ENTITY_SNAPSHOT_FULL_SEGMENT = 6;
 
 export const ChatFlag = Object.freeze({
   Global: 0,
@@ -75,6 +78,7 @@ export const ServerType = Object.freeze({
   PartyState: 0x1f,
   ClientFeatures: 0x20,
   AccountLinks: 0x21,
+  MobInfo: 0x22,
 });
 
 export const SkillResultCode = Object.freeze({
@@ -95,6 +99,8 @@ export const PetalSlotVisualType = Object.freeze({
   Angle: 1,
   Size: 2,
   Counter: 3,
+  CounterFloat: 4,
+  Variant: 5,
 });
 
 export const AuthMode = Object.freeze({
@@ -106,6 +112,7 @@ export const AuthMode = Object.freeze({
   AccountLogin: 5,
   AccountRegister: 6,
   EnterGame: 7,
+  ReturnToMenu: 8,
 });
 
 export const AuthResultCode = Object.freeze({
@@ -115,6 +122,7 @@ export const AuthResultCode = Object.freeze({
   VerificationCodeSending: 3,
   VerificationCodeSent: 4,
   EmailBound: 5,
+  ReturnedToMenu: 6,
 });
 
 export const EmailPolicy = Object.freeze({
@@ -158,7 +166,9 @@ export function translationSlug(name) {
     .toLowerCase();
 }
 
-export function petalTypeName(type) {
+export function petalTypeName(type, rarity = 0) {
+  if (type === PETAL_IDS.fragment && rarity === RARITY_IDS.unique)
+    return t("entities.petals.mjolnir", {}, { defaultValue: "Mjölnir" });
   const fallback = PetalNames[type] || "Petal" + type;
   return t("entities.petals." + translationSlug(fallback), {}, {
     defaultValue: fallback,
@@ -354,7 +364,10 @@ function parseEntity(reader, origin = null) {
   }
   if (
     format !== ENTITY_SNAPSHOT_FULL &&
-    format !== ENTITY_SNAPSHOT_FULL_STATES
+    format !== ENTITY_SNAPSHOT_FULL_STATES &&
+    format !== ENTITY_SNAPSHOT_FULL_PRESENTATION &&
+    format !== ENTITY_SNAPSHOT_FULL_RUNTIME &&
+    format !== ENTITY_SNAPSHOT_FULL_SEGMENT
   )
     throw new Error("unknown entity snapshot format");
 
@@ -395,7 +408,9 @@ function parseEntity(reader, origin = null) {
       slot.visualType !== PetalSlotVisualType.None &&
       slot.visualType !== PetalSlotVisualType.Angle &&
       slot.visualType !== PetalSlotVisualType.Size &&
-      slot.visualType !== PetalSlotVisualType.Counter
+      slot.visualType !== PetalSlotVisualType.Counter &&
+      slot.visualType !== PetalSlotVisualType.CounterFloat &&
+      slot.visualType !== PetalSlotVisualType.Variant
     )
       throw new Error("unknown petal slot visual type");
     const copyCount = reader.u8();
@@ -409,8 +424,12 @@ function parseEntity(reader, origin = null) {
         copySnap.visual = reader.i16() / NET_ANGLE_SCALE;
       else if (slot.visualType === PetalSlotVisualType.Size)
         copySnap.visual = reader.u16() / NET_SLOT_SIZE_SCALE;
-      else if (slot.visualType === PetalSlotVisualType.Counter)
+      else if (slot.visualType === PetalSlotVisualType.Counter || slot.visualType === PetalSlotVisualType.Variant)
         copySnap.visual = reader.u16();
+      else if (slot.visualType === PetalSlotVisualType.CounterFloat) {
+        copySnap.visual = reader.f32();
+        if (!Number.isFinite(copySnap.visual) || copySnap.visual < 0) throw new Error("invalid petal counter");
+      }
       slot.copies.push(copySnap);
     }
     entity.primarySlots.push(slot);
@@ -421,11 +440,11 @@ function parseEntity(reader, origin = null) {
     entity.states.push({
       type: reader.u8(),
       rarity: reader.u8(),
-      value: format === ENTITY_SNAPSHOT_FULL_STATES ? reader.u8() : 0,
+      value: format >= ENTITY_SNAPSHOT_FULL_STATES ? reader.u8() : 0,
     });
   }
   entity.hallucinations = [];
-  if (format === ENTITY_SNAPSHOT_FULL_STATES) {
+  if (format >= ENTITY_SNAPSHOT_FULL_STATES) {
     const hallucinationCount = reader.u8();
     for (let i = 0; i < hallucinationCount; i += 1) {
       const parameters = [];
@@ -433,6 +452,24 @@ function parseEntity(reader, origin = null) {
         parameters.push(reader.i16() / NET_HALLUCINATION_PARAM_SCALE);
       entity.hallucinations.push(parameters);
     }
+  }
+  if (format >= ENTITY_SNAPSHOT_FULL_PRESENTATION) {
+    entity.presentation = {
+      action: reader.u8(), variant: reader.u8(), sequence: reader.u16(),
+      elapsed: reader.u16() / 1000, duration: reader.u16() / 1000,
+      aimAngle: reader.i16() / NET_ANGLE_SCALE,
+    };
+  }
+  const extraFlags = format === ENTITY_SNAPSHOT_FULL_SEGMENT ? reader.u8() : 0;
+  if (extraFlags & ~1) throw new Error('invalid segment flags');
+  if (format === ENTITY_SNAPSHOT_FULL_RUNTIME || (extraFlags & 1)) {
+    entity.runtimeValue = reader.f32();
+    if (!Number.isFinite(entity.runtimeValue) || entity.runtimeValue < 0) throw new Error("invalid entity runtime value");
+  }
+  if (format === ENTITY_SNAPSHOT_FULL_SEGMENT) {
+    entity.segment = {rootId:reader.u32(),rootGeneration:reader.u64Key(),index:reader.u16()};
+    if (entity.segment.rootGeneration === '0000000000000000' || !entity.segment.index || entity.segment.rootId === entity.entityId)
+      throw new Error('invalid segment identity');
   }
   return entity;
 }
@@ -460,7 +497,7 @@ export function parseServerMessage(payload) {
       return msg;
     }
 
-    if (type === ServerType.ClientFeatures || type === ServerType.AccountLinks) {
+    if (type === ServerType.ClientFeatures || type === ServerType.AccountLinks || type === ServerType.MobInfo) {
       const size = reader.u16();
       if (!size || size > 16384 || payload.length !== size + 3) throw new Error("Invalid service state length");
       const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(payload.subarray(3)));
@@ -872,6 +909,18 @@ export function packSkill(skillIndex = 0) {
 
 export function packStateRequest() {
   return new Uint8Array([0xf5]);
+}
+
+export function packMobInfoRequest(requestId, mobType, rarity) {
+  if (!Number.isInteger(mobType) || mobType < 1 || mobType > 65535 ||
+      !Number.isInteger(rarity) || rarity < 1 || rarity > 255) return null;
+  const bytes = new Uint8Array(8);
+  const view = new DataView(bytes.buffer);
+  bytes[0] = 0xf6;
+  view.setUint32(1, requestId >>> 0, true);
+  view.setUint16(5, mobType, true);
+  bytes[7] = rarity;
+  return bytes;
 }
 
 export function packSnapshotAck(snapshotId = FULL_SNAPSHOT_BASE_ID) {

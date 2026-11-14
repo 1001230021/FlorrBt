@@ -2,6 +2,7 @@
 
 #include "../../Shared/rarity.h"
 #include "../../Shared/math_types.h"
+#include "extension.h"
 #include <cstdint>
 #include <string_view>
 #include <string>
@@ -13,6 +14,8 @@ class CPlayer;
 enum class ESkillRequestResult : std::uint8_t;
 enum class EPetalType : int;
 struct SDeferredWorldTransfer;
+struct SEntityHandle;
+struct SWorldHandle;
 
 class IUniquePetalAccess
 {
@@ -91,4 +94,8 @@ class IGameWorldResolver
     virtual CGameWorld* CreateRoomGameWorld(int room_code) = 0;
     virtual std::uint64_t GetTick() const = 0;
     virtual bool DeferWorldTransfer(const SDeferredWorldTransfer&) { return false; }
+    virtual bool EnterMountedWorld(CPlayer&, const SEntityHandle&) { return false; }
+    virtual bool RequestCloseMountedWorld(SWorldHandle, bool completed = true) { return false; }
+    virtual bool HasMountedWorldForEntrance(const SEntityHandle&) const { return false; }
+    virtual CGameWorld* AffiliationWorld(CGameWorld& world) const { return &world; }
 };

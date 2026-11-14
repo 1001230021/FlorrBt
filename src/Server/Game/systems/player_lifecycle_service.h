@@ -3,10 +3,12 @@
 #include <cstdint>
 #include <memory>
 #include <vector>
+#include <string>
 
 class CEntity;
 class CGameWorld;
 class CPlayer;
+class IGameWorldResolver;
 enum class EPlayerSpawnReason : std::uint8_t;
 
 class IPlayerLifecycleNotifier
@@ -28,6 +30,8 @@ class CPlayerLifecycleService
     void ProcessDropPickups(const std::vector<std::unique_ptr<CPlayer>>& players,
                             IPlayerLifecycleNotifier& notifier) const;
     CEntity* SpawnPlayer(CPlayer& player, CGameWorld& world, EPlayerSpawnReason reason) const;
+    bool ReturnToStartMenu(CPlayer& player, std::string& error) const;
+    bool StartFromMenu(CPlayer& player, IGameWorldResolver& worlds, std::string& error) const;
     bool RespawnPlayer(CPlayer& player, CGameWorld& world, IPlayerLifecycleNotifier& notifier) const;
     void RespawnDeadControlledEntities(const std::vector<std::unique_ptr<CPlayer>>& players, CGameWorld& respawn_world,
                                        IPlayerLifecycleNotifier& notifier) const;

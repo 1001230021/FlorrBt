@@ -8,6 +8,14 @@ class CPlayer;
 class CWall;
 struct FlorrBtMap;
 
+// 子世界只保存入口和参与者的完整身份；关闭回调在全部玩家迁出后执行。
+class IMountedWorldEntrance
+{
+  public:
+    virtual ~IMountedWorldEntrance() = default;
+    virtual void OnMountedWorldClosed(const std::vector<SPlayerSessionRef>& participants, bool completed) = 0;
+};
+
 // 准备阶段只能申请资源，不能操作活跃实体或发送消息。
 class CWorldPreparation
 {
@@ -74,6 +82,8 @@ struct SDeferredWorldTransfer
     SWorldHandle source, destination;
     SEntityHandle entity;
     florrbt::Vector2f position;
+    bool revive_on_commit = false;
+    float world_stay_seconds = 0.f;
 };
 
 class CWorldTransfer

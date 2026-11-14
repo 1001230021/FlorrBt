@@ -5,6 +5,7 @@
     "name": "简体中文"
   },
   "ui": {
+    "loadingStages": { "map": "加载地图", "tiles": "加载附近地形", "scene": "准备画面", "ready": "准备完成" },
     "slotCounter": {
       "live": "实时数值：{value}",
       "inactive": "副槽花瓣未激活，没有实时蓄能",
@@ -82,6 +83,7 @@
       "close": "关闭"
     },
     "quick": {
+      "returnMenu": "返回开始界面",
       "ariaLabel": "快捷操作",
       "inventory": "背包",
       "inventoryTitle": "背包 [Z]",
@@ -318,6 +320,8 @@
       }
     },
     "mobile": {
+      "chooseSlot": "点击目标槽位装备",
+      "choosePetal": "先点选花瓣，再点击目标槽位",
       "ariaLabel": "移动端控制",
       "bagLabel": "背包",
       "inventory": "背包",
@@ -552,6 +556,7 @@
       "triangle": "三角",
       "sawblade": "锯片",
       "fragment": "碎片",
+      "mjolnir": "雷神之锤",
       "mimic": "拟态",
       "glass": "玻璃",
       "stinger": "毒刺",
@@ -613,6 +618,8 @@
       "summoned_beetle": "甲虫",
       "summoned_soldier_ant": "兵蚁",
       "bandage_beetle": "绷带甲虫",
+      "summoned_mummy": "召唤木乃伊甲虫",
+      "summoned_sandstorm": "召唤沙尘暴",
       "bee": "蜜蜂",
       "hornet": "黄蜂",
       "bumble_bee": "熊蜂",
@@ -715,6 +722,30 @@
     }
   },
   "codex": {
+    "stats": {
+      "health": "生命值",
+      "damage": "碰撞伤害",
+      "armor": "护甲",
+      "radius": "体型半径",
+      "mass": "质量",
+      "horizon": "视野范围",
+      "speed": "基础最高速度",
+      "acceleration": "加速度",
+      "turnSpeed": "转向速度",
+      "pickupRange": "拾取范围",
+      "detectionMultiplier": "被侦测倍率",
+      "extraHits": "额外命中次数",
+      "segments": "身体节数",
+      "units": "单位",
+      "unitsPerSecond": "单位/秒",
+      "unitsPerSecondSquared": "单位/秒²",
+      "degreesPerSecond": "°/秒",
+      "immovable": "固定",
+      "baseline": "基础模板数值，不含装备、状态和 AI 移动修正；投射物及技能伤害另算。",
+      "randomSize": "生成体型在所示范围内随机变化。",
+      "loading": "正在读取数值…",
+      "unavailable": "数值暂不可用，请重新打开卡片重试。"
+    },
     "descriptions": {
       "beetle": "会主动追逐视野内的敌人，以身体碰撞造成伤害。别在它靠近时被挤进墙角。",
       "bandage_beetle": "会主动追击敌人的绷带甲虫。遭受致命伤害后会短暂维持不死状态，仍需提防它的碰撞。",
