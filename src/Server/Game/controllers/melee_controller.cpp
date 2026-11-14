@@ -649,6 +649,7 @@ void CSummonedMeleeController::CaptureSnapshot(CSnapshotWriter& writer) const
     writer.UInt64("owner_world_instance_generation", m_owner_ref.world_instance_generation);
     writer.Field("persist_after_owner_death", m_persist_after_owner_death);
     writer.Field("owner_lost", m_owner_lost);
+    writer.Field("leash", m_leash);
 }
 
 bool CSummonedMeleeController::RestoreSnapshot(const CSnapshotReader& reader, std::uint32_t version,
@@ -661,6 +662,7 @@ bool CSummonedMeleeController::RestoreSnapshot(const CSnapshotReader& reader, st
     m_owner_ref.world_instance_generation = reader.UInt64("owner_world_instance_generation");
     m_persist_after_owner_death = reader.Bool("persist_after_owner_death");
     m_owner_lost = reader.Bool("owner_lost");
+    m_leash = reader.Bool("leash", true);
     return true;
 }
 
@@ -1314,14 +1316,14 @@ void CSummonedMeleeController::OnTick(CMobBase* mob, float dt)
     float owner_dist_sq = DistanceSq(mob->Pos(), owner->Pos());
     float range_scale = std::max(1.f, mob->Radius() / std::max(1.f, game_config::mob_summoned_beetle_radius));
     float hard_range = game_config::mob_summoned_beetle_hard_range * range_scale;
-    if (owner_dist_sq > hard_range * hard_range)
+    if (m_leash && owner_dist_sq > hard_range * hard_range)
     {
         mob->MarkForDestroy(EEntityRemovalReason::Despawned);
         return;
     }
 
     float follow_range = game_config::mob_summoned_beetle_follow_range * range_scale;
-    if (owner_dist_sq > follow_range * follow_range)
+    if (m_leash && owner_dist_sq > follow_range * follow_range)
     {
         SetTarget(owner);
         m_target_pos = owner->Pos();

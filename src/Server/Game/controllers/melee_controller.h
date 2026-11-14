@@ -110,11 +110,15 @@ class CSummonedMeleeController : public CMeleeController
     bool IsOwnedBy(const CEntity* entity) const;
     void SetPersistAfterOwnerDeath(bool persist) { m_persist_after_owner_death = persist; }
     bool PersistsAfterOwnerDeath() const { return m_persist_after_owner_death; }
+    // 关闭后不再按主人距离追回或清除，仍保留主人归属用于仇恨与死亡处理。
+    void SetLeashEnabled(bool enabled) { m_leash = enabled; }
+    bool LeashEnabled() const { return m_leash; }
 
   private:
     SEntityHandle m_owner_ref;
     bool m_persist_after_owner_death = false;
     bool m_owner_lost = false;
+    bool m_leash = true;
 };
 
 class CNeutralMeleeController : public CMeleeController

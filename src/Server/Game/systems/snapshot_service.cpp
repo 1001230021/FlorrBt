@@ -685,10 +685,12 @@ ServerEntitySnap CSnapshotService::BuildEntitySnap(const CEntity& entity, const 
         }
         snap.flags |= PackServerEntityVisualVariant(variant);
     }
-    if (const auto* player_flower = dynamic_cast<const CPlayerFlower*>(&entity))
+    if (const auto* flower = dynamic_cast<const CFlower*>(&entity))
     {
-        snap.rarity = static_cast<uint8_t>(std::clamp(player_flower->m_level, 0, static_cast<int>(UINT8_MAX)));
-        snap.primary_slots = BuildPrimarySlots(*player_flower);
+        // 花类生物同样下发槽位，客户端据此绘制触角、王冠等外观花瓣。
+        snap.primary_slots = BuildPrimarySlots(*flower);
+        if (const auto* player_flower = dynamic_cast<const CPlayerFlower*>(&entity))
+            snap.rarity = static_cast<uint8_t>(std::clamp(player_flower->m_level, 0, static_cast<int>(UINT8_MAX)));
     }
     if (const auto* drop = dynamic_cast<const CDrop*>(&entity))
     {

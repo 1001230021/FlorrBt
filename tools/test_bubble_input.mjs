@@ -14,7 +14,7 @@ const state = { connected: true, authenticated: true, devDebugOpen: false,
 const touch = { attack: false, defend: false };
 const packets = [];
 const flush = vm.runInNewContext(`${source};flushInput`, {
-  state, ui: { mobileControls: { isAttacking: () => touch.attack, isDefending: () => touch.defend } },
+  state, returnMenuPending: false, ui: { mobileControls: { isAttacking: () => touch.attack, isDefending: () => touch.defend } },
   performance: { now: () => 0 }, pruneStaleInputHolds() {}, releaseInputHolds() {}, isTyping: () => false,
   isOwnerDead: () => false, readMoveInput: () => ({ x: 0, y: 0 }), quantizeMoveIntent,
   clamp, packInputFrame, packetInterval: .05, estimateInputTargetTick: () => 1,

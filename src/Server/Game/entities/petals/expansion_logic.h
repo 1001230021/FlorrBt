@@ -12,7 +12,7 @@ inline float HealingScale(int level)
            std::pow(std::sqrt(3.f), float(std::max(0, level - 6)));
 }
 inline int BloodCopies(int level) { return level >= 7 ? 5 : level >= 6 ? 3 : 1; }
-inline int PharaohSummonLevel(int crown_level) { return std::max(1, crown_level - 3); }
+inline int PharaohSummonLevel(int crown_level) { return std::max(1, crown_level - 2); }
 inline float BloodSelfDamage(int level, int copies) { return 5.f * Scale(level) / std::max(1, copies); }
 inline float ClayMultiplier(float distance, float tile, float full_distance_tiles = 10.f)
 {

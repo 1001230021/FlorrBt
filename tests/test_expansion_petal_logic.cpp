@@ -25,14 +25,14 @@ TEST(ExpansionHealingCurveChangesAfterMythic)
     CHECK_NEAR(HealingScale(8),729,0.001);
     CHECK_NEAR(2.f*HealingScale(9),2525.3301,0.01);
 }
-TEST(ExpansionPharaohSummonsThreeLevelsBelowCrownWithCommonFloor)
+TEST(ExpansionPharaohCrownSummonsTwoLevelsBelowWithCommonFloor)
 {
     using namespace expansion_logic;
     CHECK(PharaohSummonLevel(1)==1);
     CHECK(PharaohSummonLevel(3)==1);
-    CHECK(PharaohSummonLevel(6)==3);
-    CHECK(PharaohSummonLevel(9)==6);
-    CHECK(PharaohSummonLevel(10)==7);
+    CHECK(PharaohSummonLevel(6)==4);
+    CHECK(PharaohSummonLevel(9)==7);
+    CHECK(PharaohSummonLevel(10)==8);
 }
 TEST(ExpansionSpongeConservesDebtAtDifferentTickRates)
 {

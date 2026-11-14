@@ -615,6 +615,9 @@ int GetPreCorruptionTeam(const CEntity* entity)
 
 bool IsDiggingEntity(const CEntity* entity)
 {
+    // 召唤物会把交互主体解析到主人，这里必须先检查实体自身的潜地状态。
+    if (const auto* self = dynamic_cast<const CMobBase*>(entity); self && self->HasState<CDiggingState>())
+        return true;
     const CMobBase* mob = GetInteractionMob(entity);
     return mob && mob->HasState<CDiggingState>();
 }

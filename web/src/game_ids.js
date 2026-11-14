@@ -1,4 +1,4 @@
-﻿import {
+import {
   NETWORK_BLOOD_SACRIFICE_ENTITY_TYPE,
   NETWORK_DANDELION_MISSILE_ENTITY_TYPE,
   NETWORK_MISSILE_ENTITY_TYPE,
@@ -72,6 +72,7 @@ export const beetleType = MOB_IDS.beetle;
 export const normalLadybugType = MOB_IDS.normal_ladybug;
 export const mechaFlowerType = MOB_IDS.mecha_flower;
 export const normalFlowerType = MOB_IDS.normal_flower;
+export const ghostMobType = MOB_IDS.ghost;
 export const soldierAntType = MOB_IDS.soldier_ant;
 export const soldierFireAntType = MOB_IDS.soldier_fire_ant;
 export const soldierTermiteType = MOB_IDS.soldier_termite;

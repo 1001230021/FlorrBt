@@ -8,6 +8,12 @@ namespace
 {
 using P = EPetalType;
 float Scale(ERarity r) { return expansion_logic::Scale(GetLevel(r)); }
+ERarity LowerSummonRarity(ERarity rarity, int steps)
+{
+    constexpr ERarity ranks[]{ERarity::Common, ERarity::Unusual, ERarity::Rare, ERarity::Epic,
+        ERarity::Legendary, ERarity::Mythic, ERarity::Ultra, ERarity::Super, ERarity::Eternal, ERarity::Primordial};
+    return ranks[std::clamp(GetLevel(rarity) - 1 - steps, 0, 9)];
+}
 float HealScale(ERarity r) { return expansion_logic::HealingScale(GetLevel(r)); }
 float WorldTileSize(const CGameWorld* world)
 {
@@ -553,7 +559,9 @@ void SpawnSummon(CExpansionPetal* p, CFlower* f, EMobType type, ERarity r, float
     {
         auto stats = *summon->GetBaseStats(); stats.damage = stats.max_health = 30.f * Scale(r);
         summon->RestoreBaseStats(stats); summon->Health() = stats.max_health;
-        summon->SetController(std::make_unique<CSummonedMeleeController>(f));
+        auto controller = std::make_unique<CSummonedMeleeController>(f);
+        controller->SetLeashEnabled(false);
+        summon->SetController(std::move(controller));
         ApplySummonedStatMultipliers(summon.get(), f);
     }
     if (auto* inserted = f->GameWorld()->InsertEntity(std::move(summon))) p->summons.push_back({inserted->GetHandle(),lifetime});
@@ -659,7 +667,7 @@ void CExpansionBehavior::OnTick(CPetal* raw, ERarity r, CFlower* f, float dt)
         { SpawnSummon(p,f,EMobType::Square,r,-1.f); p->phase=1; p->action_timer=0; }
         if(type==P::MysteriousStick && p->summons.empty() && (p->phase==0 || p->action_timer>=4.f))
         {
-            for(int i=0;i<4;++i) SpawnSummon(p,f,EMobType::SummonedSandstorm,r,20.f);
+            for(int i=0;i<4;++i) SpawnSummon(p,f,EMobType::SummonedSandstorm,LowerSummonRarity(r,1),20.f);
             p->phase=1; p->action_timer=0;
         }
         size_t magic_count=0;
@@ -670,7 +678,7 @@ void CExpansionBehavior::OnTick(CPetal* raw, ERarity r, CFlower* f, float dt)
                         if(auto* entity=f->GameWorld()->ResolveEntity(lease.entity); entity && !entity->IsDead() && !entity->IsMarkedForDes()) ++magic_count;
         if(type==P::MagicStick && (p->phase==0 || p->action_timer>=4.f) && magic_count<10 &&
             f->TryConsumeMana(20.f * std::pow(2.f,float(level-1))))
-        { SpawnSummon(p,f,EMobType::SummonedSandstorm,r,20.f); p->phase=1; p->action_timer=0; }
+        { SpawnSummon(p,f,EMobType::SummonedSandstorm,LowerSummonRarity(r,1),20.f); p->phase=1; p->action_timer=0; }
     }
     if(type==P::PharaohCrown)
     {

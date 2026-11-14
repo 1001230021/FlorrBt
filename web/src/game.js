@@ -229,6 +229,7 @@ import {
   maxBossBars,
   mechaFlowerType,
   normalFlowerType,
+  ghostMobType,
   mobSpriteCoverScale,
   mobSpriteEffectiveBox,
   mobSpriteViewBox,
@@ -5509,6 +5510,7 @@ function drawEntity(entity, options = {}) {
   const visualOnly = options.visualOnly === true;
   if (!visualOnly) {
     drawEntityVisual(entity, options);
+    drawFlowerOrnaments(entity, options);
     // 在身体所属深度绘制受击色，避免覆盖前景花朵和花瓣。
     if (currentHurtFlashSprites.length) drawHurtFlashPass();
     if (currentHurtFlashOverlays.length) drawHurtFlashOverlays();
@@ -5518,6 +5520,7 @@ function drawEntity(entity, options = {}) {
   entityVisualOnlyRenderDepth += 1;
   try {
     drawEntityVisual(entity, options);
+    drawFlowerOrnaments(entity, options);
   } finally {
     entityVisualOnlyRenderDepth -= 1;
   }
@@ -6468,6 +6471,56 @@ function drawTitanFlower(snap, pos, radius, angle) {
   drawFlower(snap, pos, radius, angle, false, "titan");
 }
 
+function flowerAttachmentState(snap, isOwner) {
+  const has = (petalType) =>
+    hasPlayerSnapPetal(snap, petalType) || (isOwner && hasOwnerPetal(petalType));
+  return {
+    hasAntennae: ((snap.flags || 0) & flagAntennae) !== 0 || has(petalAntennaeType),
+    hasDouli: has(petalDouliType),
+    hasThirdEye: has(petalThirdEyeType),
+    hasMagicEye: has(petalMagicEyeType),
+    hasBandage: has(petalBandageType),
+    hasDisc: has(petalDiscType),
+  };
+}
+
+const flowerOrnamentTypes = new Set([normalFlowerType, ghostMobType]);
+
+// 花类生物共用玩家的外观花瓣绘制；身体由各自渲染器负责，本函数只叠加附件。
+function drawFlowerOrnaments(entity, options = {}) {
+  const snap = entity?.snapshot;
+  if (!snap || !flowerOrnamentTypes.has(snap.entityType)) return;
+  if (((snap.flags || 0) & flagDead) !== 0 || entity.dying) return;
+  const pos =
+    options.screenPosition || worldToScreen(options.renderPos || entity.renderPos);
+  const radius = Math.max(
+    0,
+    Number.isFinite(options.screenRadius)
+      ? options.screenRadius
+      : worldLengthToScreen(snap.radius),
+  );
+  const isOwner =
+    (snap.flags & flagOwner) !== 0 || snap.entityId === state.ownerEntityId;
+  const attachments = flowerAttachmentState(snap, isOwner);
+  const anyAttachment = Object.values(attachments).some(Boolean);
+  if (!anyAttachment && !(snap.primarySlots || []).length) return;
+  const ghost = snap.entityType === ghostMobType;
+  ctx.save();
+  if (ghost) ctx.globalAlpha *= 0.62;
+  drawExpansionEquipment(ctx, snap, pos, radius, currentRenderTimeSeconds, "under");
+  ctx.save();
+  ctx.translate(pos.x, pos.y);
+  if (attachments.hasBandage)
+    drawFlowerBandage(ctx, radius, bandageOverlayImage(), drawSpriteImage);
+  if (attachments.hasAntennae)
+    drawFlowerAntennae(ctx, radius, antennaeOverlayImage(), drawSpriteImage);
+  if (attachments.hasThirdEye) drawThirdEyeOverlay(radius, false);
+  if (attachments.hasDouli) drawDouliOverlay(radius);
+  ctx.restore();
+  drawExpansionEquipment(ctx, snap, pos, radius, currentRenderTimeSeconds, "over");
+  ctx.restore();
+}
+
 function drawFlower(snap, pos, radius, angle, isOwner, bodyKind, portrait = false) {
   const flags = snap.flags || 0;
   const digging = entityHasState(snap, stateDigging);
@@ -6483,25 +6536,8 @@ function drawFlower(snap, pos, radius, angle, isOwner, bodyKind, portrait = fals
     return;
   }
 
-  const hasAntennae =
-    (flags & flagAntennae) !== 0 ||
-    hasPlayerSnapPetal(snap, petalAntennaeType) ||
-    (isOwner && hasOwnerPetal(petalAntennaeType));
-  const hasDouli =
-    hasPlayerSnapPetal(snap, petalDouliType) ||
-    (isOwner && hasOwnerPetal(petalDouliType));
-  const hasThirdEye =
-    hasPlayerSnapPetal(snap, petalThirdEyeType) ||
-    (isOwner && hasOwnerPetal(petalThirdEyeType));
-  const hasMagicEye =
-    hasPlayerSnapPetal(snap, petalMagicEyeType) ||
-    (isOwner && hasOwnerPetal(petalMagicEyeType));
-  const hasBandage =
-    hasPlayerSnapPetal(snap, petalBandageType) ||
-    (isOwner && hasOwnerPetal(petalBandageType));
-  const hasDisc =
-    hasPlayerSnapPetal(snap, petalDiscType) ||
-    (isOwner && hasOwnerPetal(petalDiscType));
+  const { hasAntennae, hasDouli, hasThirdEye, hasMagicEye, hasBandage, hasDisc } =
+    flowerAttachmentState(snap, isOwner);
   const nullified = entityHasState(snap, stateNullification);
   const dead = (flags & flagDead) !== 0;
   const entity = state.entities.get(snap.entityId);

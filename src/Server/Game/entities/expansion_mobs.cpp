@@ -1156,7 +1156,10 @@ std::unique_ptr<CMobBase> CreateDyingBandageBeetle(CGameWorld& world, Vec pos, E
     if (owner.IsValid())
     {
         auto controller = std::make_unique<CSummonedMeleeController>(owner);
-        controller->SetPersistAfterOwnerDeath(true); mob->SetController(std::move(controller));
+        controller->SetPersistAfterOwnerDeath(true);
+        // 花瓣召唤出的甲虫不受玩家距离约束。
+        controller->SetLeashEnabled(!summoned);
+        mob->SetController(std::move(controller));
     }
     StartSummonEmergence(*mob);
     return mob;

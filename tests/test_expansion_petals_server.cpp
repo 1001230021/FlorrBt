@@ -2,6 +2,8 @@
 #include "Server/Game/entities/petals/expansion_petals.h"
 #include "Server/Game/entities/petals/petals_behavior.h"
 #include "Server/Game/entities/expansion_mobs.h"
+#include "Server/Game/controllers/melee_controller.h"
+#include "Server/Game/states/states.h"
 #include "Server/Game/gameworld.h"
 #include "Server/HotReload/snapshot_archive.h"
 
@@ -121,7 +123,24 @@ TEST(NativeCrownCreatesEmergingMummyAtRandomTilePosition)
         const float tile=fixture.world.GetMap()->tile_width;
         CHECK(distance>0.f&&distance<=tile*tile+.01f);CHECK(mob->HasState<CSummonEmergenceState>());
         CHECK_NEAR(mob->Radius(),FindMobPrototype(EMobType::SummonedBeetle)->BuildStats(ERarity::Common).radius,.001);
+        // 出土期间必须按潜地处理，否则会和普通生物发生物理碰撞。
+        CHECK(IsDiggingEntity(mob));
+        const auto* controller=dynamic_cast<const CSummonedMeleeController*>(mob->GetController());
+        CHECK(controller&&!controller->LeashEnabled());
     });CHECK(count==1);
+}
+
+TEST(NativeStickSummonsUseLowerRarityAndNoPlayerLeash)
+{
+    ExpansionFixture fixture;auto* stick=fixture.Equip(EPetalType::MysteriousStick,0,ERarity::Epic);CHECK(stick);if(!stick)return;
+    fixture.Behavior(EPetalType::MysteriousStick).OnTick(stick,ERarity::Epic,fixture.flower,4.f);
+    int sandstorms=0;fixture.world.ForEachEntity([&](CEntity* entity){
+        auto* mob=dynamic_cast<CMobBase*>(entity);if(!mob||mob->GetMobType()!=EMobType::SummonedSandstorm)return;
+        ++sandstorms;
+        CHECK(mob->GetRarity()==ERarity::Rare);
+        const auto* controller=dynamic_cast<const CSummonedMeleeController*>(mob->GetController());
+        CHECK(controller&&!controller->LeashEnabled());
+    });CHECK(sandstorms==4);
 }
 
 TEST(NativeAnkhOrbitsUntilAttackAndOnlyReturnsOnDestruction)
