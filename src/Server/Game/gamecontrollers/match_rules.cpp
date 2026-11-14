@@ -45,11 +45,11 @@ std::vector<SControllerParamInfo> CMatchRules::ParamSchemaStatic()
 {
     return {
         { "start_team", EControllerParamType::Int, "pvp_start_team",
-          "首个参赛阵营（2–254）", &ValidateStartTeam },
+          "首个参赛阵营（2–254）", &ValidateStartTeam, true, 2, 254, 1, "slider" },
         { "spectator_team", EControllerParamType::Int, "pvp_spectator_team",
-          "观战阵营（1–255，不能与参赛阵营重叠）", &ValidateSpectatorTeam },
+          "观战阵营（1–255，不能与参赛阵营重叠）", &ValidateSpectatorTeam, true, 1, 255, 1, "number" },
         { "lock_loadout", EControllerParamType::Bool, "pvp_lock_loadout",
-          "是否移除并锁定本世界的花瓣装备", &ValidateLockLoadout },
+          "是否移除并锁定本世界的花瓣装备", &ValidateLockLoadout, false, 0, 0, 1, "switch" },
     };
 }
 

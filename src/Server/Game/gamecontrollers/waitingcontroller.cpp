@@ -54,6 +54,27 @@ std::string ToLowerCopy(std::string text)
     return text;
 }
 
+// 配置文本进入 JSON 前的转义：控制字符写成 \u00XX，避免破坏消息结构。
+std::string EscapeJson(const std::string& text)
+{
+    std::string out;
+    out.reserve(text.size());
+    for (const char ch : text)
+    {
+        const unsigned char byte = static_cast<unsigned char>(ch);
+        if (ch == '"' || ch == '\\') { out += '\\'; out += ch; }
+        else if (byte < 0x20)
+        {
+            constexpr char hex[] = "0123456789abcdef";
+            out += "\\u00";
+            out += hex[(byte >> 4) & 0xf];
+            out += hex[byte & 0xf];
+        }
+        else out += ch;
+    }
+    return out;
+}
+
 // 将地图简称解析为资源路径，例如 garden 对应 data/maps/garden.tmj。
 std::string ResolveGameMapPath(const std::string& value)
 {
@@ -101,6 +122,9 @@ void CWaitingController::CaptureSnapshot(CSnapshotWriter& writer) const
     writer.Field("game_map_path", m_config.game_map_path);
     writer.Field("game_controller_key", m_config.game_controller_key);
     writer.Field("room_code", m_config.room_code);
+    writer.Field("owner_account", m_config.owner_account);
+    writer.UInt64("owner_session_generation", m_config.owner_session_generation);
+    writer.Field("config_revision", m_config.config_revision);
     writer.Field("start_requested", m_start_requested);
     m_config.game_controller_params.CaptureSnapshot(writer);
 }
@@ -128,6 +152,9 @@ bool CWaitingController::RestoreSnapshot(const CSnapshotReader& reader, std::uin
     m_config.game_map_path = reader.String("game_map_path", "");
     m_config.game_controller_key = reader.String("game_controller_key", "");
     m_config.room_code = reader.Int("room_code", -1);
+    m_config.owner_account = reader.String("owner_account", "");
+    m_config.owner_session_generation = reader.UInt64("owner_session_generation");
+    m_config.config_revision = reader.UInt32("config_revision");
     m_start_requested = reader.Bool("start_requested", false);
     m_config.game_controller_params.RestoreSnapshot(reader);
     if (m_config.minimum_player_count == 0)
@@ -211,6 +238,12 @@ bool CWaitingController::HandlePlayerCommand(CGameWorld& world, CPlayer& player,
 
     if (name != "start") return false;
 
+    if (!CanStartRoom(player))
+    {
+        SendSystemMessage(world, player, "only the room owner can start the game");
+        return true;
+    }
+
     if (m_config.destination_world_id == SWaitingControllerConfig::invalid_world_id &&
         (m_config.game_map_path.empty() || m_config.game_controller_key.empty()))
     {
@@ -241,120 +274,300 @@ bool CWaitingController::HandleSettingCommand(CGameWorld& world, CPlayer& player
     }
 
     const std::string key = ToLowerCopy(args[1]);
-    const std::string value = args[2];
-    const bool started = m_config.destination_world_id != SWaitingControllerConfig::invalid_world_id;
-
-    if (key == "map")
+    SConfigChange change;
+    if (!ResolveCommandKey(key, change.path))
     {
-        if (started)
-        {
-            SendSystemMessage(world, player, "game world already created; map setting ignored");
-            return true;
-        }
-        const std::string map_path = ResolveGameMapPath(value);
-        if (map_path.empty())
-        {
-            SendSystemMessage(world, player, "unknown map: " + value);
-            return true;
-        }
-        m_config.game_map_path = map_path;
-        // 未明确指定玩法时，使用地图声明的默认控制器。
-        if (m_config.game_controller_key.empty())
-            m_config.game_controller_key = std::string(map_declarations::ControllerKeyForMap(map_path));
-        SendSystemMessage(world, player, "map set to " + map_path +
-                                             (m_config.game_controller_key.empty()
-                                                  ? ""
-                                                  : " (controller " + m_config.game_controller_key + ")"));
+        SendSystemMessage(world, player, "unknown setting: " + key);
         return true;
     }
+    change.value = args[2];
 
-    if (key == "controller" || key == "ctrl")
+    // 文本命令与面板共用同一个原子提交入口；失败不会写入任何字段。
+    const SConfigApplyResult result = ApplyConfigChanges(player, { change });
+    if (result.ok)
     {
-        if (started)
-        {
-            SendSystemMessage(world, player, "game world already created; controller setting ignored");
-            return true;
-        }
-        const std::string_view controller_key = map_declarations::ControllerKeyForName(ToLowerCopy(value));
+        SendSystemMessage(world, player, key + " set to " + change.value);
+        return true;
+    }
+    SendSystemMessage(world, player, result.errors.empty() ? "setting rejected" : result.errors.front().message);
+    return true;
+}
+
+bool CWaitingController::ResolveCommandKey(const std::string& key, std::string& path) const
+{
+    if (key == "map") { path = "room.map"; return true; }
+    if (key == "controller" || key == "ctrl") { path = "room.controller"; return true; }
+    if (key == "policy" || key == "release") { path = "room.policy"; return true; }
+    if (key == "min_players" || key == "minplayers" || key == "minimum") { path = "room.min_players"; return true; }
+
+    for (const SControllerParamInfo& info : ControllerParamSchemaForKey(m_config.game_controller_key))
+        if (key == info.key) { path = "controller." + key; return true; }
+    return false;
+}
+
+bool CWaitingController::CanEditConfig(const CPlayer& player) const
+{
+    // 旧房间没有记录房主时保持原有开放行为。
+    if (m_config.owner_account.empty()) return true;
+    return player.GetAccountName() == m_config.owner_account;
+}
+
+bool CWaitingController::CanStartRoom(const CPlayer& player) const { return CanEditConfig(player); }
+
+void CWaitingController::SetOwner(const std::string& account, std::uint64_t session_generation)
+{
+    m_config.owner_account = account;
+    m_config.owner_session_generation = session_generation;
+}
+
+bool CWaitingController::ApplyOne(SWaitingControllerConfig& candidate, const SConfigChange& change,
+                                  std::string& error)
+{
+    const std::string& path = change.path;
+    if (path == "room.map")
+    {
+        const std::string map_path = ResolveGameMapPath(change.value);
+        if (map_path.empty()) { error = "unknown map: " + change.value; return false; }
+        candidate.game_map_path = map_path;
+        // 仅当控制器尚未显式指定时，采用地图声明的默认玩法。
+        if (candidate.game_controller_key.empty())
+            candidate.game_controller_key = std::string(map_declarations::ControllerKeyForMap(map_path));
+        return true;
+    }
+    if (path == "room.controller")
+    {
+        const std::string_view controller_key = map_declarations::ControllerKeyForName(ToLowerCopy(change.value));
         if (controller_key.empty() || controller_key == world_controller_keys::waiting)
         {
-            SendSystemMessage(world, player, "unknown controller: " + value);
-            return true;
+            error = "unknown controller: " + change.value;
+            return false;
         }
-        m_config.game_controller_key = std::string(controller_key);
-        SendSystemMessage(world, player, "controller set to " + std::string(controller_key));
+        candidate.game_controller_key = std::string(controller_key);
         return true;
     }
-
-    if (key == "policy" || key == "release")
+    if (path == "room.policy")
     {
-        const std::string policy = ToLowerCopy(value);
+        const std::string policy = ToLowerCopy(change.value);
         if (policy == "disabled" || policy == "manual")
-            m_config.release_policy = EWaitingReleasePolicy::Disabled;
+            candidate.release_policy = EWaitingReleasePolicy::Disabled;
         else if (policy == "minimum" || policy == "min_players" || policy == "auto")
-            m_config.release_policy = EWaitingReleasePolicy::MinimumPlayers;
-        else
-        {
-            SendSystemMessage(world, player, "unknown policy: " + value + " (disabled|minimum)");
-            return true;
-        }
-        SendSystemMessage(world, player,
-                          "release policy set to " + std::string(WaitingReleasePolicyKey(m_config.release_policy)));
+            candidate.release_policy = EWaitingReleasePolicy::MinimumPlayers;
+        else { error = "unknown policy: " + change.value + " (disabled|minimum)"; return false; }
         return true;
     }
-
-    if (key == "min_players" || key == "minplayers" || key == "minimum")
+    if (path == "room.min_players")
     {
         std::uint32_t count = 0;
-        const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), count);
-        if (error != std::errc{} || end != value.data() + value.size())
+        const auto [end, err] = std::from_chars(change.value.data(), change.value.data() + change.value.size(), count);
+        if (err != std::errc{} || end != change.value.data() + change.value.size() || count == 0 || count > 255)
         {
-            SendSystemMessage(world, player, "invalid player count: " + value);
-            return true;
+            error = "invalid player count: " + change.value;
+            return false;
         }
-        m_config.minimum_player_count = std::max(1u, count);
-        SendSystemMessage(world, player,
-                          "minimum player count set to " + std::to_string(m_config.minimum_player_count));
+        candidate.minimum_player_count = count;
         return true;
     }
 
-    // 按目标控制器声明的参数表校验，并保存为创建时的覆盖值。
-    const std::vector<SControllerParamInfo> schema =
-        ControllerParamSchemaForKey(m_config.game_controller_key);
-    for (const SControllerParamInfo& info : schema)
+    constexpr std::string_view prefix = "controller.";
+    if (path.size() <= prefix.size() || path.compare(0, prefix.size(), prefix) != 0)
     {
-        if (info.key != key) continue;
+        error = "unknown setting: " + path;
+        return false;
+    }
+    const std::string key = path.substr(prefix.size());
+    const std::vector<SControllerParamInfo> schema =
+        ControllerParamSchemaForKey(candidate.game_controller_key);
+    const auto it = std::find_if(schema.begin(), schema.end(),
+                                 [&key](const SControllerParamInfo& info) { return info.key == key; });
+    if (it == schema.end()) { error = "unknown setting: " + path; return false; }
+    if (change.reset) { candidate.game_controller_params.Erase(key); return true; }
 
-        if (started)
-        {
-            SendSystemMessage(world, player, "game world already created; " + key + " ignored");
-            return true;
-        }
-        if (info.validate && !info.validate(value))
-        {
-            SendSystemMessage(world, player, "invalid value for " + key + ": " + value);
-            return true;
-        }
-        if (!info.validate && !ControllerParamValueLegal(info.type, value))
-        {
-            SendSystemMessage(world, player, "invalid " + std::string(ControllerParamTypeName(info.type)) +
-                                                 " value for " + key + ": " + value);
-            return true;
-        }
-        auto candidate = m_config.game_controller_params;
-        candidate.Set(key, value);
-        if (!CreateWorldController(m_config.game_controller_key, candidate))
-        {
-            SendSystemMessage(world, player, "参数组合无效，请检查参赛与观战阵营是否冲突。");
-            return true;
-        }
-        m_config.game_controller_params = std::move(candidate);
-        SendSystemMessage(world, player, key + " set to " + value);
-        return true;
+    if (it->validate && !it->validate(change.value))
+    {
+        error = "invalid value for " + key + ": " + change.value;
+        return false;
+    }
+    if (!it->validate && !ControllerParamValueLegal(it->type, change.value))
+    {
+        error = "invalid " + std::string(ControllerParamTypeName(it->type)) + " value for " + key + ": " + change.value;
+        return false;
+    }
+    candidate.game_controller_params.Set(key, CControllerParams::Normalize(it->type, change.value));
+    return true;
+}
+
+SConfigApplyResult CWaitingController::ApplyConfigChanges(const CPlayer& player,
+                                                          const std::vector<SConfigChange>& changes)
+{
+    SConfigApplyResult result;
+    const bool started = m_config.destination_world_id != SWaitingControllerConfig::invalid_world_id;
+    if (started)
+    {
+        result.errors.push_back({"room", SConfigErrorCode::Locked, "game world already created"});
+        return result;
+    }
+    if (changes.empty() || changes.size() > 64)
+    {
+        result.errors.push_back({"", SConfigErrorCode::InvalidValue, "invalid change count"});
+        return result;
+    }
+    if (!CanEditConfig(player))
+    {
+        result.errors.push_back({"", SConfigErrorCode::Permission, "only the room owner can change the room"});
+        return result;
     }
 
-    SendSystemMessage(world, player, "unknown setting: " + key);
-    return true;
+    SWaitingControllerConfig candidate = m_config;
+    for (const SConfigChange& change : changes)
+    {
+        std::string error;
+        if (!ApplyOne(candidate, change, error))
+        {
+            result.errors.push_back({change.path, SConfigErrorCode::InvalidValue, error});
+            continue;
+        }
+        result.applied.push_back(change.path);
+    }
+    if (!result.errors.empty())
+    {
+        result.applied.clear();
+        return result;
+    }
+
+    // 切换控制器后删除新 schema 不存在的旧参数。
+    const std::vector<SControllerParamInfo> schema =
+        ControllerParamSchemaForKey(candidate.game_controller_key);
+    std::vector<std::string> stale_keys;
+    for (const auto& [key, value] : candidate.game_controller_params.Values())
+    {
+        const bool known = std::any_of(schema.begin(), schema.end(),
+                                       [&key](const SControllerParamInfo& info) { return info.key == key; });
+        if (!known) stale_keys.push_back(key);
+    }
+    for (const std::string& key : stale_keys) candidate.game_controller_params.Erase(key);
+
+    result = {};
+    if (candidate.game_map_path.empty() || candidate.game_controller_key.empty())
+    {
+        result.errors.push_back({"room", SConfigErrorCode::InvalidValue, "room has no map or controller"});
+        return result;
+    }
+    try
+    {
+        if (!CreateWorldController(candidate.game_controller_key, candidate.game_controller_params))
+        {
+            result.errors.push_back({"controller", SConfigErrorCode::InvalidCombination,
+                                     "参数组合无效，请检查参赛与观战阵营是否冲突"});
+            return result;
+        }
+    }
+    catch (const std::exception&)
+    {
+        result.errors.push_back({"controller", SConfigErrorCode::InvalidCombination,
+                                 "参数组合无效，请检查参赛与观战阵营是否冲突"});
+        return result;
+    }
+
+    m_config = candidate;
+    m_config.config_revision = m_config.config_revision == 0xffffffffu ? 1u : m_config.config_revision + 1;
+    result.ok = true;
+    for (const SConfigChange& change : changes) result.applied.push_back(change.path);
+    return result;
+}
+
+std::string CWaitingController::EffectiveValue(const std::string& path, std::string& source) const
+{
+    auto from_params = [this](const std::string& key, std::string& src) {
+        const std::string explicit_value = m_config.game_controller_params.Get(key);
+        if (!explicit_value.empty()) { src = "explicit"; return explicit_value; }
+        for (const SControllerParamInfo& info : ControllerParamSchemaForKey(m_config.game_controller_key))
+        {
+            if (info.key != key) continue;
+            const std::string fallback = ResolveControllerParamDefault(info.config_default);
+            src = fallback.empty() ? "unset" : "config-default";
+            return fallback;
+        }
+        src = "unset";
+        return std::string();
+    };
+
+    if (path == "room.map") { source = "explicit"; return m_config.game_map_path; }
+    if (path == "room.controller") { source = "explicit"; return m_config.game_controller_key; }
+    if (path == "room.policy") { source = "explicit"; return std::string(WaitingReleasePolicyKey(m_config.release_policy)); }
+    if (path == "room.min_players") { source = "explicit"; return std::to_string(m_config.minimum_player_count); }
+    if (path.compare(0, 11, "controller.") == 0) return from_params(path.substr(11), source);
+    source = "unset";
+    return {};
+}
+
+std::string CWaitingController::BuildConfigSchemaJson() const
+{
+    std::string out = "{\"v\":1,\"controller\":\"" + EscapeJson(m_config.game_controller_key) + "\"";
+    out += ",\"revision\":" + std::to_string(m_config.config_revision);
+    out += ",\"groups\":[{\"id\":\"room\",\"label\":\"房间\",\"order\":0},{\"id\":\"controller\",\"label\":\"玩法参数\",\"order\":10}]";
+    out += ",\"fields\":[";
+
+    bool first = true;
+    auto add = [&](const std::string& path, const char* type, const char* label, const char* description,
+                   const std::string& fallback, const char* control, const char* group, int order,
+                   const SControllerParamInfo* info) {
+        if (!first) out += ",";
+        first = false;
+        out += "{\"path\":\"" + EscapeJson(path) + "\",\"type\":\"" + type +
+               "\",\"label\":\"" + label + "\",\"description\":\"" + description +
+               "\",\"default\":\"" + EscapeJson(fallback) + "\",\"control\":\"" + control +
+               "\",\"group\":\"" + group + "\",\"order\":" + std::to_string(order) + ",\"writable\":true";
+        if (info && info->has_range)
+        {
+            out += ",\"min\":" + std::to_string(info->min_value) + ",\"max\":" + std::to_string(info->max_value) +
+                   ",\"step\":" + std::to_string(info->step);
+        }
+        out += "}";
+    };
+
+    add("room.map", "string", "地图", "", m_config.game_map_path, "select", "room", 0, nullptr);
+    add("room.controller", "string", "玩法", "", m_config.game_controller_key, "select", "room", 10, nullptr);
+    add("room.policy", "enum", "开局方式", "手动开局或达到人数后自动开局", "disabled", "select", "room", 20, nullptr);
+    add("room.min_players", "int", "最少人数", "自动开局所需人数（1–255）", "1", "number", "room", 30, nullptr);
+
+    int order = 0;
+    for (const SControllerParamInfo& info : ControllerParamSchemaForKey(m_config.game_controller_key))
+    {
+        const char* type = info.type == EControllerParamType::Int ? "int"
+            : info.type == EControllerParamType::Float ? "float"
+            : info.type == EControllerParamType::Bool ? "bool" : "string";
+        const std::string control = info.control.empty() ? "text" : std::string(info.control);
+        add("controller." + std::string(info.key), type, std::string(info.description).c_str(), "",
+            ResolveControllerParamDefault(info.config_default), control.c_str(), "controller", order, &info);
+        order += 10;
+    }
+    out += "],\"collections\":[]}";
+    return out;
+}
+
+std::string CWaitingController::BuildConfigStateJson() const
+{
+    std::string out = "{\"v\":1,\"revision\":" + std::to_string(m_config.config_revision);
+    out += ",\"started\":" + std::string(m_config.destination_world_id != SWaitingControllerConfig::invalid_world_id
+                                             ? "true" : "false");
+    out += ",\"owner\":\"" + EscapeJson(m_config.owner_account) + "\",\"values\":{";
+    bool first = true;
+    auto emit = [&](const std::string& path) {
+        std::string source;
+        const std::string effective = EffectiveValue(path, source);
+        if (!first) out += ",";
+        first = false;
+        out += "\"" + EscapeJson(path) + "\":{\"effective\":\"" +
+               EscapeJson(effective) + "\",\"source\":\"" + source + "\"}";
+    };
+    emit("room.map");
+    emit("room.controller");
+    emit("room.policy");
+    emit("room.min_players");
+    for (const SControllerParamInfo& info : ControllerParamSchemaForKey(m_config.game_controller_key))
+        emit("controller." + std::string(info.key));
+    out += "}}";
+    return out;
 }
 
 bool CWaitingController::ShouldRelease(size_t player_count) const

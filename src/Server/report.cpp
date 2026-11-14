@@ -1,4 +1,4 @@
-#include "report.h"
+﻿#include "report.h"
 #include "Transport/report_review.h"
 #include "server.h"
 #include "../Engine/logger.h"
@@ -7,6 +7,7 @@
 #include "Game/gamecontext.h"
 #include "Game/extensions/extension_services.h"
 #include "Game/gamecontrollers/world_controller_factory.h"
+#include "Game/gamecontrollers/waitingcontroller.h"
 #include "Game/gameworld.h"
 #include "Game/player.h"
 #include "Module/network_module.h"
@@ -417,6 +418,9 @@ bool HandleServerCommand(CPlayer& reporter, const std::string& command_line)
             SendPrivateSystem(reporter, "failed to create room");
             return true;
         }
+        // 建房者成为房主：配置与开局只由房主操作。
+        if (auto* waiting = dynamic_cast<CWaitingController*>(waiting_world->GetController()))
+            waiting->SetOwner(reporter.GetAccountName(), reporter.SessionGeneration());
 
         CEntity* reporter_entity = reporter.GetEntity();
         const int departing_entity_id = reporter_entity ? reporter_entity->Id() : -1;

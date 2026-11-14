@@ -48,17 +48,12 @@ bool CDeathmatchController::ValidateMapPath(const std::string& value)
 
 CDeathmatchController::CDeathmatchController(CControllerParams params)
 {
-    if (params.Contains("map"))
-    {
-        m_map_path = params.Get("map", "");
-        LOG_INFO("world", "Deathmatch room map param: " + m_map_path);
-    }
+    // 兼容旧快照：历史房间可能保存过 map 参数，仅记录，不再改变世界地图。
+    if (params.Contains("map")) m_map_path = params.Get("map", "");
 }
 
 std::vector<SControllerParamInfo> CDeathmatchController::ParamSchema() const
 {
-    return {
-        { "map", EControllerParamType::String, "deathmatch_map",
-          "game map path for this deathmatch room (change it in the waiting room)", &ValidateMapPath },
-    };
+    // 房间地图统一由等待房的 room.map 设置，控制器不再重复声明 map 参数。
+    return {};
 }

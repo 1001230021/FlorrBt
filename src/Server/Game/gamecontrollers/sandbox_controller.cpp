@@ -107,13 +107,11 @@ std::vector<SControllerParamInfo> CSandboxController::ParamSchema() const
 {
     return {
         { "enable_permission", EControllerParamType::Bool, "sandbox_enable_permission",
-          "gate the sandbox commands behind a permission list (room owner auto-promoted)", &CSandboxController::ValidateBool },
+          "启用后沙盒命令需要权限（房主自动授予）", &CSandboxController::ValidateBool, false, 0, 0, 1, "switch" },
         { "enable_spawn", EControllerParamType::Bool, "sandbox_enable_spawn",
-          "allow natural mob spawning", &CSandboxController::ValidateBool },
+          "允许自然生成生物", &CSandboxController::ValidateBool, false, 0, 0, 1, "switch" },
         { "enable_loot", EControllerParamType::Bool, "sandbox_enable_loot",
-          "allow mob drops", &CSandboxController::ValidateBool },
-        { "map", EControllerParamType::String, "sandbox_map",
-          "initial map path for this sandbox room (change it in the waiting room)", &CSandboxController::ValidateMapPath },
+          "允许生物掉落", &CSandboxController::ValidateBool, false, 0, 0, 1, "switch" },
     };
 }
 

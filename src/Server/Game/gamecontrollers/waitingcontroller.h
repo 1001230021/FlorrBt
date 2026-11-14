@@ -14,6 +14,37 @@ enum class EWaitingReleasePolicy : std::uint8_t
     MinimumPlayers,
 };
 
+enum class SConfigErrorCode : std::uint8_t
+{
+    InvalidValue,
+    InvalidCombination,
+    Locked,
+    Permission,
+    StaleRevision,
+    UnknownKey,
+};
+
+struct SConfigChange
+{
+    std::string path;
+    std::string value;
+    bool reset = false;
+};
+
+struct SConfigError
+{
+    std::string path;
+    SConfigErrorCode code = SConfigErrorCode::InvalidValue;
+    std::string message;
+};
+
+struct SConfigApplyResult
+{
+    bool ok = false;
+    std::vector<std::string> applied;
+    std::vector<SConfigError> errors;
+};
+
 struct SWaitingControllerConfig
 {
     static constexpr std::uint32_t invalid_world_id = std::numeric_limits<std::uint32_t>::max();
@@ -25,10 +56,14 @@ struct SWaitingControllerConfig
     // 房间开局时按蓝图创建地图与玩法。
     std::string game_map_path;
     std::string game_controller_key;
-    // /setting 提供构造参数，并按目标控制器的 ParamSchema 校验。
+    // /setting 与面板提交的构造参数，按目标控制器的 ParamSchema 校验。
     CControllerParams game_controller_params;
     // 普通等待世界没有房间编号，以 -1 表示。
     int room_code = -1;
+    // 房主账号；空表示旧房间，保持所有人可编辑。
+    std::string owner_account;
+    std::uint64_t owner_session_generation = 0;
+    std::uint32_t config_revision = 0;
 };
 
 class CWaitingController : public IGameController
@@ -56,12 +91,26 @@ class CWaitingController : public IGameController
 
     const SWaitingControllerConfig& GetConfig() const { return m_config; }
 
+    // 房间配置：文本命令与面板提交共用同一个原子入口。
+    bool CanEditConfig(const CPlayer& player) const;
+    bool CanStartRoom(const CPlayer& player) const;
+    void SetOwner(const std::string& account, std::uint64_t session_generation);
+    SConfigApplyResult ApplyConfigChanges(const CPlayer& player, const std::vector<SConfigChange>& changes);
+    std::string ConfigRevisionText() const { return std::to_string(m_config.config_revision); }
+    std::string BuildConfigSchemaJson() const;
+    std::string BuildConfigStateJson() const;
+    // 把 /setting 的简短键解析成配置路径（map → room.map，其余控制器参数 → controller.<key>）。
+    bool ResolveCommandKey(const std::string& key, std::string& path) const;
+    // 生效值：显式覆盖 > 配置默认 > 未设置，source 同步输出来源。
+    std::string EffectiveValue(const std::string& path, std::string& source) const;
+
     // 标记开局请求，在下一次规则更新时释放等待玩家。
     bool RequestStart() { m_start_requested = true; return true; }
     bool IsStartRequested() const { return m_start_requested; }
 
   private:
     bool ShouldRelease(size_t player_count) const;
+    bool ApplyOne(SWaitingControllerConfig& candidate, const SConfigChange& change, std::string& error);
     CGameWorld* ResolveDestinationWorld(CGameWorld& world) const;
     CGameWorld* ResolveOrCreateDestinationWorld(CGameWorld& world);
     bool HandleSettingCommand(CGameWorld& world, CPlayer& player, const std::vector<std::string>& args);

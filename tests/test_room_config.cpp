@@ -1,0 +1,188 @@
+// 等待房配置核心：原子提交、生效值来源、权限与修订号。
+// 不启动服务器、不联网；使用真实控制器工厂与真实 schema。
+#include "test_framework.h"
+#include "Server/Game/controller_params.h"
+#include "Server/Game/gamecontrollers/waitingcontroller.h"
+#include "Server/Game/gamecontrollers/world_controller_factory.h"
+#include "Server/Game/gameworld.h"
+#include "Server/Game/player.h"
+
+#include <memory>
+
+bool RegisterMobs(std::string& error);
+
+namespace
+{
+struct RoomFixture
+{
+    std::unique_ptr<CGameWorld> world;
+    CWaitingController* waiting = nullptr;
+    std::unique_ptr<CPlayer> owner;
+    std::unique_ptr<CPlayer> guest;
+
+    RoomFixture()
+    {
+        std::string error;
+        CHECK(RegisterMobs(error));
+        SWaitingControllerConfig config;
+        config.room_code = 7;
+        config.game_map_path = "data/maps/test.tmj";
+        config.game_controller_key = std::string(world_controller_keys::pvp);
+        config.release_policy = EWaitingReleasePolicy::Disabled;
+        auto controller = std::make_unique<CWaitingController>(config);
+        waiting = controller.get();
+        world = std::make_unique<CGameWorld>("data/maps/waiting_room.tmj", 1);
+        world->SetController(std::move(controller), false);
+        owner = std::make_unique<CPlayer>(sf::TcpSocket{}, 1, "owner");
+        guest = std::make_unique<CPlayer>(sf::TcpSocket{}, 2, "guest");
+        if (!owner || !guest) return;
+        owner->Authenticate("owner");
+        guest->Authenticate("guest");
+    }
+
+    SConfigApplyResult Apply(CPlayer& player, std::initializer_list<SConfigChange> changes)
+    {
+        return waiting->ApplyConfigChanges(player, std::vector<SConfigChange>(changes));
+    }
+};
+}
+
+TEST(RoomConfigRequiresExplicitAtomicCommit)
+{
+    RoomFixture room;
+    if (!room.waiting) return;
+    const std::string before_map = room.waiting->GetConfig().game_map_path;
+    const std::string before_controller = room.waiting->GetConfig().game_controller_key;
+    const std::uint32_t before_revision = room.waiting->GetConfig().config_revision;
+
+    // 一条合法 + 一条非法：整单拒绝，任何字段都不应变化。
+    const auto result = room.Apply(*room.owner, {
+        {"room.map", "data/maps/garden.tmj", false},
+        {"controller.start_team", "0", false},
+    });
+    CHECK(!result.ok);
+    CHECK(!result.errors.empty());
+    CHECK(result.errors.front().path == "controller.start_team");
+    CHECK(room.waiting->GetConfig().game_map_path == before_map);
+    CHECK(room.waiting->GetConfig().game_controller_key == before_controller);
+    CHECK(room.waiting->GetConfig().config_revision == before_revision);
+
+    const auto ok = room.Apply(*room.owner, {
+        {"room.map", "data/maps/garden.tmj", false},
+        {"controller.start_team", "4", false},
+    });
+    CHECK(ok.ok);
+    CHECK(room.waiting->GetConfig().game_map_path == "data/maps/garden.tmj");
+    CHECK(room.waiting->GetConfig().config_revision == before_revision + 1);
+    CHECK(room.waiting->GetConfig().game_controller_params.GetInt("start_team", 0) == 4);
+}
+
+TEST(RoomConfigRejectsCrossFieldConflict)
+{
+    RoomFixture room;
+    if (!room.waiting) return;
+    // 观战阵营落在参赛区间内，必须整单拒绝。
+    const auto result = room.Apply(*room.owner, {
+        {"controller.start_team", "2", false},
+        {"controller.spectator_team", "3", false},
+    });
+    CHECK(!result.ok);
+    CHECK(room.waiting->GetConfig().config_revision == 0);
+    CHECK(room.waiting->GetConfig().game_controller_params.Get("start_team").empty());
+}
+
+TEST(RoomConfigResetFallsBackToConfigDefault)
+{
+    RoomFixture room;
+    if (!room.waiting) return;
+    CHECK(room.Apply(*room.owner, {{"controller.start_team", "9", false}}).ok);
+    std::string source;
+    CHECK(room.waiting->EffectiveValue("controller.start_team", source) == "9");
+    CHECK(source == "explicit");
+
+    CHECK(room.Apply(*room.owner, {{"controller.start_team", "9", true}}).ok);
+    const std::string effective = room.waiting->EffectiveValue("controller.start_team", source);
+    CHECK(room.waiting->GetConfig().game_controller_params.Get("start_team").empty());
+    CHECK(source != "explicit");
+    CHECK(!effective.empty());
+}
+
+TEST(RoomConfigOwnerOnlyEditsAndStarts)
+{
+    RoomFixture room;
+    if (!room.waiting) return;
+    // 旧房间没有房主：保持任何人可编辑。
+    CHECK(room.waiting->CanEditConfig(*room.guest));
+    CHECK(room.Apply(*room.guest, {{"room.min_players", "2", false}}).ok);
+
+    room.waiting->SetOwner("owner", 11);
+    CHECK(room.waiting->CanEditConfig(*room.owner));
+    CHECK(room.waiting->CanStartRoom(*room.owner));
+    CHECK(!room.waiting->CanEditConfig(*room.guest));
+    CHECK(!room.waiting->CanStartRoom(*room.guest));
+    const auto result = room.Apply(*room.guest, {{"room.min_players", "3", false}});
+    CHECK(!result.ok);
+    CHECK(result.errors.front().code == SConfigErrorCode::Permission);
+    CHECK(room.waiting->GetConfig().minimum_player_count == 2);
+}
+
+TEST(RoomConfigLocksAfterStartAndDropsStaleControllerParams)
+{
+    // 以 EOU 开局参数建房间，再切到 PvP，验证旧参数被清理。
+    std::string error;
+    CHECK(RegisterMobs(error));
+    SWaitingControllerConfig config;
+    config.room_code = 8;
+    config.game_map_path = "data/maps/test.tmj";
+    config.game_controller_key = std::string(world_controller_keys::ant_kingdom);
+    config.release_policy = EWaitingReleasePolicy::Disabled;
+    auto controller = std::make_unique<CWaitingController>(config);
+    CWaitingController& waiting = *controller;
+    CGameWorld world("data/maps/waiting_room.tmj", 2);
+    world.SetController(std::move(controller), false);
+    CPlayer owner(sf::TcpSocket{}, 3, "owner3");
+    owner.Authenticate("owner3");
+
+    CHECK(waiting.ApplyConfigChanges(owner, {{"controller.pheromone_group_count", "5", false}}).ok);
+    CHECK(waiting.GetConfig().game_controller_params.Contains("pheromone_group_count"));
+
+    // 切到 PvP：pheromone_group_count 不在新 schema 中，必须被清理。
+    CHECK(waiting.ApplyConfigChanges(owner, {{"room.controller", "pvp", false}}).ok);
+    CHECK(!waiting.GetConfig().game_controller_params.Contains("pheromone_group_count"));
+
+    SWaitingControllerConfig started_config = waiting.GetConfig();
+    started_config.destination_world_id = 99;
+    CWaitingController started(started_config);
+    const auto result = started.ApplyConfigChanges(owner, {{"room.min_players", "4", false}});
+    CHECK(!result.ok);
+    CHECK(result.errors.front().code == SConfigErrorCode::Locked);
+}
+
+TEST(RoomConfigSchemaCoversRoomAndControllerFields)
+{
+    RoomFixture room;
+    if (!room.waiting) return;
+    const std::string schema = room.waiting->BuildConfigSchemaJson();
+    CHECK(schema.find("\"room.map\"") != std::string::npos);
+    CHECK(schema.find("\"room.controller\"") != std::string::npos);
+    CHECK(schema.find("\"controller.start_team\"") != std::string::npos);
+    CHECK(schema.find("\"control\":\"slider\"") != std::string::npos);
+
+    const std::string state = room.waiting->BuildConfigStateJson();
+    CHECK(state.find("\"revision\":0") != std::string::npos);
+    CHECK(state.find("\"source\":\"config-default\"") != std::string::npos);
+    CHECK(state.find("\"source\":\"explicit\"") != std::string::npos);
+}
+
+TEST(RoomConfigCommandKeyAliasesMapToPaths)
+{
+    RoomFixture room;
+    if (!room.waiting) return;
+    std::string path;
+    CHECK(room.waiting->ResolveCommandKey("map", path) && path == "room.map");
+    CHECK(room.waiting->ResolveCommandKey("controller", path) && path == "room.controller");
+    CHECK(room.waiting->ResolveCommandKey("min_players", path) && path == "room.min_players");
+    CHECK(room.waiting->ResolveCommandKey("start_team", path) && path == "controller.start_team");
+    CHECK(!room.waiting->ResolveCommandKey("map_path", path));
+    CHECK(!room.waiting->ResolveCommandKey("pheromone_group_count", path));
+}

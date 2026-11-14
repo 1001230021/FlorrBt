@@ -843,6 +843,7 @@ std::vector<SControllerParamInfo> CAntKingdomController::ParamSchema() const
         if (item.key == "start_team")
         {
             item.description = "EOU 首个参赛阵营（2–31）";
+            item.max_value = 31;
             item.validate = [](const std::string& value) {
                 const int team = ParseIntDefault(value, -1);
                 return team >= 2 && team <= 31;
@@ -852,8 +853,9 @@ std::vector<SControllerParamInfo> CAntKingdomController::ParamSchema() const
         "pheromone_group_count",
         EControllerParamType::Int,
         "eou_pheromone_group_count",
-        "pheromone groups per team and pheromone petal slots per player (0..10)",
+        "每队信息素分组数，也是每名玩家的信息素花瓣槽数（0–10）",
         &CAntKingdomController::ValidatePheromoneGroupCount,
+        true, 0, 10, 1, "slider",
     });
     return schema;
 }

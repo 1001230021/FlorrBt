@@ -42,15 +42,12 @@ import {
   isPetalEntity,
   mobTypeName,
   packAuth,
-  packChat,
   packChores,
-  packSkill,
   packInput,
   packInputFrame,
   packSnapshotAck,
   sameEntityIncarnation,
   packStateRequest,
-  packTalentRequest,
   packVersion,
   parseServerMessage,
   petalTypeFromEntity,
@@ -354,6 +351,8 @@ import {
   worldDropSizeScale,
   worldPetalSizeScale,
 } from "./game_ids.js";
+import { CommandId } from "./command_ids.js";
+import { encodeCommand } from "./command_codec.js";
 import { collectSceneRenderPasses, createSceneRenderPasses } from "./scene_passes.js";
 import { prepareLeechChains, isLeechBodySnapshot } from './leech_body.js';
 import { drawChain, parseChainSnapshot } from "./chain_renderer.js";
@@ -1511,7 +1510,7 @@ function sendNeutralGameplayState({ includeInput = false } = {}) {
 
 function requestControlledSkill(skillIndex) {
   if (!state.connected || !state.authenticated || isOwnerDead()) return false;
-  return sendBytes(packSkill(skillIndex));
+  return sendCommand(CommandId.skillUse, { skillIndex });
 }
 
 function sendAuth(mode = AuthMode.Login, { passwordOverride, allowRecovery = false } = {}) {
@@ -3174,9 +3173,13 @@ function stopSliderEvent(event) {
   event.stopPropagation();
 }
 
+function sendCommand(id, args) {
+  const packet = encodeCommand(id, args);
+  return !!packet && sendBytes(packet);
+}
+
 function sendChat(flag, message) {
-  const packet = packChat(flag, message);
-  if (packet) sendBytes(packet);
+  sendCommand(CommandId.chatSay, { flag, message });
 }
 
 function renderChat(now = performance.now()) {
@@ -3524,8 +3527,7 @@ export function renderTalentPanel() {
     getState: () => ({ ...state, talentReadOnly: !featureAllowed('talent', FeatureAccess.Edit) }),
     request: (action, nodes) => {
       if (!featureAllowed('talent', FeatureAccess.Edit)) return false;
-      const packet = packTalentRequest(action, nodes);
-      return !!packet && sendBytes(packet);
+      return sendCommand(CommandId.talentAllocate, { action, talents: nodes });
     },
   });
   talentTreeUi.render();

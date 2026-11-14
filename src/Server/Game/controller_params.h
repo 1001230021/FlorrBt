@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -24,6 +24,12 @@ struct SControllerParamInfo
     std::string_view config_default; // 配置项名称，空值表示无默认项
     std::string_view description;
     bool (*validate)(const std::string& value) = nullptr;
+    // 以下为前端渲染元数据；为空表示由客户端按类型自行决定控件。
+    bool has_range = false;
+    double min_value = 0.0;
+    double max_value = 0.0;
+    double step = 1.0;
+    std::string_view control; // slider / number / switch / select / text
 };
 
 class CControllerParams
@@ -35,7 +41,11 @@ class CControllerParams
     float GetFloat(std::string_view key, float fallback) const;
     bool GetBool(std::string_view key, bool fallback) const;
     void Set(std::string key, std::string value);
+    // 删除显式覆盖，使该参数回落到配置默认值。
+    bool Erase(std::string_view key);
     void Clear();
+    // 规范化：整数/小数按数值语义重写，布尔统一为 "1"/"0"。
+    static std::string Normalize(EControllerParamType type, const std::string& value);
     size_t Size() const { return m_values.size(); }
     const std::unordered_map<std::string, std::string>& Values() const { return m_values; }
     void CaptureSnapshot(CSnapshotWriter& writer) const;

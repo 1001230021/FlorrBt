@@ -1,4 +1,4 @@
-﻿#include "controller_params.h"
+#include "controller_params.h"
 #include "../../Shared/game_config.h"
 #include "../HotReload/snapshot_archive.h"
 #include <algorithm>
@@ -52,6 +52,45 @@ bool CControllerParams::GetBool(std::string_view key, bool fallback) const
 void CControllerParams::Set(std::string key, std::string value)
 {
     m_values[std::move(key)] = std::move(value);
+}
+
+bool CControllerParams::Erase(std::string_view key)
+{
+    return m_values.erase(std::string(key)) != 0;
+}
+
+std::string CControllerParams::Normalize(EControllerParamType type, const std::string& value)
+{
+    switch (type)
+    {
+    case EControllerParamType::Int: {
+        std::stringstream stream(value);
+        long long parsed = 0;
+        stream >> parsed;
+        if (stream.fail() || !stream.eof()) return value;
+        return std::to_string(parsed);
+    }
+    case EControllerParamType::Float: {
+        std::stringstream stream(value);
+        double parsed = 0.0;
+        stream >> parsed;
+        if (stream.fail() || !stream.eof() || !std::isfinite(parsed)) return value;
+        std::stringstream out;
+        out.precision(6);
+        out << parsed;
+        return out.str();
+    }
+    case EControllerParamType::Bool: {
+        std::string normalized = value;
+        std::transform(normalized.begin(), normalized.end(), normalized.begin(),
+                       [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+        if (normalized == "1" || normalized == "true" || normalized == "yes" || normalized == "on") return "1";
+        if (normalized == "0" || normalized == "false" || normalized == "no" || normalized == "off") return "0";
+        return value;
+    }
+    case EControllerParamType::String: break;
+    }
+    return value;
 }
 
 void CControllerParams::Clear()
