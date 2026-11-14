@@ -1,11 +1,11 @@
-cmake_minimum_required(VERSION 3.24)
+﻿cmake_minimum_required(VERSION 3.24)
 # 启用语言前固定动态 CRT，避免 libtmj 的自定义编译参数回落到不兼容的 /MT。
 if(POLICY CMP0091)
     cmake_policy(SET CMP0091 NEW)
     # 旧子项目重设最低版本时也须沿用同一 CRT 策略。
     set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
 endif()
-project(FlorrBt VERSION 1.1.4)
+project(FlorrBt VERSION 1.1.5)
 include(cmake/MsvcIncludePrefix.cmake)
 
 set(CMAKE_CXX_STANDARD 20)

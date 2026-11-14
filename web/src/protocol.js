@@ -1,4 +1,4 @@
-import { t } from "./i18n.js";
+﻿import { t } from "./i18n.js";
 import { PETAL_IDS, RARITY_IDS, PETAL_NAMES, MOB_NAMES, RARITY_NAMES } from "./generated_ids.js";
 import { appVersionMajor, appVersionMinor, appVersionPatch } from "./version.js";
 
@@ -79,6 +79,9 @@ export const ServerType = Object.freeze({
   ClientFeatures: 0x20,
   AccountLinks: 0x21,
   MobInfo: 0x22,
+  RoomConfigSchema: 0x23,
+  RoomConfigState: 0x24,
+  RoomConfigResult: 0x25,
 });
 
 export const SkillResultCode = Object.freeze({
@@ -497,7 +500,9 @@ export function parseServerMessage(payload) {
       return msg;
     }
 
-    if (type === ServerType.ClientFeatures || type === ServerType.AccountLinks || type === ServerType.MobInfo) {
+    if (type === ServerType.ClientFeatures || type === ServerType.AccountLinks || type === ServerType.MobInfo ||
+        type === ServerType.RoomConfigSchema || type === ServerType.RoomConfigState ||
+        type === ServerType.RoomConfigResult) {
       const size = reader.u16();
       if (!size || size > 16384 || payload.length !== size + 3) throw new Error("Invalid service state length");
       const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(payload.subarray(3)));
@@ -909,6 +914,19 @@ export function packSkill(skillIndex = 0) {
 
 export function packStateRequest() {
   return new Uint8Array([0xf5]);
+}
+
+// 控制面：等待房配置请求（type 0xFD + u16 长度 + JSON）。
+export function packRoomConfigRequest(payload) {
+  const text = typeof payload === 'string' ? payload : JSON.stringify(payload);
+  const bytes = new TextEncoder().encode(text);
+  if (!bytes.length || bytes.length > 16384) return null;
+  const out = new Uint8Array(3 + bytes.length);
+  out[0] = 0xfd;
+  out[1] = bytes.length & 0xff;
+  out[2] = (bytes.length >> 8) & 0xff;
+  out.set(bytes, 3);
+  return out;
 }
 
 export function packMobInfoRequest(requestId, mobType, rarity) {

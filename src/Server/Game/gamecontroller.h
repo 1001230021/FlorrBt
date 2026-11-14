@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "../../Shared/talent_type.h"
 #include "controller_params.h"
 #include "../../Shared/math_types.h"
@@ -29,6 +29,13 @@ enum class EPlayerSpawnReason : std::uint8_t
     Login,
     Respawn,
     MenuResume,
+};
+
+// 等待房配置与开局权限由目标玩法控制器声明，等待房只负责执行。
+enum class ERoomAccessPolicy : std::uint8_t
+{
+    OwnerOnly,
+    Everyone,
 };
 
 class IGameController
@@ -76,6 +83,8 @@ class IGameController
     virtual bool CanUnequipPetalType(EPetalType type) const { return true; }
     // 等待房间通过 /setting 设置构造参数，创建玩法前完成校验。
     virtual std::vector<SControllerParamInfo> ParamSchema() const { return {}; }
+    // 谁可以修改等待房配置和开局；由玩法自己决定，默认仅房主。
+    virtual ERoomAccessPolicy RoomAccessPolicy() const { return ERoomAccessPolicy::OwnerOnly; }
     virtual void ModifyTalentContext(CGameWorld& world, CPlayer* player, ETalentEvent event, STalentContext& ctx)
     {
         (void)world;

@@ -19,6 +19,11 @@ class CSandboxController : public COpenController
     std::uint32_t SnapshotVersion() const override { return 2; }
     bool UsesIsolatedProgress() const override { return true; }
     std::vector<SControllerParamInfo> ParamSchema() const override;
+    // 未开启权限管理时，沙盒房间保持所有人可配置；开启后只允许房主。
+    ERoomAccessPolicy RoomAccessPolicy() const override
+    {
+        return m_enable_permission ? ERoomAccessPolicy::OwnerOnly : ERoomAccessPolicy::Everyone;
+    }
     bool HandlePlayerCommand(CGameWorld& world, CPlayer& player, const std::vector<std::string>& args) override;
     void OnPlayerArrivalCommitted(CGameWorld& world, CPlayer& player) override;
     void OnPlayerDepartureCommitted(CGameWorld& world, CPlayer& player, CEntity* departing) override;

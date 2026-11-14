@@ -86,6 +86,51 @@ std::string ResolveGameMapPath(const std::string& value)
     if (std::filesystem::exists(candidate, ec)) return candidate;
     return {};
 }
+
+std::string JsonOption(const std::string& value, const std::string& label)
+{
+    return "{\"value\":\"" + EscapeJson(value) + "\",\"label\":\"" + EscapeJson(label) + "\"}";
+}
+
+std::string FileStemLabel(const std::string& path)
+{
+    const std::filesystem::path file(path);
+    const std::string stem = file.stem().string();
+    return stem.empty() ? path : stem;
+}
+
+std::string MapOptionsJson()
+{
+    std::string out;
+    bool first = true;
+    for (const map_declarations::SMapDeclaration& map : map_declarations::kMaps)
+    {
+        if (!first) out += ",";
+        first = false;
+        out += JsonOption(std::string(map.map_path), FileStemLabel(std::string(map.map_path)));
+    }
+    return out;
+}
+
+std::string ControllerOptionsJson()
+{
+    std::string out;
+    bool first = true;
+    for (const map_declarations::SControllerOption& option : map_declarations::kCreatableControllers)
+    {
+        if (!first) out += ",";
+        first = false;
+        out += JsonOption(std::string(option.key), std::string(option.label));
+    }
+    return out;
+}
+
+std::string PolicyOptionsJson()
+{
+    return JsonOption(std::string(WaitingReleasePolicyKey(EWaitingReleasePolicy::Disabled)), "手动开局") + "," +
+           JsonOption(std::string(WaitingReleasePolicyKey(EWaitingReleasePolicy::MinimumPlayers)),
+                      "达到人数自动开局");
+}
 }
 
 CWaitingController::CWaitingController(SWaitingControllerConfig config) : m_config(config)
@@ -305,11 +350,27 @@ bool CWaitingController::ResolveCommandKey(const std::string& key, std::string& 
     return false;
 }
 
+ERoomAccessPolicy CWaitingController::CurrentRoomAccessPolicy() const
+{
+    try
+    {
+        const auto controller = CreateWorldController(m_config.game_controller_key, m_config.game_controller_params);
+        if (controller) return controller->RoomAccessPolicy();
+    }
+    catch (const std::exception&)
+    {
+        // 参数尚不完整时按最严格策略处理，避免误放权。
+    }
+    return ERoomAccessPolicy::OwnerOnly;
+}
+
 bool CWaitingController::CanEditConfig(const CPlayer& player) const
 {
     // 旧房间没有记录房主时保持原有开放行为。
     if (m_config.owner_account.empty()) return true;
-    return player.GetAccountName() == m_config.owner_account;
+    if (player.GetAccountName() == m_config.owner_account) return true;
+    // 是否允许非房主编辑由目标玩法控制器声明。
+    return CurrentRoomAccessPolicy() == ERoomAccessPolicy::Everyone;
 }
 
 bool CWaitingController::CanStartRoom(const CPlayer& player) const { return CanEditConfig(player); }
@@ -508,13 +569,13 @@ std::string CWaitingController::BuildConfigSchemaJson() const
     out += ",\"fields\":[";
 
     bool first = true;
-    auto add = [&](const std::string& path, const char* type, const char* label, const char* description,
+    auto add = [&](const std::string& path, const char* type, const std::string& label, const std::string& description,
                    const std::string& fallback, const char* control, const char* group, int order,
-                   const SControllerParamInfo* info) {
+                   const SControllerParamInfo* info, const std::string& options = {}) {
         if (!first) out += ",";
         first = false;
         out += "{\"path\":\"" + EscapeJson(path) + "\",\"type\":\"" + type +
-               "\",\"label\":\"" + label + "\",\"description\":\"" + description +
+               "\",\"label\":\"" + EscapeJson(label) + "\",\"description\":\"" + EscapeJson(description) +
                "\",\"default\":\"" + EscapeJson(fallback) + "\",\"control\":\"" + control +
                "\",\"group\":\"" + group + "\",\"order\":" + std::to_string(order) + ",\"writable\":true";
         if (info && info->has_range)
@@ -522,12 +583,16 @@ std::string CWaitingController::BuildConfigSchemaJson() const
             out += ",\"min\":" + std::to_string(info->min_value) + ",\"max\":" + std::to_string(info->max_value) +
                    ",\"step\":" + std::to_string(info->step);
         }
+        if (!options.empty()) out += ",\"options\":[" + options + "]";
         out += "}";
     };
 
-    add("room.map", "string", "地图", "", m_config.game_map_path, "select", "room", 0, nullptr);
-    add("room.controller", "string", "玩法", "", m_config.game_controller_key, "select", "room", 10, nullptr);
-    add("room.policy", "enum", "开局方式", "手动开局或达到人数后自动开局", "disabled", "select", "room", 20, nullptr);
+    add("room.map", "enum", "地图", "房间使用的地图文件", m_config.game_map_path, "select", "room", 0,
+        nullptr, MapOptionsJson());
+    add("room.controller", "enum", "玩法", "开局时使用的世界控制器", m_config.game_controller_key, "select",
+        "room", 10, nullptr, ControllerOptionsJson());
+    add("room.policy", "enum", "开局方式", "手动开局或达到人数后自动开局", "disabled", "select", "room", 20,
+        nullptr, PolicyOptionsJson());
     add("room.min_players", "int", "最少人数", "自动开局所需人数（1–255）", "1", "number", "room", 30, nullptr);
 
     int order = 0;
@@ -537,7 +602,7 @@ std::string CWaitingController::BuildConfigSchemaJson() const
             : info.type == EControllerParamType::Float ? "float"
             : info.type == EControllerParamType::Bool ? "bool" : "string";
         const std::string control = info.control.empty() ? "text" : std::string(info.control);
-        add("controller." + std::string(info.key), type, std::string(info.description).c_str(), "",
+        add("controller." + std::string(info.key), type, std::string(info.description), "",
             ResolveControllerParamDefault(info.config_default), control.c_str(), "controller", order, &info);
         order += 10;
     }
@@ -545,11 +610,15 @@ std::string CWaitingController::BuildConfigSchemaJson() const
     return out;
 }
 
-std::string CWaitingController::BuildConfigStateJson() const
+std::string CWaitingController::BuildConfigStateJson(const CPlayer* player) const
 {
+    const bool started = m_config.destination_world_id != SWaitingControllerConfig::invalid_world_id;
+    const bool can_edit = !started && player && CanEditConfig(*player);
+    const bool can_start = !started && player && CanStartRoom(*player);
     std::string out = "{\"v\":1,\"revision\":" + std::to_string(m_config.config_revision);
-    out += ",\"started\":" + std::string(m_config.destination_world_id != SWaitingControllerConfig::invalid_world_id
-                                             ? "true" : "false");
+    out += ",\"started\":" + std::string(started ? "true" : "false");
+    out += ",\"canEdit\":" + std::string(can_edit ? "true" : "false");
+    out += ",\"canStart\":" + std::string(can_start ? "true" : "false");
     out += ",\"owner\":\"" + EscapeJson(m_config.owner_account) + "\",\"values\":{";
     bool first = true;
     auto emit = [&](const std::string& path) {

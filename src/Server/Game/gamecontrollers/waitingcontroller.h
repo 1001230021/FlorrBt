@@ -98,7 +98,7 @@ class CWaitingController : public IGameController
     SConfigApplyResult ApplyConfigChanges(const CPlayer& player, const std::vector<SConfigChange>& changes);
     std::string ConfigRevisionText() const { return std::to_string(m_config.config_revision); }
     std::string BuildConfigSchemaJson() const;
-    std::string BuildConfigStateJson() const;
+    std::string BuildConfigStateJson(const CPlayer* player = nullptr) const;
     // 把 /setting 的简短键解析成配置路径（map → room.map，其余控制器参数 → controller.<key>）。
     bool ResolveCommandKey(const std::string& key, std::string& path) const;
     // 生效值：显式覆盖 > 配置默认 > 未设置，source 同步输出来源。
@@ -111,6 +111,7 @@ class CWaitingController : public IGameController
   private:
     bool ShouldRelease(size_t player_count) const;
     bool ApplyOne(SWaitingControllerConfig& candidate, const SConfigChange& change, std::string& error);
+    ERoomAccessPolicy CurrentRoomAccessPolicy() const;
     CGameWorld* ResolveDestinationWorld(CGameWorld& world) const;
     CGameWorld* ResolveOrCreateDestinationWorld(CGameWorld& world);
     bool HandleSettingCommand(CGameWorld& world, CPlayer& player, const std::vector<std::string>& args);

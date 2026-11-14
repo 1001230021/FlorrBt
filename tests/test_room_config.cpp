@@ -167,11 +167,49 @@ TEST(RoomConfigSchemaCoversRoomAndControllerFields)
     CHECK(schema.find("\"room.controller\"") != std::string::npos);
     CHECK(schema.find("\"controller.start_team\"") != std::string::npos);
     CHECK(schema.find("\"control\":\"slider\"") != std::string::npos);
+    // 地图、玩法、开局方式必须带可选值，客户端才能渲染下拉而不是文本框。
+    CHECK(schema.find("\"type\":\"enum\"") != std::string::npos);
+    CHECK(schema.find("\"options\":[") != std::string::npos);
+    CHECK(schema.find("\"value\":\"data/maps/garden.tmj\"") != std::string::npos);
+    CHECK(schema.find("\"value\":\"world_controller.pvp\"") != std::string::npos);
+    CHECK(schema.find("\"value\":\"minimum_players\"") != std::string::npos);
 
     const std::string state = room.waiting->BuildConfigStateJson();
     CHECK(state.find("\"revision\":0") != std::string::npos);
+    CHECK(state.find("\"canEdit\":false") != std::string::npos);
     CHECK(state.find("\"source\":\"config-default\"") != std::string::npos);
     CHECK(state.find("\"source\":\"explicit\"") != std::string::npos);
+
+    const std::string owner_state = room.waiting->BuildConfigStateJson(room.owner.get());
+    CHECK(owner_state.find("\"canEdit\":true") != std::string::npos);
+    CHECK(owner_state.find("\"canStart\":true") != std::string::npos);
+}
+
+TEST(RoomAccessPolicyComesFromTheTargetController)
+{
+    std::string error;
+    CHECK(RegisterMobs(error));
+    // PvP 默认仅房主；沙盒未启用权限管理时允许所有人配置。
+    SWaitingControllerConfig config;
+    config.room_code = 9;
+    config.game_map_path = "data/maps/test.tmj";
+    config.game_controller_key = std::string(world_controller_keys::sandbox);
+    auto controller = std::make_unique<CWaitingController>(config);
+    CWaitingController& waiting = *controller;
+    CGameWorld world("data/maps/waiting_room.tmj", 3);
+    world.SetController(std::move(controller), false);
+    CPlayer owner(sf::TcpSocket{}, 4, "sandbox-owner");
+    CPlayer guest(sf::TcpSocket{}, 5, "sandbox-guest");
+    owner.Authenticate("sandbox-owner");
+    guest.Authenticate("sandbox-guest");
+    waiting.SetOwner("sandbox-owner", 0);
+
+    CHECK(waiting.CanEditConfig(owner));
+    CHECK(waiting.CanEditConfig(guest)); // 沙盒默认开放
+
+    CHECK(waiting.ApplyConfigChanges(owner, {{"controller.enable_permission", "1", false}}).ok);
+    CHECK(waiting.CanEditConfig(owner));
+    CHECK(!waiting.CanEditConfig(guest)); // 开启权限后只有房主
 }
 
 TEST(RoomConfigCommandKeyAliasesMapToPaths)

@@ -1,4 +1,4 @@
-#include "network_module.h"
+﻿#include "network_module.h"
 #include "../DevTools/dev_debug_service.h"
 #include "../Auth/email_verification_service.h"
 #include "../Persistence/account_store.h"
@@ -1587,6 +1587,8 @@ bool INetworkModule::QueuePlayerBaseline(CPlayer& player, bool full_scene)
     if (full_scene) QueueCodexLoot(player);
     if (!m_server.Extensions().PublishPlayerState(player)) m_scene_build_failed = true;
     if (!QueueClientFeatures(player, true)) m_scene_build_failed = true;
+    // 等待房额外下发配置表与当前值；失败与其它场景包一样整体重试。
+    if (QueueRoomConfigSchema(player, true)) QueueRoomConfigState(player);
     QueueInventory(player);
     QueueOwnerStateUpdate(player);
     struct CWriter final : IPlayerSceneWriter
@@ -2339,6 +2341,27 @@ INetworkModule::EPlayerBufferResult INetworkModule::ProcessPlayerBuffer(CPlayer&
             continue;
         }
 
+        if (player.m_receive_buffer[0] == kRoomConfigRequestType)
+        {
+            if (player.m_receive_buffer.size() < kRoomConfigHeaderSize) return flush_slot_state();
+            const uint16_t json_len = static_cast<uint16_t>(player.m_receive_buffer[1]) |
+                                      static_cast<uint16_t>(player.m_receive_buffer[2] << 8);
+            if (json_len == 0 || json_len > max_service_payload_size) return EPlayerBufferResult::RequestedDisconnect;
+            const size_t packet_size = kRoomConfigHeaderSize + json_len;
+            if (player.m_receive_buffer.size() < packet_size) return flush_slot_state();
+            std::string payload(player.m_receive_buffer.begin() + kRoomConfigHeaderSize,
+                                player.m_receive_buffer.begin() + packet_size);
+            player.m_receive_buffer.erase(player.m_receive_buffer.begin(),
+                                          player.m_receive_buffer.begin() + packet_size);
+            if (!player.IsAuthenticated())
+            {
+                QueueAuthResult(player, EAuthResultCode::Failed, "Please login first");
+                return EPlayerBufferResult::RequestedDisconnect;
+            }
+            HandleRoomConfigRequest(player, payload);
+            continue;
+        }
+
         if (player.m_receive_buffer[0] == client_mob_info_packet_type)
         {
             if (player.m_receive_buffer.size() < client_mob_info_packet_size) return flush_slot_state();
@@ -2357,6 +2380,8 @@ INetworkModule::EPlayerBufferResult INetworkModule::ProcessPlayerBuffer(CPlayer&
                 return EPlayerBufferResult::RequestedDisconnect;
             }
             if (!QueueInventory(player) || (player.GetEntity() && !QueueOwnerState(player)))
+            QueueRoomConfigSchema(player, true);
+            QueueRoomConfigState(player);
                 return EPlayerBufferResult::RequestedDisconnect;
             queue_slot_state = false;
             if (!FlushSendBuffer(player)) return EPlayerBufferResult::RequestedDisconnect;

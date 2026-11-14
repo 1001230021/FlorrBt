@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "party.h"
 #include "entity_type.h"
 #include "entity_presentation.h"
@@ -1573,6 +1573,9 @@ struct ServerMessage
         ClientFeatures = 0x20,
         AccountLinks = 0x21,
         MobInfo = 0x22,
+        RoomConfigSchema = 0x23,
+        RoomConfigState = 0x24,
+        RoomConfigResult = 0x25,
         Unknown = 0xff,
     } type = Type::Unknown;
 
@@ -1805,6 +1808,9 @@ struct ServerMessage
         case Type::ClientFeatures:
         case Type::AccountLinks:
         case Type::MobInfo: {
+        case Type::RoomConfigSchema:
+        case Type::RoomConfigState:
+        case Type::RoomConfigResult:
             if (len < 3) { msg.type = Type::Unknown; break; }
             const auto count = ReadU16(data, offset);
             if (!count || count > max_service_payload_size || offset + count != len) { msg.type = Type::Unknown; break; }
@@ -2261,6 +2267,9 @@ struct ServerMessage
         case Type::ClientFeatures:
         case Type::AccountLinks:
         case Type::MobInfo:
+        case Type::RoomConfigSchema:
+        case Type::RoomConfigState:
+        case Type::RoomConfigResult:
             if (msg.service_payload.empty() || msg.service_payload.size() > max_service_payload_size) return 0;
             WriteU16(out, offset, static_cast<uint16_t>(msg.service_payload.size()));
             std::copy(msg.service_payload.begin(), msg.service_payload.end(), out + offset);
@@ -2526,6 +2535,9 @@ struct ServerMessage
         case Type::ClientFeatures:
         case Type::AccountLinks:
         case Type::MobInfo:
+        case Type::RoomConfigSchema:
+        case Type::RoomConfigState:
+        case Type::RoomConfigResult:
             return msg.service_payload.empty() || msg.service_payload.size() > max_service_payload_size ? 0 : 3 + msg.service_payload.size();
         case Type::PartyState: {
             if (!IsValidPartyState(msg.party)) return 0;

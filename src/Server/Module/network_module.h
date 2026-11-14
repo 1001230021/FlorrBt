@@ -1,5 +1,10 @@
-#pragma once
+﻿#pragma once
 #include "../Game/player.h"
+// 控制面消息：等待房配置请求（0xFD）与三个服务端配置消息（0x23–0x25）。
+inline constexpr std::uint8_t kRoomConfigRequestType = 0xfd;
+inline constexpr std::size_t kRoomConfigHeaderSize = 3;
+class CWaitingController;
+struct SConfigApplyResult;
 #include "../../Shared/math_types.h"
 #include "../Game/systems/player_lifecycle_service.h"
 #include "../Game/systems/snapshot_service.h"
@@ -218,11 +223,30 @@ class INetworkModule : public IModule, public IPlayerLifecycleNotifier, public I
     bool QueueAccountLinks(CPlayer& player);
     bool QueueAccountLinkPayload(CPlayer&, const std::string&);
     void HandleAccountLinkRequest(CPlayer&, const std::string&);
+    bool QueueRoomConfigSchema(CPlayer& player, bool force = false);
+    bool QueueRoomConfigState(CPlayer& player);
+    bool QueueRoomConfigResult(CPlayer& player, const std::string& request_id, const SConfigApplyResult& result);
+    void BroadcastRoomConfigState(CGameWorld& world);
+    void HandleRoomConfigRequest(CPlayer& player, const std::string& payload);
     struct SFeaturePublication {
         SPlayerSessionRef session; SWorldHandle world; int owner = -1; std::uint64_t owner_generation = 0;
         std::vector<SClientFeature> features; std::uint32_t revision = 0;
     };
     std::unordered_map<std::uint32_t, SFeaturePublication> m_feature_states;
+    struct SRoomConfigCache
+    {
+        SWorldHandle world{};
+        std::uint32_t revision = 0xffffffffu;
+    };
+    struct SRoomConfigLastRequest
+    {
+        std::string id;
+        bool ok = false;
+        std::vector<std::string> paths;
+        std::string error;
+    };
+    std::unordered_map<std::uint32_t, SRoomConfigCache> m_room_config_cached;
+    std::unordered_map<std::uint32_t, SRoomConfigLastRequest> m_room_config_last_request;
     bool QueueAuthResult(CPlayer& player, EAuthResultCode code, const std::string& message,
                          const SAccountAuthResult* authentication = nullptr);
     bool QueueOwnerState(CPlayer& player);

@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "../controller_params.h"
 #include "../extension.h"
@@ -34,6 +34,22 @@ inline const std::array<SMapDeclaration, 3> kMaps = {{
     { "data/maps/test.tmj", world_controller_keys::mutable_terrain, {true, false, false} },
     { "data/maps/ant_hel.tmj", world_controller_keys::open, {true, false, false} },
 }};
+
+struct SControllerOption
+{
+    std::string_view key;
+    std::string_view label;
+};
+
+// 房间配置面板可选的玩法；等待房本身不在其中。
+inline constexpr SControllerOption kCreatableControllers[] = {
+    {world_controller_keys::open, "开放世界"},
+    {world_controller_keys::mutable_terrain, "可变地形"},
+    {world_controller_keys::pvp, "PvP"},
+    {world_controller_keys::ant_kingdom, "蚁国（EOU）"},
+    {world_controller_keys::deathmatch, "死斗"},
+    {world_controller_keys::sandbox, "沙盒"},
+};
 
 inline std::string_view ControllerKeyForMap(std::string_view map_path)
 {
