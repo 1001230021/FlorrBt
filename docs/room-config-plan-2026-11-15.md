@@ -346,3 +346,5 @@ room.apply              → 打开面板
 - P5：`client_instructions.js` 支持 `say/bind/unbind/ui.open/room.set/room.apply`，聊天白名单前缀（`/bind`、`/ui`、`/room set`、`/room apply`）在客户端消费，其余仍发往服务端。
 
 验证：C++ `RoomConfig` 7/7、`RoomAccess` 1/1、`Room` 12/12；Node 命令表、协议、指令层、面板浏览器回归全部通过。全量运行时回归与发布构建另行记录。
+- 全量回归：运行时 **260/260**、标准测试 **130/130**；Node 命令表、协议、指令层、面板浏览器回归、Bubble 输入均通过。
+- 已知既有失败（与本批无关）：`test_menu_death_integration` 的死亡肖像 x 断言、`test_scene_layers` 的焦点框样式断言。

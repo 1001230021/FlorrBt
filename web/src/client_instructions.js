@@ -91,6 +91,7 @@ export function createClientInstructions({ sendChat, roomConfig, roomConfigPanel
     const instruction = bindings[key];
     if (!instruction) return false;
     event.preventDefault();
+    event.stopPropagation?.();
     const result = execute(instruction);
     if (!result.ok) console.warn('Client instruction failed:', result.error);
     return true;
