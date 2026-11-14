@@ -353,6 +353,9 @@ import {
 } from "./game_ids.js";
 import { CommandId } from "./command_ids.js";
 import { encodeCommand } from "./command_codec.js";
+import { createRoomConfigClient } from "./room_config_client.js";
+import { createRoomConfigPanel } from "./room_config_ui.js";
+import { createClientInstructions, clientInstructionPrefix } from "./client_instructions.js";
 import { collectSceneRenderPasses, createSceneRenderPasses } from "./scene_passes.js";
 import { prepareLeechChains, isLeechBodySnapshot } from './leech_body.js';
 import { drawChain, parseChainSnapshot } from "./chain_renderer.js";
@@ -900,6 +903,43 @@ const accountUi = createAccountUi({
   onStart: startGame, onLogout: logoutAccount,
   onOpen: () => { releaseInputHolds(); sendNeutralGameplayState({ includeInput: true }); ensureAccountSession(); accountBindings.refresh(); },
 });
+const roomConfigPanel = createRoomConfigPanel({
+  onApply: changes => roomConfigClient.apply(changes),
+  onReset: paths => roomConfigClient.apply(paths.map(path => ({ path, reset: true }))),
+});
+const roomConfigClient = createRoomConfigClient({
+  send: bytes => !!bytes && sendBytes(bytes),
+  onUpdate: ({ schema, state: configState, lastResult }) => {
+    document.getElementById('roomConfigBtn')?.classList.toggle('hidden', !schema);
+    roomConfigPanel.render(schema, configState);
+    if (lastResult) roomConfigPanel.setResult(lastResult);
+  },
+});
+document.getElementById('roomConfigBtn')?.addEventListener('click', () => roomConfigPanel.toggle());
+const clientInstructions = createClientInstructions({
+  sendChat: message => sendChat(ChatFlag.Local, message),
+  roomConfig: roomConfigClient,
+  roomConfigPanel,
+  openPanel: name => {
+    switch (String(name || '').toLowerCase()) {
+      case 'inventory': case 'backpack': toggleBackpack(); return true;
+      case 'craft': toggleCraft(); return true;
+      case 'talent': toggleTalent(); return true;
+      case 'codex': toggleCodex(); return true;
+      case 'settings': topSettingsBtn?.click(); return true;
+      case 'room_config': roomConfigPanel.show(); return true;
+      default: return false;
+    }
+  },
+});
+window.addEventListener('keydown', event => {
+  if (!state.authenticated) return;
+  clientInstructions.handleKey(event, { typing: isTyping(), dead: isOwnerDead() });
+}, true);
+registerConnectionReset(() => { roomConfigClient.reset(); roomConfigPanel.hide(); });
+registerMessageHandler(ServerType.RoomConfigSchema, msg => roomConfigClient.handle('schema', msg.data));
+registerMessageHandler(ServerType.RoomConfigState, msg => roomConfigClient.handle('state', msg.data));
+registerMessageHandler(ServerType.RoomConfigResult, msg => roomConfigClient.handle('result', msg.data));
 const {
   packetInterval,
   craftSpinRoundMs,
@@ -3179,6 +3219,11 @@ function sendCommand(id, args) {
 }
 
 function sendChat(flag, message) {
+  if (clientInstructionPrefix(message)) {
+    const result = clientInstructions.execute(message);
+    if (!result.ok) console.warn('Client instruction failed:', result.error);
+    return;
+  }
   sendCommand(CommandId.chatSay, { flag, message });
 }
 

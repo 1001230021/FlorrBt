@@ -1,4 +1,4 @@
-﻿#include "network_module.h"
+#include "network_module.h"
 #include "../server.h"
 #include "../Game/gamecontrollers/waitingcontroller.h"
 #include "../Game/gameworld.h"
@@ -97,9 +97,10 @@ void INetworkModule::HandleRoomConfigRequest(CPlayer& player, const std::string&
 {
     auto* waiting = WaitingControllerFor(player.GetWorld());
     auto reply = [&](const std::string& request_id, const SConfigApplyResult& result) {
-        QueueRoomConfigResult(player, request_id, result);
+        // 先同步状态再回执，客户端才能在同一帧里先重建基线、再显示字段错误。
         if (result.ok) BroadcastRoomConfigState(*player.GetWorld());
         else QueueRoomConfigState(player);
+        QueueRoomConfigResult(player, request_id, result);
     };
     if (!waiting)
     {

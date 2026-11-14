@@ -333,3 +333,16 @@ room.apply              → 打开面板
 1. 新房间 owner 是否同时限制 `/start`（计划：是；旧房间保持开放）。
 2. 控制面使用 JSON 是否接受（计划：是；若不接受则改为等价的紧凑二进制，工作量约 +1 天）。
 3. `room.set` 的文本形式是否第一版就要（计划：要，成本低且方便宏）。
+
+## 实现进度（2026-11-15）
+
+已完成 P1–P5，协议升至 **1.1.5**。
+
+- P1：`src/Shared/command_ids.h` 与 `web/src/command_ids.js` 镜像；chat/skill/talent 发送改走 `encodeCommand`，字节逐位不变（`tools/test_command_registry.mjs`）。
+- P2：等待房 `config_revision`、房主记录、`ApplyConfigChanges` 整单提交、schema/state 投影、`/setting` 共用入口；7 项 C++ 专项。
+- P2 补充：配置/开局权限改由 `IGameController::RoomAccessPolicy()` 声明，默认仅房主；沙盒未开启权限管理时保持所有人可配置。对应测试 `RoomAccessPolicyComesFromTheTargetController`。
+- P3：0xFD 请求与 0x23/0x24/0x25 三个 JSON 控制面消息；Welcome/状态请求附带；提交后先广播 State 再回 Result，保证字段错误不会被状态刷新覆盖。
+- P4：`room_config_ui.js` 通用面板（枚举/滑条/开关/数字/文本、分组、恢复默认、只读、错误定位）；`tools/test_room_config_ui.mjs` 用 headless Edge 验证滑块只提交一次与合并提交。
+- P5：`client_instructions.js` 支持 `say/bind/unbind/ui.open/room.set/room.apply`，聊天白名单前缀（`/bind`、`/ui`、`/room set`、`/room apply`）在客户端消费，其余仍发往服务端。
+
+验证：C++ `RoomConfig` 7/7、`RoomAccess` 1/1、`Room` 12/12；Node 命令表、协议、指令层、面板浏览器回归全部通过。全量运行时回归与发布构建另行记录。
