@@ -3,6 +3,7 @@
 #include "squad_extension.h"
 #include "party_extension.h"
 #include "player_feature_extensions.h"
+#include "room_config_extension.h"
 #include "weather_extension.h"
 #include "weather_snapshot.h"
 #include "../gameworld.h"
@@ -48,6 +49,9 @@ CExtensionRuntime::CExtensionRuntime()
     }, error);
     RegisterFactory(CSquadExtension({}).Descriptor(), [](SWorldHandle world, const SWorldExtensionConfig& config) -> std::unique_ptr<CExtension> {
         return config.squads ? std::make_unique<CSquadExtension>(world) : nullptr;
+    }, error);
+    RegisterFactory(CWaitingRoomConfigExtension{}.Descriptor(), [](SWorldHandle, const SWorldExtensionConfig& config) -> std::unique_ptr<CExtension> {
+        return config.room_config ? std::make_unique<CWaitingRoomConfigExtension>() : nullptr;
     }, error);
 }
 CExtensionRuntime::~CExtensionRuntime() { ShutDown(); }
@@ -490,7 +494,7 @@ void CExtensionRuntime::CaptureSnapshot(CSnapshotWriter& writer) const
         auto value = MakeJsonObject(); CSnapshotWriter entry(value.get());
         entry.Field("world_id", id); entry.UInt64("world_generation", scope.world.generation);
         entry.Field("squads", scope.config.squads); entry.Field("weather_visuals", scope.config.weather_visuals);
-        entry.Field("weather_spawns", scope.config.weather_spawns);
+        entry.Field("weather_spawns", scope.config.weather_spawns); entry.Field("room_config", scope.config.room_config);
         CaptureScope(scope, entry, "instances"); AppendJson(worlds.get(), value.release());
     }
     writer.Node("worlds", worlds.release());
@@ -514,7 +518,13 @@ bool CExtensionRuntime::RestoreSnapshot(const CSnapshotReader& reader, std::uint
         seen.push_back(id);
         for (const char* field : {"squads", "weather_visuals", "weather_spawns"})
             if (!json_is_boolean(entry.Node(field))) { error = "Invalid extension scope configuration"; return false; }
-        SWorldExtensionConfig config{entry.Bool("squads"), entry.Bool("weather_visuals"), entry.Bool("weather_spawns")};
+        if (entry.Has("room_config") && !json_is_boolean(entry.Node("room_config")))
+        { error = "Invalid extension scope configuration"; return false; }
+        // 旧快照没有 room_config：以世界当前绑定为准，避免恢复时误判配置不一致。
+        const bool room_config = entry.Has("room_config") ? entry.Bool("room_config")
+                                                          : (*world)->ExtensionConfig().room_config;
+        SWorldExtensionConfig config{entry.Bool("squads"), entry.Bool("weather_visuals"),
+                                     entry.Bool("weather_spawns"), room_config};
         // 功能策略只由世界快照持久化，扩展作用域不维护第二份权威配置。
         config.features = (*world)->ExtensionConfig().features;
         if ((*world)->ExtensionConfig() != config)

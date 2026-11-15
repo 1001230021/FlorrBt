@@ -92,6 +92,8 @@
       "talentsWithPointsTitle": "Talents [X] - {count} TP",
       "craft": "Craft",
       "craftTitle": "Craft [C]",
+      "roomConfig": "Room settings",
+      "roomConfigTitle": "Room settings",
       "settings": "Settings",
       "settingsTitle": "Settings [Esc]",
       "bestiary": "Mob Gallery",

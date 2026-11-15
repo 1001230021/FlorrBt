@@ -18,7 +18,7 @@ function tokenize(text) {
   return parts;
 }
 
-export function createClientInstructions({ sendChat, roomConfig, roomConfigPanel, openPanel } = {}) {
+export function createClientInstructions({ sendChat, roomConfig, openPanel } = {}) {
   let bindings = {};
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -78,8 +78,9 @@ export function createClientInstructions({ sendChat, roomConfig, roomConfigPanel
       return sent ? { ok: true } : { ok: false, error: '无法提交（只读或未连接）' };
     }
     if (name === 'room.apply' || name === 'room') {
-      roomConfigPanel?.show();
-      return { ok: true };
+      // 面板入口同样走特征清单，未声明时与按钮一样不可用。
+      const handled = openPanel?.('room_config');
+      return handled ? { ok: true } : { ok: false, error: '房间设置不可用' };
     }
     return { ok: false, error: `未知指令：${parts[0]}` };
   }

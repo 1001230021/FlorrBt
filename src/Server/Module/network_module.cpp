@@ -1,4 +1,4 @@
-﻿#include "network_module.h"
+#include "network_module.h"
 #include "../DevTools/dev_debug_service.h"
 #include "../Auth/email_verification_service.h"
 #include "../Persistence/account_store.h"
@@ -2380,9 +2380,10 @@ INetworkModule::EPlayerBufferResult INetworkModule::ProcessPlayerBuffer(CPlayer&
                 return EPlayerBufferResult::RequestedDisconnect;
             }
             if (!QueueInventory(player) || (player.GetEntity() && !QueueOwnerState(player)))
+                return EPlayerBufferResult::RequestedDisconnect;
+            // 显式状态请求视为一次完整重同步：强制重发配置表与当前值。
             QueueRoomConfigSchema(player, true);
             QueueRoomConfigState(player);
-                return EPlayerBufferResult::RequestedDisconnect;
             queue_slot_state = false;
             if (!FlushSendBuffer(player)) return EPlayerBufferResult::RequestedDisconnect;
             continue;

@@ -236,7 +236,9 @@ class INetworkModule : public IModule, public IPlayerLifecycleNotifier, public I
     struct SRoomConfigCache
     {
         SWorldHandle world{};
-        std::uint32_t revision = 0xffffffffu;
+        // 按 schema 内容去重：控制器切换会改变字段表，revision 也会随每次提交变化。
+        std::string payload;
+        bool valid = false;
     };
     struct SRoomConfigLastRequest
     {

@@ -1,17 +1,28 @@
 #include "network_module.h"
 #include "../server.h"
-#include "../Game/gamecontrollers/waitingcontroller.h"
 #include "../Game/gameworld.h"
 #include "../Game/player.h"
+#include "../Game/room_config.h"
 #include "../Game/systems/player_lifecycle_service.h"
 #include "../HotReload/snapshot_archive.h"
 #include <cstdlib>
 
 namespace
 {
-CWaitingController* WaitingControllerFor(const CGameWorld* world)
+// 房间配置入口：等待世界由扩展声明；未挂载扩展的世界回退到控制器自身。
+struct SRoomConfigRoute
 {
-    return world ? dynamic_cast<CWaitingController*>(world->GetController()) : nullptr;
+    IRoomConfigProvider* provider = nullptr;
+    // 扩展声明的入口受客户端特征权限约束；控制器回退路径保持旧行为。
+    bool feature_gated = false;
+};
+
+SRoomConfigRoute RouteFor(CPlayer& player)
+{
+    auto* world = player.GetWorld();
+    if (!world) return {};
+    if (auto* provider = world->Extensions().Find<IRoomConfigProvider>()) return {provider, true};
+    return {dynamic_cast<IRoomConfigProvider*>(world->GetController()), false};
 }
 
 // 房间配置限流：每次提交最多 64 条改动。
@@ -29,34 +40,44 @@ std::string ReadString(const json_t* object, const char* key)
 bool INetworkModule::QueueRoomConfigSchema(CPlayer& player, bool force)
 {
     const auto* world = player.GetWorld();
-    auto* waiting = WaitingControllerFor(world);
-    if (!waiting || !player.IsConnected() || !player.IsAuthenticated() || world->IsRecovering()) return false;
+    if (!world || !player.IsConnected() || !player.IsAuthenticated() || world->IsRecovering()) return false;
+    const SRoomConfigRoute route = RouteFor(player);
+    if (!route.provider) return false;
+    if (route.feature_gated && !m_server.Extensions().CanUseFeature(player, "room_config", feature_access::view))
+        return false;
+
+    const std::string payload = route.provider->BuildSchemaJson(player);
+    if (payload.empty() || payload.size() > max_service_payload_size) return false;
     const SWorldHandle world_ref{world->GetId(), world->GetInstanceGeneration()};
-    const auto revision = waiting->GetConfig().config_revision;
     auto& cached = m_room_config_cached[player.GetId()];
-    if (!force && cached.world == world_ref && cached.revision == revision) return true;
+    // schema 自带 revision，控制器切换后字段表会变化，因此按内容去重而不是只比修订号。
+    if (!force && cached.valid && cached.world == world_ref && cached.payload == payload) return true;
 
     ServerMessage message;
     message.type = static_cast<ServerMessage::Type>(0x23);
-    message.service_payload = waiting->BuildConfigSchemaJson();
-    if (message.service_payload.size() > max_service_payload_size || !QueueMessage(player, message)) return false;
+    message.service_payload = payload;
+    if (!QueueMessage(player, message)) return false;
     cached.world = world_ref;
-    cached.revision = revision;
+    cached.payload = payload;
+    cached.valid = true;
     return true;
 }
 
 bool INetworkModule::QueueRoomConfigState(CPlayer& player)
 {
-    CPlayer* target = &player;
-    const auto* world = target->GetWorld();
-    auto* waiting = WaitingControllerFor(world);
-    if (!waiting || !target->IsConnected() || !target->IsAuthenticated() || world->IsRecovering()) return false;
+    const auto* world = player.GetWorld();
+    if (!world || !player.IsConnected() || !player.IsAuthenticated() || world->IsRecovering()) return false;
+    const SRoomConfigRoute route = RouteFor(player);
+    if (!route.provider) return false;
+    if (route.feature_gated && !m_server.Extensions().CanUseFeature(player, "room_config", feature_access::view))
+        return false;
 
     ServerMessage message;
     message.type = static_cast<ServerMessage::Type>(0x24);
-    message.service_payload = waiting->BuildConfigStateJson(target);
+    message.service_payload = route.provider->BuildStateJson(player);
     // canEdit 取决于接收者身份，因此状态消息不做去重。
-    return message.service_payload.size() <= max_service_payload_size && QueueMessage(*target, message);
+    return !message.service_payload.empty() && message.service_payload.size() <= max_service_payload_size &&
+           QueueMessage(player, message);
 }
 
 bool INetworkModule::QueueRoomConfigResult(CPlayer& player, const std::string& request_id,
@@ -90,21 +111,37 @@ bool INetworkModule::QueueRoomConfigResult(CPlayer& player, const std::string& r
 void INetworkModule::BroadcastRoomConfigState(CGameWorld& world)
 {
     for (CPlayer* player : world.Players())
-        if (player && player->IsAuthenticated() && player->GetWorld() == &world) QueueRoomConfigState(*player);
+        if (player && player->IsAuthenticated() && player->GetWorld() == &world)
+        {
+            // 切换玩法会改变字段表，先补发 schema；值未变时由内容缓存去重。
+            QueueRoomConfigSchema(*player);
+            QueueRoomConfigState(*player);
+        }
 }
 
 void INetworkModule::HandleRoomConfigRequest(CPlayer& player, const std::string& payload)
 {
-    auto* waiting = WaitingControllerFor(player.GetWorld());
+    const SRoomConfigRoute route = RouteFor(player);
+    auto* world = player.GetWorld();
     auto reply = [&](const std::string& request_id, const SConfigApplyResult& result) {
         // 先同步状态再回执，客户端才能在同一帧里先重建基线、再显示字段错误。
-        if (result.ok) BroadcastRoomConfigState(*player.GetWorld());
+        if (world && result.ok) BroadcastRoomConfigState(*world);
         else QueueRoomConfigState(player);
         QueueRoomConfigResult(player, request_id, result);
     };
-    if (!waiting)
+    if (!route.provider || !world)
     {
-        { SConfigApplyResult failed; failed.errors.push_back({"room", SConfigErrorCode::Locked, "not in a waiting room"}); reply("", failed); }
+        SConfigApplyResult failed;
+        failed.errors.push_back({"room", SConfigErrorCode::Locked, "not in a waiting room"});
+        QueueRoomConfigResult(player, "", failed);
+        return;
+    }
+    // 世界规则可以把入口降级为只读；此时不再进入控制器。
+    if (route.feature_gated && !m_server.Extensions().CanUseFeature(player, "room_config", feature_access::edit))
+    {
+        SConfigApplyResult failed;
+        failed.errors.push_back({"room", SConfigErrorCode::Permission, "room config is read-only"});
+        reply("", failed);
         return;
     }
 
@@ -112,14 +149,18 @@ void INetworkModule::HandleRoomConfigRequest(CPlayer& player, const std::string&
     std::unique_ptr<json_t, decltype(&json_delete)> root(json_loadb(payload.data(), payload.size(), 0, &error), json_delete);
     if (!root || !json_is_object(root.get()) || json_integer_value(json_object_get(root.get(), "v")) != 1)
     {
-        { SConfigApplyResult failed; failed.errors.push_back({"", SConfigErrorCode::InvalidValue, "malformed room config request"}); reply("", failed); }
+        SConfigApplyResult failed;
+        failed.errors.push_back({"", SConfigErrorCode::InvalidValue, "malformed room config request"});
+        reply("", failed);
         return;
     }
     const std::string request_id = ReadString(root.get(), "requestId");
     const json_t* changes = json_object_get(root.get(), "changes");
     if (!json_is_array(changes) || json_array_size(changes) == 0 || json_array_size(changes) > room_config_max_changes)
     {
-        { SConfigApplyResult failed; failed.errors.push_back({"", SConfigErrorCode::InvalidValue, "invalid change count"}); reply(request_id, failed); }
+        SConfigApplyResult failed;
+        failed.errors.push_back({"", SConfigErrorCode::InvalidValue, "invalid change count"});
+        reply(request_id, failed);
         return;
     }
 
@@ -130,7 +171,9 @@ void INetworkModule::HandleRoomConfigRequest(CPlayer& player, const std::string&
         const json_t* entry = json_array_get(changes, index);
         if (!json_is_object(entry))
         {
-            { SConfigApplyResult failed; failed.errors.push_back({"", SConfigErrorCode::InvalidValue, "invalid change entry"}); reply(request_id, failed); }
+            SConfigApplyResult failed;
+            failed.errors.push_back({"", SConfigErrorCode::InvalidValue, "invalid change entry"});
+            reply(request_id, failed);
             return;
         }
         SConfigChange change;
@@ -140,7 +183,9 @@ void INetworkModule::HandleRoomConfigRequest(CPlayer& player, const std::string&
         if (change.path.empty() || change.path.size() > room_config_max_path ||
             (!change.reset && change.value.size() > room_config_max_value))
         {
-            { SConfigApplyResult failed; failed.errors.push_back({change.path, SConfigErrorCode::InvalidValue, "invalid path or value size"}); reply(request_id, failed); }
+            SConfigApplyResult failed;
+            failed.errors.push_back({change.path, SConfigErrorCode::InvalidValue, "invalid path or value size"});
+            reply(request_id, failed);
             return;
         }
         parsed.push_back(std::move(change));
@@ -158,9 +203,8 @@ void INetworkModule::HandleRoomConfigRequest(CPlayer& player, const std::string&
         return;
     }
 
-    const SConfigApplyResult result = waiting->ApplyConfigChanges(player, parsed);
-    if (waiting->GetConfig().config_revision != m_room_config_cached[player.GetId()].revision)
-        m_room_config_cached[player.GetId()].revision = 0; // 让 schema 在下次请求时重发
+    const SConfigApplyResult result = route.provider->Apply(player, parsed);
+    if (result.ok) m_room_config_cached[player.GetId()].valid = false;
     if (!request_id.empty())
     {
         last = {};

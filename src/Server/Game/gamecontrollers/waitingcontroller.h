@@ -1,10 +1,12 @@
 #pragma once
 #include "../controller_params.h"
+#include "../room_config.h"
 #include "../../../Shared/math_types.h"
 #include "../gamecontroller.h"
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -12,37 +14,6 @@ enum class EWaitingReleasePolicy : std::uint8_t
 {
     Disabled,
     MinimumPlayers,
-};
-
-enum class SConfigErrorCode : std::uint8_t
-{
-    InvalidValue,
-    InvalidCombination,
-    Locked,
-    Permission,
-    StaleRevision,
-    UnknownKey,
-};
-
-struct SConfigChange
-{
-    std::string path;
-    std::string value;
-    bool reset = false;
-};
-
-struct SConfigError
-{
-    std::string path;
-    SConfigErrorCode code = SConfigErrorCode::InvalidValue;
-    std::string message;
-};
-
-struct SConfigApplyResult
-{
-    bool ok = false;
-    std::vector<std::string> applied;
-    std::vector<SConfigError> errors;
 };
 
 struct SWaitingControllerConfig
@@ -66,7 +37,7 @@ struct SWaitingControllerConfig
     std::uint32_t config_revision = 0;
 };
 
-class CWaitingController : public IGameController
+class CWaitingController : public IGameController, public IRoomConfigProvider
 {
   public:
     CWaitingController() = default;
@@ -99,6 +70,12 @@ class CWaitingController : public IGameController
     std::string ConfigRevisionText() const { return std::to_string(m_config.config_revision); }
     std::string BuildConfigSchemaJson() const;
     std::string BuildConfigStateJson(const CPlayer* player = nullptr) const;
+
+    // IRoomConfigProvider：网络层与等待房扩展共用同一实现。
+    std::string BuildSchemaJson(const CPlayer&) const override { return BuildConfigSchemaJson(); }
+    std::string BuildStateJson(const CPlayer& player) const override { return BuildConfigStateJson(&player); }
+    SConfigApplyResult Apply(const CPlayer& player, const std::vector<SConfigChange>& changes) override
+    { return ApplyConfigChanges(player, changes); }
     // 把 /setting 的简短键解析成配置路径（map → room.map，其余控制器参数 → controller.<key>）。
     bool ResolveCommandKey(const std::string& key, std::string& path) const;
     // 生效值：显式覆盖 > 配置默认 > 未设置，source 同步输出来源。
@@ -124,4 +101,6 @@ class CWaitingController : public IGameController
 
     SWaitingControllerConfig m_config;
     bool m_start_requested = false;
+    // 权限策略随控制器参数变化，缓存后避免每 tick 特征刷新时重复构造控制器。
+    mutable std::optional<ERoomAccessPolicy> m_access_policy;
 };

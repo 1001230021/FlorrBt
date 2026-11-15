@@ -347,6 +347,8 @@ CGameWorld* IWorldModule::CreateWorld(const std::string& map_path, std::string_v
         auto config = world->ExtensionConfig();
         config.squads = controller_key != world_controller_keys::waiting;
         config.weather_spawns = controller_key == "world_controller.weather_diurnal_open";
+        // 等待世界挂载房间配置扩展；玩法世界不暴露该入口。
+        config.room_config = controller_key == world_controller_keys::waiting;
         world->ConfigureExtensions(config);
         if (!world->SetController(std::move(controller))) return nullptr;
     }

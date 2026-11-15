@@ -13,7 +13,7 @@ import { createInventoryView } from "./inventory_view.js";
 import { updateCraftButton } from "./craft_button.js";
 import { createPlayerHud } from "./player_hud.js";
 import { authRecovery } from "./auth_recovery.js";
-import { applyClientFeatures, resetClientFeatures, featureAllowed, FeatureAccess, refreshClientFeatures } from './client_features.js';
+import { applyClientFeatures, resetClientFeatures, featureAllowed, FeatureAccess, refreshClientFeatures, registerClientFeature, invokeClientFeature } from './client_features.js';
 import { installPlayerFeatureUi } from './player_feature_ui.js';
 import { createAccountUi } from "./account_ui.js";
 import { revokeSavedAccount } from "./account_logout.js";
@@ -911,16 +911,22 @@ const roomConfigPanel = createRoomConfigPanel({
 const roomConfigClient = createRoomConfigClient({
   send: bytes => !!bytes && sendBytes(bytes),
   onUpdate: ({ schema, state: configState, lastResult }) => {
-    quickRoomConfigBtn?.classList.toggle('hidden', !schema);
     roomConfigPanel.render(schema, configState);
     if (lastResult) roomConfigPanel.setResult(lastResult);
   },
 });
-quickRoomConfigBtn?.addEventListener('click', () => roomConfigPanel.toggle());
+// 等待房扩展声明的快捷入口：按钮是否可见由服务端特征清单决定，不再依赖 schema 是否到达。
+registerClientFeature('room_config', {
+  button: quickRoomConfigBtn,
+  title: 'ui.quick.roomConfig',
+  toggle(force) {
+    roomConfigPanel.toggle(force);
+    return roomConfigPanel.isOpen();
+  },
+});
 const clientInstructions = createClientInstructions({
   sendChat: message => sendChat(ChatFlag.Local, message),
   roomConfig: roomConfigClient,
-  roomConfigPanel,
   openPanel: name => {
     switch (String(name || '').toLowerCase()) {
       case 'inventory': case 'backpack': toggleBackpack(); return true;
@@ -928,7 +934,7 @@ const clientInstructions = createClientInstructions({
       case 'talent': toggleTalent(); return true;
       case 'codex': toggleCodex(); return true;
       case 'settings': topSettingsBtn?.click(); return true;
-      case 'room_config': roomConfigPanel.show(); return true;
+      case 'room_config': return invokeClientFeature('room_config');
       default: return false;
     }
   },
@@ -2022,7 +2028,6 @@ function resetNetworkScene({ resetRunCollection = true } = {}) {
   clearDrag();
   roomConfigClient.reset();
   roomConfigPanel.hide();
-  quickRoomConfigBtn?.classList.add('hidden');
   lastLivingPortrait = null;
   livingPortraitFrame = null;
   presentationScene.reset();

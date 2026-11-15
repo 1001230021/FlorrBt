@@ -92,6 +92,8 @@
       "talentsWithPointsTitle": "天赋 [X] - {count} TP",
       "craft": "合成",
       "craftTitle": "合成 [C]",
+      "roomConfig": "房间设置",
+      "roomConfigTitle": "房间设置",
       "settings": "设置",
       "settingsTitle": "设置 [Esc]",
       "bestiary": "生物图鉴",

@@ -202,6 +202,7 @@ bool CWaitingController::RestoreSnapshot(const CSnapshotReader& reader, std::uin
     m_config.config_revision = reader.UInt32("config_revision");
     m_start_requested = reader.Bool("start_requested", false);
     m_config.game_controller_params.RestoreSnapshot(reader);
+    m_access_policy.reset();
     if (m_config.minimum_player_count == 0)
     {
         error = "Waiting controller minimum player count must be positive";
@@ -352,16 +353,20 @@ bool CWaitingController::ResolveCommandKey(const std::string& key, std::string& 
 
 ERoomAccessPolicy CWaitingController::CurrentRoomAccessPolicy() const
 {
+    // 特征清单每 tick 都会查询访问策略，缓存结果避免反复构造控制器。
+    if (m_access_policy) return *m_access_policy;
+    ERoomAccessPolicy policy = ERoomAccessPolicy::OwnerOnly;
     try
     {
         const auto controller = CreateWorldController(m_config.game_controller_key, m_config.game_controller_params);
-        if (controller) return controller->RoomAccessPolicy();
+        if (controller) policy = controller->RoomAccessPolicy();
     }
     catch (const std::exception&)
     {
         // 参数尚不完整时按最严格策略处理，避免误放权。
     }
-    return ERoomAccessPolicy::OwnerOnly;
+    m_access_policy = policy;
+    return policy;
 }
 
 bool CWaitingController::CanEditConfig(const CPlayer& player) const
@@ -531,6 +536,8 @@ SConfigApplyResult CWaitingController::ApplyConfigChanges(const CPlayer& player,
 
     m_config = candidate;
     m_config.config_revision = m_config.config_revision == 0xffffffffu ? 1u : m_config.config_revision + 1;
+    // 控制器参数已变化，访问策略需要按新参数重新推导。
+    m_access_policy.reset();
     result.ok = true;
     for (const SConfigChange& change : changes) result.applied.push_back(change.path);
     return result;

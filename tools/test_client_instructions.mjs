@@ -16,7 +16,6 @@ const roomConfig = { apply: changes => { roomChanges.push(changes); return true;
 const instructions = createClientInstructions({
   sendChat: message => chats.push(message),
   roomConfig,
-  roomConfigPanel: { show: () => { opened = 'room_config'; } },
   openPanel: name => { opened = name; return name !== 'missing'; },
 });
 
@@ -43,7 +42,7 @@ const ctrlEvent = { ...keyEvent, ctrlKey: true, prevented: false, preventDefault
 assert.equal(instructions.handleKey(ctrlEvent, {}), false);
 
 // 绑定持久化：新实例读回同一张表。
-const restored = createClientInstructions({ sendChat: () => {}, roomConfig, roomConfigPanel: { show() {} }, openPanel: () => true });
+const restored = createClientInstructions({ sendChat: () => {}, roomConfig, openPanel: () => true });
 assert.equal(restored.isBound('q'), true);
 
 assert.equal(instructions.execute('ui.open inventory').ok, true);

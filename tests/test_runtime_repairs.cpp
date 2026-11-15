@@ -26,6 +26,8 @@
 #include "Server/Game/extensions/squad_extension.h"
 #include "Server/Game/extensions/party_extension.h"
 #include "Server/Game/extensions/chat_extension.h"
+#include "Server/Game/room_config.h"
+#include "Shared/client_features.h"
 #include "Server/HotReload/hot_reload_snapshot.h"
 #include "Server/HotReload/mob_stats_snapshot.h"
 #include "Server/Persistence/account_store.h"
@@ -579,6 +581,73 @@ TEST(ClientFeaturePoliciesGateOperationsWithoutChangingScenesOrInventory)
     CHECK(CHotReloadSnapshotService::Capture(fixture.server, path, error));
     CHECK(CHotReloadSnapshotService::Restore(fixture.server, path, error));
     CHECK(world.ExtensionConfig().features == config.features);
+}
+
+TEST(WaitingRoomConfigIsDeclaredByTheWaitingWorldExtension)
+{
+    CServerTestAccess fixture;
+    auto* rooms = fixture.server.GetWorldModule();
+    auto* waiting = rooms->CreateRoomWorld("data/maps/test.tmj", world_controller_keys::pvp, 7811);
+    CHECK(waiting != nullptr); if (!waiting) return;
+    const auto waiting_id = waiting->GetId();
+    auto& runtime = fixture.server.Extensions();
+
+    // 只有等待世界挂载声明扩展，普通玩法世界不暴露该入口。
+    CHECK(waiting->ExtensionConfig().room_config);
+    CHECK(waiting->Extensions().Find<IRoomConfigProvider>() != nullptr);
+    CHECK(fixture.World().Extensions().Find<IRoomConfigProvider>() == nullptr);
+
+    CPlayer* guest = fixture.Player(*waiting, 11);
+    CHECK(guest && guest->GetWorld() == waiting); if (!guest || guest->GetWorld() != waiting) return;
+    SClientFeature feature;
+    bool found = false;
+    for (const auto& item : runtime.ClientFeatures(*guest))
+        if (item.key == "room_config") { feature = item; found = true; }
+    CHECK(found); if (!found) return;
+    // 快捷栏面板入口，图标复用设置齿轮；房主之外按控制器策略决定编辑位。
+    CHECK(feature.icon == "settings");
+    CHECK(feature.surfaces == static_cast<std::uint8_t>(EFeatureSurface::QuickActions));
+    CHECK(feature.interaction == EFeatureInteraction::Panel);
+    CHECK((feature.access & feature_access::view) == feature_access::view);
+    CHECK((feature.access & feature_access::edit) == feature_access::edit);
+
+    auto* provider = waiting->Extensions().Find<IRoomConfigProvider>();
+    CHECK(provider != nullptr); if (!provider) return;
+    const auto schema = provider->BuildSchemaJson(*guest);
+    CHECK(schema.find("\"room.map\"") != std::string::npos);
+    CHECK(schema.find("\"controller.start_team\"") != std::string::npos);
+    const auto before = provider->BuildStateJson(*guest);
+    CHECK(before.find("\"canEdit\":true") != std::string::npos);
+    // 扩展路由到控制器的原子入口：合法改动提交并推进修订号。
+    const auto applied = provider->Apply(*guest, {{"room.min_players", "2", false}});
+    CHECK(applied.ok);
+    const auto after = provider->BuildStateJson(*guest);
+    CHECK(after != before);
+    // 非法值整单拒绝，状态保持不变。
+    const auto rejected = provider->Apply(*guest, {{"controller.start_team", "0", false}});
+    CHECK(!rejected.ok && !rejected.errors.empty());
+    CHECK(provider->BuildStateJson(*guest) == after);
+
+    // 世界规则可把入口降级为只读。
+    auto config = waiting->ExtensionConfig();
+    config.features = {{"room_config", true, feature_access::view}};
+    waiting->ConfigureExtensions(config);
+    CHECK(runtime.CanUseFeature(*guest, "room_config", feature_access::view));
+    CHECK(!runtime.CanUseFeature(*guest, "room_config", feature_access::edit));
+    config.features.clear();
+    waiting->ConfigureExtensions(config);
+    CHECK(runtime.CanUseFeature(*guest, "room_config", feature_access::edit));
+
+    // 热重载保留开关与扩展实例。
+    std::string error;
+    const auto path = Session().directory / "waiting-room-config.json";
+    CHECK(CHotReloadSnapshotService::Capture(fixture.server, path, error));
+    CHECK(CHotReloadSnapshotService::Restore(fixture.server, path, error));
+    auto* restored = fixture.server.FindWorldById(waiting_id);
+    CHECK(restored != nullptr);
+    if (!restored) return;
+    CHECK(restored->ExtensionConfig().room_config);
+    CHECK(restored->Extensions().Find<IRoomConfigProvider>() != nullptr);
 }
 
 TEST(AccountLinkProvidersVerifyOpaqueIdentityUsingOnlyServerSideExchange)

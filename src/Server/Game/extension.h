@@ -38,6 +38,8 @@ struct SWorldExtensionConfig
     bool squads = false;
     bool weather_visuals = false;
     bool weather_spawns = false;
+    // 等待世界声明房间配置入口；玩法世界不挂载该能力。
+    bool room_config = false;
     std::vector<SFeatureRule> features;
     bool operator==(const SWorldExtensionConfig&) const = default;
 };

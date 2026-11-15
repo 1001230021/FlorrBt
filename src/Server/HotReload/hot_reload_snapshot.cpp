@@ -1738,6 +1738,7 @@ CJsonOwner CaptureWorlds(CServer& server, std::string& error)
         settings.Field("squads", world->ExtensionConfig().squads);
         settings.Field("weather_visuals", world->ExtensionConfig().weather_visuals);
         settings.Field("weather_spawns", world->ExtensionConfig().weather_spawns);
+        settings.Field("room_config", world->ExtensionConfig().room_config);
         auto features = MakeJsonArray();
         for (const auto& rule : world->ExtensionConfig().features)
         {
@@ -1999,11 +2000,15 @@ bool RestoreWorlds(CServer& server, const json_t* data, std::uint32_t version, E
             CSnapshotReader saved_controller(world_reader.Node("controller"));
             config.squads = saved_controller.String("type") != world_controller_keys::waiting;
             config.weather_spawns = saved_controller.String("type") == "world_controller.weather_diurnal_open";
+            config.room_config = saved_controller.String("type") == world_controller_keys::waiting;
             if (world_reader.Has("extension_config"))
             {
                 CSnapshotReader settings(world_reader.Node("extension_config"));
                 if (!settings.IsValid()) { error = "Invalid world extension configuration"; return false; }
-                config = {settings.Bool("squads"), settings.Bool("weather_visuals"), settings.Bool("weather_spawns")};
+                // 旧快照没有 room_config 字段时沿用上面的控制器推断。
+                const bool room_config = settings.Has("room_config") ? settings.Bool("room_config") : config.room_config;
+                config = {settings.Bool("squads"), settings.Bool("weather_visuals"),
+                          settings.Bool("weather_spawns"), room_config};
                 if (const auto* features = settings.Node("features"))
                 {
                     if (!json_is_array(features) || json_array_size(features) > 64) { error = "Invalid world feature rules"; return false; }
