@@ -524,6 +524,7 @@ const {
   quickBackpackBtn,
   quickTalentBtn,
   quickCraftBtn,
+  quickRoomConfigBtn,
   topSettingsBtn,
   codexBtn,
   codexPanel,
@@ -910,12 +911,12 @@ const roomConfigPanel = createRoomConfigPanel({
 const roomConfigClient = createRoomConfigClient({
   send: bytes => !!bytes && sendBytes(bytes),
   onUpdate: ({ schema, state: configState, lastResult }) => {
-    document.getElementById('roomConfigBtn')?.classList.toggle('hidden', !schema);
+    quickRoomConfigBtn?.classList.toggle('hidden', !schema);
     roomConfigPanel.render(schema, configState);
     if (lastResult) roomConfigPanel.setResult(lastResult);
   },
 });
-document.getElementById('roomConfigBtn')?.addEventListener('click', () => roomConfigPanel.toggle());
+quickRoomConfigBtn?.addEventListener('click', () => roomConfigPanel.toggle());
 const clientInstructions = createClientInstructions({
   sendChat: message => sendChat(ChatFlag.Local, message),
   roomConfig: roomConfigClient,
@@ -2019,6 +2020,9 @@ registerMessageHandler(ServerType.Chat, (msg) => {
 function resetNetworkScene({ resetRunCollection = true } = {}) {
   clearReturnMenuPending();
   clearDrag();
+  roomConfigClient.reset();
+  roomConfigPanel.hide();
+  quickRoomConfigBtn?.classList.add('hidden');
   lastLivingPortrait = null;
   livingPortraitFrame = null;
   presentationScene.reset();

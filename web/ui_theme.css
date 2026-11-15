@@ -86,6 +86,7 @@ body.florr-ui #accountPanel.game-panel {
 .florr-ui .quick-action-backpack { background-color: #5c9ed5; border-color: #4b85ae; }
 .florr-ui .quick-action-talent { background-color: #d85a5e; border-color: #ad484a; }
 .florr-ui .quick-action-craft { background-color: #d99c58; border-color: #b58148; }
+.florr-ui .quick-action-room-config { background-color: #aaa; border-color: #858887; }
 .florr-ui .top-action-settings { background-color: #aaa; border-color: #858887; }
 .top-action-exit {
   display: grid; place-items: center; background-color: #9a7979; border-color: #795f5f;

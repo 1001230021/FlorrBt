@@ -13,7 +13,8 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/jav
 
 const fixture = `<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="/styles.css"></head><body class="florr-ui">
-<button id="roomConfigBtn"></button><div id="out"></div>
+<section id="quickActions" class="quick-actions"><button id="quickRoomConfigBtn"
+  class="quick-action quick-action-room-config"></button></section><div id="out"></div>
 <script type="module">
 import { createRoomConfigPanel } from '/src/room_config_ui.js';
 import { createRoomConfigClient } from '/src/room_config_client.js';
@@ -71,6 +72,15 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   await page.goto(url, { waitUntil: 'load' });
   await page.waitForFunction(() => window.fixture);
+
+  const quickButton = await page.evaluate(() => {
+    const button = document.getElementById('quickRoomConfigBtn');
+    const style = getComputedStyle(button);
+    return { background: style.backgroundImage, width: style.width, height: style.height };
+  });
+  assert.match(quickButton.background, /settings\.svg/, 'cfg quick action reuses the settings gear');
+  assert.equal(quickButton.width, '56px');
+  assert.equal(quickButton.height, '56px');
 
   const controls = await page.evaluate(() => ({
     selects: document.querySelectorAll('.room-config-control select').length,

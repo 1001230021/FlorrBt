@@ -1254,6 +1254,13 @@ button:active {
   border-color: #464b4f;
 }
 
+.quick-action-room-config {
+  background-color: #8a8f94;
+  border-color: #63686d;
+  background-image: url("./assets/ui/settings.svg");
+  background-size: 40px 40px;
+}
+
 .chat-panel {
   --chat-message-background: rgba(128, 128, 128, 0.25);
   left: 76px;

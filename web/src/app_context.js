@@ -40,6 +40,7 @@ export const dom = {
   quickBackpackBtn: document.getElementById("quickBackpackBtn"),
   quickTalentBtn: document.getElementById("quickTalentBtn"),
   quickCraftBtn: document.getElementById("quickCraftBtn"),
+  quickRoomConfigBtn: document.getElementById("quickRoomConfigBtn"),
   topSettingsBtn: document.getElementById("topSettingsBtn"),
   codexBtn: document.getElementById("codexBtn"),
   codexPanel: document.getElementById("codexPanel"),
