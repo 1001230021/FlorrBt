@@ -1,5 +1,7 @@
 // 等待房配置面板：按服务端 schema 生成控件，草稿在点击“应用”时一次提交。
 // 扁平字段按 groups 渲染；集合字段（mob_pvp 生成表）渲染成列表 + 子编辑界面。
+import { createRoomConfigMapPicker } from './room_config_map_picker.js';
+
 const REFRESH_EVENT = 'change';
 
 export function createRoomConfigPanel({ onApply, onReset } = {}) {
@@ -21,6 +23,7 @@ export function createRoomConfigPanel({ onApply, onReset } = {}) {
   const body = root.querySelector('.room-config-body');
   const status = root.querySelector('.room-config-status');
   const applyButton = root.querySelector('.room-config-apply');
+  const mapPicker = createRoomConfigMapPicker();
   root.querySelector('.panel-close').addEventListener('click', () => hide());
 
   let schema = null;
@@ -282,6 +285,27 @@ export function createRoomConfigPanel({ onApply, onReset } = {}) {
         entry[field.name] = field.type === 'int' || field.type === 'float' ? Number(value) : value;
       });
     }
+
+    // 坐标可以直接填数值，也可以在目标地图缩略图上点选。
+    const pick = document.createElement('button');
+    pick.type = 'button';
+    pick.className = 'room-config-pick';
+    pick.textContent = '在地图上选点';
+    pick.disabled = isReadOnly();
+    pick.addEventListener('click', async () => {
+      readers.forEach(read => read());
+      const picked = await mapPicker.open({
+        mapPath: fieldValue('room.map'),
+        x: Number(entry.x) || 0,
+        y: Number(entry.y) || 0,
+      });
+      if (!picked) return;
+      entry.x = Math.round(picked.x * 10) / 10;
+      entry.y = Math.round(picked.y * 10) / 10;
+      renderItemEditor(collection, index);
+    });
+    body.appendChild(pick);
+
     applyButton.disabled = isReadOnly();
     setStatus('');
   }

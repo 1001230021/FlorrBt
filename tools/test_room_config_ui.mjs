@@ -7,9 +7,11 @@ import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '../build/render-qa/node_modules/playwright-core/index.mjs';
 
-const root = fileURLToPath(new URL('../web', import.meta.url));
+const webRoot = fileURLToPath(new URL('../web', import.meta.url));
+const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
-  '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
+  '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.tmj': 'application/json',
+  '.tsj': 'application/json', '.png': 'image/png' };
 
 const fixture = `<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="/styles.css"></head><body class="florr-ui">
@@ -71,8 +73,11 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://local');
     if (url.pathname === '/fixture') { res.setHeader('Content-Type', 'text/html'); res.end(fixture); return; }
-    const target = resolve(root, '.' + decodeURIComponent(url.pathname));
-    if (!target.startsWith(root + sep)) { res.statusCode = 403; res.end(); return; }
+    const pathname = decodeURIComponent(url.pathname);
+    // 地图资源从仓库根读取，其余静态文件来自 web/。
+    const base = resolve(pathname.startsWith('/data/') ? repoRoot : webRoot);
+    const target = resolve(base, '.' + pathname);
+    if (!target.startsWith(base + sep)) { res.statusCode = 403; res.end(); return; }
     const data = await readFile(target);
     res.setHeader('Content-Type', mime[extname(target)] || 'application/octet-stream');
     res.end(data);
@@ -159,6 +164,31 @@ try {
   const playerOptions = await page.locator('.room-config-row[data-field="player"] select option').allInnerTexts();
   assert.deepEqual(playerOptions, ['默认AI', 'alice', 'bob']);
   await page.locator('.room-config-row[data-field="team"] input[type=number]').fill('3');
+
+  // 坐标：在目标地图缩略图上点选，换算成地图像素写回数值字段。
+  await page.locator('.room-config-pick').click();
+  const mapCanvas = page.locator('.room-config-map-canvas');
+  await mapCanvas.waitFor({ state: 'visible' });
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('.room-config-map-canvas');
+    const status = document.querySelector('.room-config-map-status');
+    return canvas && canvas.width > 1 && status?.textContent.includes('点击');
+  }).catch(async error => {
+    console.log('picker status:', await page.locator('.room-config-map-status').innerText());
+    throw error;
+  });
+  const mapBox = await mapCanvas.boundingBox();
+  await page.mouse.click(mapBox.x + mapBox.width / 2, mapBox.y + mapBox.height / 2);
+  assert.match(await page.locator('.room-config-map-value').innerText(), /X \d+ · Y \d+/);
+  await page.locator('.room-config-map-confirm').click();
+  const pickedX = Number(await page.locator('.room-config-row[data-field="x"] input').inputValue());
+  const pickedY = Number(await page.locator('.room-config-row[data-field="y"] input').inputValue());
+  // test.tmj 为 16×16 格、每格 512px，中心点约 4096。
+  assert.ok(Math.abs(pickedX - 4096) < 256, `picked x ${pickedX}`);
+  assert.ok(Math.abs(pickedY - 4096) < 256, `picked y ${pickedY}`);
+  // 选点后面板重建，之前的队伍修改仍然保留。
+  assert.equal(await page.locator('.room-config-row[data-field="team"] input[type=number]').inputValue(), '3');
+
   await page.locator('.room-config-back').click();
   assert.match(await page.locator('.room-config-entry-summary').first().innerText(), /T3/);
 
@@ -173,6 +203,7 @@ try {
   const submitted = JSON.parse(collectionChange[0].value);
   assert.equal(submitted.length, 2);
   assert.equal(submitted[0].team, 3);
+  assert.ok(Math.abs(submitted[0].x - 4096) < 256, `submitted x ${submitted[0].x}`);
   assert.equal(submitted[1].mob, 'Beetle');
   // 新增条目必须是数值坐标，否则服务端整表会拒绝。
   assert.equal(typeof submitted[1].x, 'number');
@@ -195,7 +226,7 @@ try {
   assert.equal(await page.locator('.room-config-row[data-path="controller.start_team"].error').count(), 1);
   assert.match(await page.locator('.room-config-status').innerText(), /观战阵营冲突/);
 
-  console.log('PASS room config panel: controls, single slider commit, merged apply, reset and errors');
+  console.log('PASS room config panel: controls, single slider commit, merged apply, reset, errors, collection sub-editor and map picking');
 } finally {
   await browser.close();
   server.close();
