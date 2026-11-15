@@ -724,7 +724,7 @@ CJsonOwner CaptureMob(const CMobBase& mob, std::string& error)
     CSnapshotWriter writer(data.get());
     writer.Field("mob_type", static_cast<int>(mob.GetMobType()));
     writer.Field("mob_key", GetMobTypeName(mob.GetMobType()));
-    writer.Field("rarity", static_cast<int>(mob.GetRarity()));
+    writer.Field("rarity", static_cast<int>(mob.GetRarity())); writer.Field("exotic", mob.IsExotic());
     writer.Field("naturally_spawned", mob.IsNaturallySpawned());
     writer.Field("shortcut_contact", mob.IsInShortcut());
     writer.Field("shortcut_probe_radius", mob.ShortcutProbeRadius());
@@ -820,7 +820,7 @@ CJsonOwner CapturePetal(const CPetal& petal)
     CaptureProjectile(petal, writer);
     writer.Field("petal_type", static_cast<int>(petal.GetPetalType()));
     writer.Field("petal_key", GetPetalTypeName(petal.GetPetalType()));
-    writer.Field("rarity", static_cast<int>(petal.m_rarity));
+    writer.Field("rarity", static_cast<int>(petal.GetRarity())); writer.Field("exotic", petal.IsExotic());
     writer.Field("max_slot_num", petal.m_max_slot_num);
     writer.Field("copy_index", petal.m_copy_index);
     writer.Field("slot_index", petal.m_slot_index);
@@ -996,7 +996,7 @@ CJsonOwner CaptureEntity(const CEntity& entity, bool& ephemeral, std::string& er
         data_writer.Field("decay_base_health", dandelion->m_decay_base_health);
         data_writer.Field("attached", dandelion->IsAttachedToOwner());
         data_writer.Field("attach_angle", dandelion->GetAttachAngle());
-        data_writer.Field("rarity", static_cast<int>(dandelion->GetRarity()));
+        data_writer.Field("rarity", static_cast<int>(dandelion->GetRarity())); data_writer.Field("exotic", dandelion->IsExotic());
     } else if (const auto* missile = dynamic_cast<const CMissile*>(&entity))
     {
         writer.Field("kind", "missile");
@@ -1019,7 +1019,7 @@ CJsonOwner CaptureEntity(const CEntity& entity, bool& ephemeral, std::string& er
         data_writer.Field("damage", trap->m_damage);
         data_writer.Field("lifetime", trap->m_lifetime);
         data_writer.Field("age", trap->m_age);
-        data_writer.Field("rarity", static_cast<int>(trap->GetRarity()));
+        data_writer.Field("rarity", static_cast<int>(trap->GetRarity())); data_writer.Field("exotic", trap->IsExotic());
         data_writer.Field("initial_velocity", trap->m_initial_velocity);
         data_writer.Field("move_age", trap->m_move_age);
         data_writer.Field("deceleration_time", trap->m_deceleration_time);
@@ -1039,7 +1039,7 @@ CJsonOwner CaptureEntity(const CEntity& entity, bool& ephemeral, std::string& er
         data = MakeJsonObject();
         CSnapshotWriter data_writer(data.get());
         data_writer.Field("petal_type", static_cast<int>(drop->GetType()));
-        data_writer.Field("rarity", static_cast<int>(drop->GetRarity()));
+        data_writer.Field("rarity", static_cast<int>(drop->GetRarity())); data_writer.Field("exotic", drop->IsExotic());
         data_writer.Field("owner_id", drop->GetOwnerId());
         data_writer.Field("owner_account", drop->GetOwnerAccount());
         data_writer.Field("owner_inventory_account", drop->GetOwnerInventoryAccount());
@@ -1060,7 +1060,7 @@ CJsonOwner CaptureEntity(const CEntity& entity, bool& ephemeral, std::string& er
         data = MakeJsonObject();
         CSnapshotWriter data_writer(data.get());
         data_writer.Field("mob_type", static_cast<int>(ritual->GetMobType()));
-        data_writer.Field("rarity", static_cast<int>(ritual->GetRarity()));
+        data_writer.Field("rarity", static_cast<int>(ritual->GetRarity())); data_writer.Field("exotic", ritual->IsExotic());
         data_writer.Field("draw_duration", ritual->GetDrawDuration());
         data_writer.Field("fade_duration", ritual->GetFadeDuration());
         data_writer.Field("age", ritual->GetAge());
@@ -1205,12 +1205,15 @@ bool CreateIndependentEntity(CGameWorld& world, const json_t* record, std::strin
         if (!ReadKnownMobType(data, "mob_type", type, "Mob entity", error) ||
             !ReadKnownRarity(data, "rarity", rarity, "Mob entity", error))
             return false;
-        std::unique_ptr<CMobBase> mob = CreateMob(type, &world, pos, rarity, false);
+        const bool exotic = data.Bool("exotic", rarity == ERarity::Exotic);
+        std::unique_ptr<CMobBase> mob =
+            CreateMob(type, &world, pos, exotic ? ERarity::Exotic : rarity, false);
         if (!mob)
         {
             error = "No mob factory registered for " + data.String("mob_key", "unknown");
             return false;
         }
+        mob->MarkExotic(data.Bool("exotic", rarity == ERarity::Exotic));
         RestoreEntityCommon(*mob, common);
         if (!RestoreMobInitialState(*mob, data, error)) return false;
         entity = std::move(mob);
@@ -1224,6 +1227,7 @@ bool CreateIndependentEntity(CGameWorld& world, const json_t* record, std::strin
         auto drop = std::make_unique<CDrop>(&world, pos, petal_type, rarity, data.Int("owner_id", -1),
                                             data.Float("lifetime"),
                                             static_cast<std::uint16_t>(std::clamp(data.Int("stack_num", 1), 0, 65535)));
+        drop->MarkExotic(data.Bool("exotic", rarity == ERarity::Exotic));
         drop->RestoreRuntime(data.Float("pickup_delay"), data.Float("merge_timer"), data.Float("lifetime"));
         // 旧数字 ID 无法证明私有掉落的账号归属，不能绑定到可能复用该 ID 的玩家。
         drop->RestoreOwnerAccount(data.String("owner_account"));
@@ -1243,6 +1247,7 @@ bool CreateIndependentEntity(CGameWorld& world, const json_t* record, std::strin
             return false;
         auto ritual = std::make_unique<CBloodSacrificeRitual>(&world, pos, mob_type, rarity,
                                                               data.Float("draw_duration"));
+        ritual->MarkExotic(data.Bool("exotic", rarity == ERarity::Exotic));
         ritual->RestoreRuntime(data.Float("draw_duration"), data.Float("fade_duration"), data.Float("age"),
                                data.Bool("spawned"));
         entity = std::move(ritual);
@@ -1265,7 +1270,8 @@ void RestorePetalRuntime(CPetal& petal, const CSnapshotReader& data, EPetalType 
 {
     RestoreProjectile(petal, data);
     petal.SetPetalType(type);
-    petal.m_rarity = rarity;
+    petal.InitializeRarity(rarity);
+    petal.MarkExotic(data.Bool("exotic", rarity == ERarity::Exotic));
     petal.m_max_slot_num = std::clamp(data.Int("max_slot_num"), 0, static_cast<int>(max_snapshot_array_entries));
     petal.m_copy_index = std::clamp(data.Int("copy_index"), -1,
                                     static_cast<int>(max_snapshot_array_entries) - 1);
@@ -1536,6 +1542,7 @@ bool CreateDependentEntity(CGameWorld& world, const json_t* record, std::string&
             entity = std::make_unique<CDandelionMissile>(
                 &world, pos, common.Float("radius"), data.Float("attach_angle"), data.Float("damage"),
                 common.Float("health", 1.f), data.Float("lifetime"), rarity, owner);
+            entity->MarkExotic(data.Bool("exotic", rarity == ERarity::Exotic));
         } else if (data.Has("expansion_kind"))
         {
             const int kind_id = data.Int("expansion_kind", -1);
@@ -1551,6 +1558,7 @@ bool CreateDependentEntity(CGameWorld& world, const json_t* record, std::string&
                 common.Float("health", 1.f), data.Float("lifetime"), owner,
                 static_cast<EExpansionMissileKind>(kind_id), rarity);
             if (!missile->RestoreExpansionSnapshot(data, error)) return false;
+            missile->MarkExotic(data.Bool("exotic", rarity == ERarity::Exotic));
             entity = std::move(missile);
         } else
         {
@@ -1579,6 +1587,7 @@ bool CreateDependentEntity(CGameWorld& world, const json_t* record, std::string&
             &world, pos, common.Float("radius"), direction, initial_speed, data.Float("damage"),
             common.Float("health", 1.f), data.Float("lifetime"), common.Float("mass"),
             data.Float("deceleration_time"), rarity, owner);
+        trap->MarkExotic(data.Bool("exotic", rarity == ERarity::Exotic));
         RestoreProjectile(*trap, data);
         trap->AllowSkipTick() = false;
         trap->m_damage = data.Float("damage");

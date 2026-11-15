@@ -231,7 +231,7 @@ bool IsValidHoneyTarget(const CMobBase* mob, const CEntity* target, SEntityHandl
     auto* petal = dynamic_cast<const CPetal*>(target);
     if (!petal || petal->GetPetalType() != EPetalType::Honey) return false;
 
-    int honey_level = std::max(GetLevel(ERarity::Common), GetLevel(petal->m_rarity));
+    int honey_level = std::max(GetLevel(ERarity::Common), GetLevel(petal->GetRarity()));
     int max_attracted_level = std::max(GetLevel(ERarity::Common), honey_level - 1);
     return GetLevel(mob->GetRarity()) <= max_attracted_level;
 }
@@ -1496,7 +1496,7 @@ struct overmind_ban_profile
 
 overmind_ban_profile OvermindBanProfile(ERarity rarity)
 {
-    switch (SkillProfileRarity(rarity))
+    switch (rarity)
     {
     case ERarity::Super:
         return { std::max(0.f, game_config::mob_termite_overmind_ban_interval_super),
@@ -1674,7 +1674,7 @@ void CQueenAntController::OnActions(CMobBase* mob, float dt)
 void CSpiderController::OnActions(CMobBase* mob, float dt)
 {
     if (!mob || !mob->GameWorld()) return;
-    if (!SupportsMobSkillAtLeast(mob->GetRarity(), ERarity::Legendary)) return;
+    if (!mob->CanUseSkillTier(ERarity::Legendary)) return;
     CEntity* target = ResolveTarget(mob);
     if (!target || target->IsMarkedForDes() || target->IsDead()) return;
 
@@ -2400,7 +2400,7 @@ void CSpecialHornetController::OnActions(CMobBase* mob, float)
     }
 
     bool fired = false;
-    if (SupportsMobSkillAtLeast(mob->GetRarity(), ERarity::Eternal))
+    if (mob->CanUseSkillTier(ERarity::Eternal))
     {
         auto* hornet = dynamic_cast<IHornetMob*>(mob);
         if (hornet)
@@ -2501,7 +2501,7 @@ bool CHornetSkillActions::TryStart(CMobBase* mob, int skill_index, CEntity* targ
 bool CHornetSkillActions::TryStartSkill1(CMobBase* mob)
 {
     if (!mob || !mob->GameWorld()) return false;
-    if (!mob->IsPlayerControlled() && !SupportsMobSkillAtLeast(mob->GetRarity(), ERarity::Super)) return false;
+    if (!mob->IsPlayerControlled() && !mob->CanUseSkillTier(ERarity::Super)) return false;
     if (CountNearbyPlayers(mob, game_config::mob_hornet_skill1_view_range) <=
         game_config::mob_hornet_skill1_min_nearby_players)
         return false;
@@ -2523,20 +2523,20 @@ void CHornetSkillActions::PerformSkill1(CMobBase* mob)
                                                              game_config::mob_hornet_skill1_players_per_summon) +
                                                 game_config::mob_hornet_skill1_summon_rounding_offset)));
     int summon_cap = game_config::mob_hornet_skill1_summon_cap_super;
-    if (SkillProfileRarity(mob->GetRarity()) == ERarity::Primordial) summon_cap = game_config::mob_hornet_skill1_summon_cap_primordial;
+    if (mob->GetRarity() == ERarity::Primordial) summon_cap = game_config::mob_hornet_skill1_summon_cap_primordial;
     else if (mob->GetRarity() == ERarity::Eternal || mob->GetRarity() == ERarity::Unique)
         summon_cap = game_config::mob_hornet_skill1_summon_cap_eternal;
     summon_count = std::min(summon_count, std::max(0, summon_cap));
-    int et_limit = SkillProfileRarity(mob->GetRarity()) == ERarity::Primordial
+    int et_limit = mob->GetRarity() == ERarity::Primordial
                        ? std::max(0, game_config::mob_hornet_skill1_et_cap -
                                          CountExistingHornets(mob->GameWorld(), ERarity::Eternal))
                        : 0;
-    int s_cap = SkillProfileRarity(mob->GetRarity()) == ERarity::Primordial ? game_config::mob_hornet_skill1_super_cap : 1;
+    int s_cap = mob->GetRarity() == ERarity::Primordial ? game_config::mob_hornet_skill1_super_cap : 1;
     int s_limit = std::max(0, s_cap - CountExistingHornets(mob->GameWorld(), ERarity::Super));
 
     for (int i = 0; i < summon_count; ++i)
     {
-        ERarity rarity = PickSkill1SummonRarity(SkillProfileRarity(mob->GetRarity()), et_limit, s_limit);
+        ERarity rarity = PickSkill1SummonRarity(mob->GetRarity(), et_limit, s_limit);
         for (int attempt = 0; attempt < std::max(1, game_config::mob_hornet_skill1_spawn_position_attempts); ++attempt)
         {
             float angle = GetLimitedRng(-game_config::pi, game_config::pi);
@@ -2558,7 +2558,7 @@ void CHornetSkillActions::PerformSkill1(CMobBase* mob)
 bool CHornetSkillActions::TryStartSkill2(CMobBase* mob)
 {
     if (!mob || !mob->GameWorld()) return false;
-    if (!mob->IsPlayerControlled() && !SupportsMobSkillAtLeast(mob->GetRarity(), ERarity::Super)) return false;
+    if (!mob->IsPlayerControlled() && !mob->CanUseSkillTier(ERarity::Super)) return false;
 
     m_state = EState::Skill2Windup;
     m_state_timer = game_config::mob_hornet_skill_windup_time;
@@ -2569,7 +2569,7 @@ bool CHornetSkillActions::TryStartSkill2(CMobBase* mob)
 bool CHornetSkillActions::TryStartSkill3(CMobBase* mob, CEntity* target)
 {
     if (!mob || !mob->GameWorld()) return false;
-    if (!SupportsMobSkillAtLeast(mob->GetRarity(), ERarity::Eternal)) return false;
+    if (!mob->CanUseSkillTier(ERarity::Eternal)) return false;
 
     if (!target || target->IsMarkedForDes() || target->IsDead()) return false;
 
@@ -2744,7 +2744,6 @@ int CHornetSkillActions::CountExistingHornets(CGameWorld* world, ERarity rarity)
 
 ERarity CHornetSkillActions::PrevHornetRarity(ERarity rarity)
 {
-    rarity = SkillProfileRarity(rarity);
     if (rarity == ERarity::Primordial) return ERarity::Eternal;
     if (rarity == ERarity::Unique || rarity == ERarity::Eternal) return ERarity::Super;
     if (rarity == ERarity::Exotic) return ERarity::Common;
@@ -2779,7 +2778,7 @@ ERarity CHornetSkillActions::PickSkill1SummonRarity(ERarity caster_rarity, int& 
 float CHornetSkillActions::HornetMissileRadius(CMobBase* mob, ERarity)
 {
     if (!mob) return game_config::mob_hornet_missile_radius;
-    int level = std::max(1, GetLevel(SkillProfileRarity(mob->GetRarity())) - 1);
+    int level = std::max(1, GetLevel(mob->GetRarity()) - 1);
     float radius_scale = game_config::GetMobRadiusScaleForLevel(level);
     return game_config::mob_hornet_missile_radius * radius_scale;
 }
@@ -2918,7 +2917,7 @@ void CFireflyController::OnActions(CMobBase* mob, float dt)
     if (!mob || !mob->GameWorld() || mob->IsDead() || mob->IsMarkedForDes()) return;
 
     if (m_summoning_disabled) return;
-    const ERarity rarity = SkillProfileRarity(mob->GetRarity());
+    const ERarity rarity = mob->GetRarity();
     if (rarity != ERarity::Eternal && rarity != ERarity::Unique && rarity != ERarity::Primordial) return;
     m_skill_timer -= std::max(0.f, dt);
     if (m_skill_timer > 0.f) return;
@@ -2956,7 +2955,7 @@ void CFireflyController::TrySummonSkill(CMobBase* mob)
     if (!world) return;
 
     const ERarity minion_rarity = mob->GetRarity();
-    const int limit = SkillProfileRarity(mob->GetRarity()) == ERarity::Primordial ? game_config::mob_firefly_summon_limit_primordial
+    const int limit = mob->GetRarity() == ERarity::Primordial ? game_config::mob_firefly_summon_limit_primordial
                                                               : game_config::mob_firefly_summon_limit_eternal;
     if (CountNearbySummons(mob, minion_rarity) >= limit) return;
 

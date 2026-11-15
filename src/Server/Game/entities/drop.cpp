@@ -31,10 +31,11 @@ CDrop::CDrop(CGameWorld* world, florrbt::Vector2f pos, PetalType type, ERarity r
              uint16_t stack_num)
     : CEntity(world, pos.x, pos.y, game_config::default_drop_radius,
               MakeDropEntityType()),
-      m_type(type), m_rarity(rarity),
+      m_type(type),
       m_owner_id(owner_id), m_stack_num(stack_num), m_merge_timer(InitialDropMergeTimer(pos, owner_id)),
       m_timer(std::max(0.f, lifetime))
 {
+    InitializeRarity(rarity);
     Health() = 1.f;
     Mass() = game_config::default_drop_mass;
     if (m_owner_id != drop_owner_all && world && world->GameContext())
@@ -89,7 +90,7 @@ void CDrop::OnTickActions(float dt)
 {
     if (IsMarkedForDes()) return;
 
-    if (m_type == PetalType::None || m_rarity == ERarity::Null || m_stack_num == 0)
+    if (m_type == PetalType::None || GetRarity() == ERarity::Null || m_stack_num == 0)
     {
         MarkForDestroy(EEntityRemovalReason::Despawned);
         return;
@@ -130,7 +131,7 @@ bool CDrop::CanBePickedUpBy(const CPlayer& player) const
 {
     if (!player.IsAuthenticated() || player.GetAccountName().empty() ||
         IsMarkedForDes() || m_unable_picked_timer > 0.f || m_timer <= 0.f) return false;
-    if (m_type == PetalType::None || m_rarity == ERarity::Null || m_stack_num == 0) return false;
+    if (m_type == PetalType::None || GetRarity() == ERarity::Null || m_stack_num == 0) return false;
     return IsOwnedBy(player);
 }
 
@@ -138,24 +139,24 @@ bool CDrop::PickUpTo(CPlayer& player)
 {
     if (!CanBePickedUpBy(player)) return false;
 
-    if (m_rarity == ERarity::Unique && !player.HasIsolatedInventory())
+    if (GetRarity() == ERarity::Unique && !player.HasIsolatedInventory())
     {
         CGameContext* context = GameContext();
         if (!context || !context->UniquePetals().ClaimUniquePetal(player, m_type)) return false;
 
-        player.ObtainPetalCard(static_cast<uint8_t>(m_type), static_cast<uint8_t>(m_rarity), 1, false);
+        player.ObtainPetalCard(static_cast<uint8_t>(m_type), static_cast<uint8_t>(GetRarity()), 1, false);
         MarkForDestroy(EEntityRemovalReason::Consumed);
         return true;
     }
 
-    if (!player.ObtainPetalCard(static_cast<uint8_t>(m_type), static_cast<uint8_t>(m_rarity), m_stack_num))
+    if (!player.ObtainPetalCard(static_cast<uint8_t>(m_type), static_cast<uint8_t>(GetRarity()), m_stack_num))
         return false;
     CGameContext* context = GameContext();
-    if (!player.HasIsolatedInventory() && context && context->Events().ShouldReportRarity(m_rarity, game_config::min_drop_report_rarity))
+    if (!player.HasIsolatedInventory() && context && context->Events().ShouldReportRarity(GetRarity(), game_config::min_drop_report_rarity))
     {
         if (const CPetalPrototype* proto = FindPetalPrototype(m_type))
         {
-            context->Events().ReportPetal("found", m_rarity, proto->m_name, player.GetName());
+            context->Events().ReportPetal("found", GetRarity(), proto->m_name, player.GetName());
         }
     }
     MarkForDestroy(EEntityRemovalReason::Consumed);
@@ -171,7 +172,7 @@ void CDrop::MergeNearbyDrops()
     world->GetSpatialGrid().ForEachInRange(Pos(), game_config::default_drop_stack_range, [this](CEntity* entity) {
         auto* other = dynamic_cast<CDrop*>(entity);
         if (!other || other == this || other->IsMarkedForDes()) return;
-        if (other->m_type != m_type || other->m_rarity != m_rarity) return;
+        if (other->m_type != m_type || other->GetRarity() != GetRarity()) return;
         if (other->m_timer <= 0.f || other->m_inertia_active || other->m_unable_picked_timer > 0.f) return;
         if ((m_owner_id == drop_owner_all) != (other->m_owner_id == drop_owner_all)) return;
         if (m_owner_id != drop_owner_all && (m_owner_account.empty() || m_owner_account != other->m_owner_account)) return;

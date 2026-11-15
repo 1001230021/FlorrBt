@@ -1,4 +1,4 @@
-#include "../extensions/extension_runtime.h"
+﻿#include "../extensions/extension_runtime.h"
 #include "../../../Shared/circle_contact.h"
 #include "../controllers/melee_controller.h"
 #include "../controllers/ranged_motion.h"
@@ -278,7 +278,8 @@ florrbt::Vector2f GetHornetShotDirection(CEntity* shooter, CEntity* target, floa
     if (!shooter || !target) return { 0.f, 0.f };
 
     florrbt::Vector2f direct = NormalizeOrZero(target->Pos() - shooter->Pos());
-    if (!SupportsMobSkillAtLeast(rarity, ERarity::Mythic) || missile_speed <= game_config::entity_collision_epsilon)
+    if ((!shooter->IsExotic() && !SupportsMobSkillAtLeast(rarity, ERarity::Mythic)) ||
+        missile_speed <= game_config::entity_collision_epsilon)
         return direct;
 
     florrbt::Vector2f target_vel = GetEntityVelocity(target);
@@ -435,8 +436,8 @@ class CBandageBeetleMob : public CBasicMob
             m_death_lock_started = true;
             CancelDestroy();
             Health() = std::max(game_config::mob_bandage_min_revive_health, Health());
-            AddState(std::make_unique<CUndeadState>(this, GetBandageUndeadDuration(SkillProfileRarity(GetRarity())), GetRarity(), -1), EStateApplyTiming::DamageProtection);
-            BeginPresentation(EEntityAnimation::DeathLock, GetBandageUndeadDuration(SkillProfileRarity(GetRarity())), FacingAngle());
+            AddState(std::make_unique<CUndeadState>(this, GetBandageUndeadDuration(GetRarity()), GetRarity(), -1), EStateApplyTiming::DamageProtection);
+            BeginPresentation(EEntityAnimation::DeathLock, GetBandageUndeadDuration(GetRarity()), FacingAngle());
         }
     }
   private:
@@ -530,12 +531,12 @@ class CFireflyMob : public CAttackableBasicMob, public ILightningBoostSource
         if (!GameWorld()) return;
 
         // 低于 Super 仅反击怪物；Super 反击任意攻击者，更高档位还会主动攻击。
-        if (!SupportsMobSkillAtLeast(GetRarity(), ERarity::Super) && !IsMobAttacker(attacker)) return;
+        if (!CanUseSkillTier(ERarity::Super) && !IsMobAttacker(attacker)) return;
 
         FireChainLightning();
     }
 
-    bool IsSuperPlus() const { return SupportsMobSkillAtLeast(GetRarity(), ERarity::Eternal); }
+    bool IsSuperPlus() const { return CanUseSkillTier(ERarity::Eternal); }
 
     static bool IsMobAttacker(const CEntity* attacker)
     {
@@ -606,7 +607,7 @@ class CFireflyMob : public CAttackableBasicMob, public ILightningBoostSource
     static int FireflyLightningBounces(ERarity rarity)
     {
         return game_config::mob_firefly_lightning_bounces +
-               std::max(0, static_cast<int>(GetRaritySortRank(SkillProfileRarity(rarity)) - 1.f));
+               std::max(0, static_cast<int>(GetRaritySortRank(rarity) - 1.f));
     }
 
   private:
@@ -632,7 +633,7 @@ class CJellyfishMob : public CAttackableBasicMob, public ILightningBoostSource
         m_lightning_cooldown = std::max(game_config::server_fixed_dt, game_config::mob_jellyfish_lightning_interval);
         BeginPresentation(EEntityAnimation::Attack, .25f, FacingAngle());
         const int bounces = std::max(0, game_config::mob_jellyfish_lightning_bounces) +
-            std::max(0, static_cast<int>(GetRaritySortRank(SkillProfileRarity(GetRarity()))) - 1);
+            std::max(0, static_cast<int>(GetRaritySortRank(GetRarity())) - 1);
         GameWorld()->ChainLightning(*this, LightningBoostDamage(), bounces, this,
             [this](const CMobBase& candidate) { return IsPlayerControlled() || dynamic_cast<const CPlayerFlower*>(&candidate); });
         return true;
@@ -992,8 +993,8 @@ class CHornetMob : public CSkillCasterBasicMob, public IHornetMob
     {
         // 玩家接管保留原有四个手动技能入口，野生 AI 仍按品质开放。
         if (IsPlayerControlled()) return 4;
-        if (SupportsMobSkillAtLeast(GetRarity(), ERarity::Eternal)) return 4;
-        return SupportsMobSkillAtLeast(GetRarity(), ERarity::Super) ? 3 : 1;
+        if (CanUseSkillTier(ERarity::Eternal)) return 4;
+        return CanUseSkillTier(ERarity::Super) ? 3 : 1;
     }
 
     bool CanCastSkill(int skill_index) const override
@@ -1786,7 +1787,7 @@ class CAntEggMob : public CBasicMob
             if (owner && (owner->IsMarkedForDes() || owner->IsDead())) owner = nullptr;
         }
 
-        auto spawned = CreateMob(hatch_type, world, Pos(), GetRarity());
+        auto spawned = CreateMob(hatch_type, world, Pos(), NetworkRarity());
         auto* mob = spawned ? dynamic_cast<CMobBase*>(spawned.get()) : nullptr;
         if (!mob) return;
 
@@ -2022,7 +2023,7 @@ class CAntHoleMob : public CBasicMob
             m_pending_death_cleanup = true;
             AllowSkipTick() = false;
             QueueAllRemainingHealthWaves();
-            if (SupportsMobSkillAtLeast(GetRarity(), ERarity::Super))
+            if (CanUseSkillTier(ERarity::Super))
             {
                 LOG_INFO("loot", "AntHole pending death id=" + std::to_string(Id()) +
                                      " rarity=" + std::string(GetRarityName(GetRarity())) +
@@ -2305,7 +2306,7 @@ class CRockMob : public CAttackableBasicMob
 
     static bool GetAttackProfile(ERarity rarity, SRockAttackProfile& out)
     {
-        switch (SkillProfileRarity(rarity))
+        switch (rarity)
         {
         case ERarity::Super:
             out.cooldown = game_config::mob_rock_attack_super_cooldown;
@@ -2486,7 +2487,7 @@ class CRockMob : public CAttackableBasicMob
     static int CollisionRarityRank(const CEntity* entity)
     {
         if (const auto* mob = dynamic_cast<const CMobBase*>(entity)) return GetRarityValueRank(mob->GetRarity());
-        if (const auto* petal = dynamic_cast<const CPetal*>(entity)) return GetRarityValueRank(petal->m_rarity);
+        if (const auto* petal = dynamic_cast<const CPetal*>(entity)) return GetRarityValueRank(petal->GetRarity());
         if (const auto* missile = dynamic_cast<const CDandelionMissile*>(entity))
             return GetRarityValueRank(missile->GetRarity());
         return 0;
@@ -2529,14 +2530,14 @@ class CBubbleMob : public CAttackableBasicMob
     {
         float old_health = Health();
         CAttackableBasicMob::OnTakeDamage(dmg, attacker, dmg_type);
-        if (old_health > Health() && old_health > 0.f && SupportsMobSkillAtLeast(GetRarity(), ERarity::Super))
+        if (old_health > Health() && old_health > 0.f && CanUseSkillTier(ERarity::Super))
             TryAttack(attacker);
     }
 
     bool TryAttack(CEntity*) override
     {
         if (m_attack_cooldown_timer > 0.f) return false;
-        if (!SupportsMobSkillAtLeast(GetRarity(), ERarity::Super)) return false;
+        if (!CanUseSkillTier(ERarity::Super)) return false;
         if (!TrySpawnBubble()) return false;
         m_attack_cooldown_timer = game_config::mob_bubble_attack_cooldown;
         m_attack_flash_timer = std::max(game_config::server_fixed_dt, game_config::mob_bubble_attack_flash_duration);
@@ -2552,7 +2553,7 @@ class CBubbleMob : public CAttackableBasicMob
 
         // 召唤降低两档并至少为 Common；Primordial 特例召唤 Super，Unique 与 Eternal 视作同档。
         ERarity child_rarity;
-        if (SkillProfileRarity(GetRarity()) == ERarity::Primordial)
+        if (GetRarity() == ERarity::Primordial)
             child_rarity = ERarity::Super;
         else
             child_rarity = static_cast<ERarity>(

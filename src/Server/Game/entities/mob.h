@@ -1,6 +1,7 @@
 #pragma once
 #include "../../../Shared/game_config.h"
 #include "../../../Shared/math_types.h"
+#include "../../../Shared/mob_skill_rules.h"
 #include "../../../Shared/shared.h"
 #include "../controller.h"
 #include "../entity.h"
@@ -51,8 +52,9 @@ bool ShouldBlockDiggingDamage(CMobBase* receiver, CEntity* attacker, EDamageType
 class CMobBase : public CEntity
 {
   public:
-    CMobBase(CGameWorld* pworld, florrbt::Vector2f pos, float r, EMobType mob_type)
-        : CEntity(pworld, pos.x, pos.y, r, MakeMobEntityType(static_cast<std::uint8_t>(mob_type)))
+    CMobBase(CGameWorld* pworld, florrbt::Vector2f pos, float r, EMobType mob_type,
+             ERarity rarity = ERarity::Null)
+        : CEntity(pworld, pos.x, pos.y, r, MakeMobEntityType(static_cast<std::uint8_t>(mob_type)), rarity)
     {
     }
 
@@ -136,6 +138,11 @@ class CMobBase : public CEntity
         return stats ? std::max(0.f, stats->horizon) : CEntity::TickHorizon();
     }
     virtual ERarity GetRarity() const = 0;
+    // 技能资格：Exotic 全解锁；具体效果数值仍使用实际品质。
+    bool CanUseSkillTier(ERarity tier) const
+    {
+        return IsExotic() || SupportsMobSkillAtLeast(GetRarity(), tier);
+    }
     // 自然刷新标记独立于稀有度，控制台、精确刷怪和技能召唤不消耗自然稀有配额。
     bool IsNaturallySpawned() const { return m_naturally_spawned; }
     void SetNaturallySpawned(bool value) { m_naturally_spawned = value; }
@@ -287,9 +294,10 @@ template <typename TStats = SMobStats> class CMob : public CMobBase
     using stats_type = TStats;
 
     CMob(CGameWorld* pworld, florrbt::Vector2f pos, float r, EMobType mob_type, ERarity rarity, const TStats& stats)
-        : CMobBase(pworld, pos, r, mob_type), m_base_stats(stats), m_final_stats(stats), m_rarity(rarity)
+        : CMobBase(pworld, pos, r, mob_type, rarity), m_base_stats(stats), m_final_stats(stats)
     {
-        if (rarity == ERarity::Eternal || rarity == ERarity::Unique || rarity == ERarity::Primordial)
+        if (GetRarity() == ERarity::Eternal || GetRarity() == ERarity::Unique ||
+            GetRarity() == ERarity::Primordial)
             TickMode() = EEntityTickMode::Always;
         SetTickHorizon(std::max(0.f, stats.horizon));
         Health() = stats.max_health;
@@ -307,7 +315,12 @@ template <typename TStats = SMobStats> class CMob : public CMobBase
         static_cast<SMobStats&>(m_base_stats) = stats;
         static_cast<SMobStats&>(m_final_stats) = stats;
     }
-    ERarity GetRarity() const override { return m_rarity; }
+    ERarity GetRarity() const override { return CEntity::GetRarity(); }
+
+  protected:
+    void OnRarityChanged(ERarity previous, ERarity current) override;
+
+  public:
 
     void OnTakeDamage(float dmg, CEntity* attacker, EDamageType dmg_type) override
     {
@@ -321,7 +334,6 @@ template <typename TStats = SMobStats> class CMob : public CMobBase
 
     TStats m_base_stats;
     TStats m_final_stats;
-    ERarity m_rarity;
 };
 
 // 多节根与体节仅互持带代数句柄，实体所有权仍归世界。
@@ -650,7 +662,7 @@ class CMobPrototype
     using controller_factory = std::function<std::unique_ptr<IController>(ERarity)>;
     using after_create = std::function<void(CMobBase&, ERarity)>;
     using rarity_resolver = std::function<ERarity(CGameWorld&, florrbt::Vector2f, ERarity)>;
-    using mob_factory = std::function<std::unique_ptr<CMobBase>(CGameWorld*, florrbt::Vector2f, ERarity)>;
+    using mob_factory = std::function<std::unique_ptr<CMobBase>(CGameWorld*, florrbt::Vector2f, ERarity, bool)>;
     using segment_type_factory = std::function<EMobType(int)>;
     using segment_count_factory = std::function<int(ERarity)>;
     using segment_visual_variant_factory = std::function<std::uint8_t(int, int)>;
@@ -819,15 +831,19 @@ template <EMobType Type, typename TMob> bool RegisterMobPrototype(CMobPrototype 
     prototype.m_name = std::string(GetMobTypeName(Type));
     auto ptr = std::make_unique<CMobPrototype>(std::move(prototype));
     CMobPrototype* raw_ptr = ptr.get();
-    raw_ptr->m_factory = [raw_ptr](CGameWorld* world, florrbt::Vector2f pos, ERarity rarity) -> std::unique_ptr<CMobBase> {
+    raw_ptr->m_factory = [raw_ptr](CGameWorld* world, florrbt::Vector2f pos, ERarity rarity,
+                                    bool exotic) -> std::unique_ptr<CMobBase> {
         if (!world) return nullptr;
 
         typename TMob::stats_type stats = raw_ptr->BuildTypedStats<typename TMob::stats_type>(rarity);
         auto mob = std::make_unique<TMob>(world, pos, stats.radius, Type, rarity, stats);
+        mob->MarkExotic(exotic);
         mob->SetTeam(raw_ptr->m_team);
         mob->AllowSkipTick() = raw_ptr->m_allow_skip_tick;
         if (raw_ptr->m_after_create) raw_ptr->m_after_create(*mob, rarity);
-        if (raw_ptr->m_controller_factory) mob->SetController(raw_ptr->m_controller_factory(rarity));
+        // 控制器选择需要知道 Exotic 的全技能资格；数值仍从 mob->GetRarity() 读取实际品质。
+        if (raw_ptr->m_controller_factory)
+            mob->SetController(raw_ptr->m_controller_factory(exotic ? ERarity::Exotic : rarity));
         return mob;
     };
     return mob_registry_detail::MutableRegistry().Add(Type, std::move(ptr));

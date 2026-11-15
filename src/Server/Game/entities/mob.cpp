@@ -376,6 +376,25 @@ void CMobBase::RebindStateOwners()
 
 template <typename TStats> CMob<TStats>::~CMob() = default;
 
+template <typename TStats>
+void CMob<TStats>::OnRarityChanged(ERarity, ERarity current)
+{
+    const CMobPrototype* prototype = FindMobPrototype(GetMobType());
+    if (!prototype) return;
+    if constexpr (std::is_same_v<TStats, SMobStats>)
+    {
+        const float health_ratio = m_base_stats.max_health > 0.f ? Health() / m_base_stats.max_health : 1.f;
+        const SMobStats stats = prototype->BuildStats(current);
+        RestoreBaseStats(stats);
+        Health() = std::clamp(stats.max_health * health_ratio, 1.f, stats.max_health);
+        Radius() = stats.radius;
+        Mass() = stats.mass;
+    }
+    // 非玩家控制的生物在品质变化后重建控制器，使技能档位与新品质一致。
+    if (!IsPlayerControlled() && prototype->m_controller_factory)
+        SetController(prototype->m_controller_factory(IsExotic() ? ERarity::Exotic : current));
+}
+
 template class CMob<SMobStats>;
 template class CMob<SFlowerStats>;
 
@@ -868,7 +887,9 @@ std::unique_ptr<CMobBase> CreateMob(EMobType type, CGameWorld* world, florrbt::V
     if (!prototype || !prototype->m_factory) return nullptr;
     if (resolve_special_rarity && world && prototype->m_rarity_resolver)
         rarity = prototype->m_rarity_resolver(*world, pos, rarity);
-    std::unique_ptr<CMobBase> mob = prototype->m_factory(world, pos, rarity);
+    // Exotic 在创建边界解析为实际品质：属性、控制器、掉落都不再看到 Exotic。
+    const SEntityRarity resolved = ResolveEntityRarity(rarity);
+    std::unique_ptr<CMobBase> mob = prototype->m_factory(world, pos, resolved.actual, resolved.exotic);
     if (mob) mob->SetNaturallySpawned(naturally_spawned);
     return mob;
 }

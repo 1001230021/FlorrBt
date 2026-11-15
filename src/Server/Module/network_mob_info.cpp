@@ -24,7 +24,8 @@ bool INetworkModule::QueueMobInfo(CPlayer& player, const ClientMobInfoRequest& r
         return found != player.GetCodex().end() && found->second > 0;
     };
     const auto rarity = static_cast<ERarity>(request.rarity);
-    const bool unlocked = has_kill(rarity) || (rarity == ERarity::Common && has_kill(ERarity::Exotic));
+    // Exotic 不进入图鉴：没有独立列，也不能用它的击杀解锁任何列。
+    const bool unlocked = rarity != ERarity::Exotic && has_kill(rarity);
     const auto info = !throttled && unlocked ? BuildMobInfo(static_cast<EMobType>(request.mob_type), rarity) : std::nullopt;
     writer.Field("available", info.has_value());
     writer.Field("reason", throttled ? "busy" : unlocked ? "unknown" : "locked");

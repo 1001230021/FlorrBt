@@ -40,12 +40,13 @@ float BloodSacrificeFadeDuration(ERarity rarity)
 
 CBloodSacrificeRitual::CBloodSacrificeRitual(CGameWorld* world, florrbt::Vector2f pos, EMobType mob_type, ERarity rarity,
                                              float timer)
-    : CEntity(world, pos.x, pos.y, BloodSacrificeRadius(rarity),
+    : CEntity(world, pos.x, pos.y, BloodSacrificeRadius(ResolveEntityRarity(rarity).actual),
               MakeEntityType(EEntityType::Effect, server_blood_sacrifice_entity_type)),
-      m_mob_type(mob_type), m_rarity(rarity),
+      m_mob_type(mob_type),
       m_draw_duration(std::max(game_config::blood_sacrifice_min_phase_duration, timer)),
-      m_fade_duration(BloodSacrificeFadeDuration(rarity))
+      m_fade_duration(BloodSacrificeFadeDuration(ResolveEntityRarity(rarity).actual))
 {
+    InitializeRarity(rarity);
     Health() = 1.f;
     Mass() = 0.f;
     SetTeam(0);
@@ -85,9 +86,9 @@ void CBloodSacrificeRitual::OnTickActions(float dt)
     bool spawned = false;
     int spawned_id = -1;
     CGameWorld* world = GameWorld();
-    if (world && m_mob_type != EMobType::None && m_rarity != ERarity::Null)
+    if (world && m_mob_type != EMobType::None && GetRarity() != ERarity::Null)
     {
-        auto mob = CreateMob(m_mob_type, world, Pos(), m_rarity);
+        auto mob = CreateMob(m_mob_type, world, Pos(), NetworkRarity());
         if (mob)
         {
             CMobBase* raw_mob = dynamic_cast<CMobBase*>(world->InsertEntity(std::move(mob)));
@@ -110,12 +111,12 @@ void CBloodSacrificeRitual::OnTickActions(float dt)
 
     if (spawned)
     {
-        LOG_INFO("blood_sacrifice", "Ritual spawned " + std::string(GetRarityName(m_rarity)) + " " +
+        LOG_INFO("blood_sacrifice", "Ritual spawned " + std::string(GetRarityName(GetRarity())) + " " +
                                         std::string(GetMobTypeName(m_mob_type)) + " id " + std::to_string(spawned_id) +
                                         " at " + std::to_string(Pos().x) + "," + std::to_string(Pos().y));
     } else
     {
-        LOG_INFO("blood_sacrifice", "Ritual failed to spawn " + std::string(GetRarityName(m_rarity)) + " " +
+        LOG_INFO("blood_sacrifice", "Ritual failed to spawn " + std::string(GetRarityName(GetRarity())) + " " +
                                         std::string(GetMobTypeName(m_mob_type)) + " at " + std::to_string(Pos().x) +
                                         "," + std::to_string(Pos().y));
     }

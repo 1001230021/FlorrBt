@@ -91,7 +91,7 @@ class CDandelionMissile : public CMissile
     CDandelionMissile(CGameWorld* world, florrbt::Vector2f pos, float radius, float attach_angle, float damage, float health,
                       float lifetime, ERarity rarity, CEntity* owner = nullptr);
 
-    ERarity GetRarity() const { return m_rarity; }
+    ERarity GetRarity() const override { return CEntity::GetRarity(); }
     float GetAttachAngle() const { return m_attach_angle; }
 
   protected:
@@ -134,7 +134,7 @@ class CTrapProjectile final : public CPollenProjectile
 
     void OnTickMotion(float dt) override;
     void OnTickEffects(float dt) override;
-    ERarity GetRarity() const { return m_rarity; }
+    ERarity GetRarity() const override { return CEntity::GetRarity(); }
 
     florrbt::Vector2f m_initial_velocity = { 0.f, 0.f };
     float m_move_age = 0.f;

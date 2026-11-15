@@ -13,7 +13,7 @@ class CBloodSacrificeRitual : public CEntity
     bool CanCollide() const override { return false; }
     bool IsVisible() const override { return !IsDead(); }
 
-    ERarity GetRarity() const { return m_rarity; }
+    ERarity GetRarity() const override { return CEntity::GetRarity(); }
     EMobType GetMobType() const { return m_mob_type; }
     float GetDrawDuration() const { return m_draw_duration; }
     float GetFadeDuration() const { return m_fade_duration; }

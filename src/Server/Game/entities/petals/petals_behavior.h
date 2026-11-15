@@ -3358,7 +3358,7 @@ class CFragmentBehavior : public CPetalBehavior
   public:
     bool IsOpen() const override { return true; }
     EDamageType GetPetalDamageType(const CPetal* owner) const override
-    { return owner && owner->m_rarity == ERarity::Unique ? EDamageType::Lighting : EDamageType::Normal; }
+    { return owner && owner->GetRarity() == ERarity::Unique ? EDamageType::Lighting : EDamageType::Normal; }
 
     SFlowerStats GetStats(ERarity) const override { return EmptyFlowerStats(); }
 

@@ -902,8 +902,27 @@ TEST(ExpansionNativeStatsAndExoticHornetEligibilityStaySeparate)
     auto* scorpion = ExpansionSpawn(world, EMobType::Scorpion);
     CHECK(scorpion->Health() == 100.f); CHECK(scorpion->GetBaseStats()->damage == 15.f);
     auto* exotic = ExpansionSpawn(world, EMobType::Scorpion, ERarity::Exotic);
+    CHECK(exotic->GetRarity() == ERarity::Common);
+    CHECK(exotic->IsExotic());
+    CHECK(exotic->NetworkRarity() == ERarity::Exotic);
     CHECK(exotic->GetBaseStats()->max_health == scorpion->GetBaseStats()->max_health);
     CHECK(exotic->GetBaseStats()->damage == scorpion->GetBaseStats()->damage);
+    // 生命周期中修改：Exotic 标记清除，属性按新实际品质重建。
+    exotic->SetRarity(ERarity::Super);
+    CHECK(exotic->GetRarity() == ERarity::Super);
+    CHECK(!exotic->IsExotic());
+    CHECK(exotic->GetBaseStats()->max_health > scorpion->GetBaseStats()->max_health);
+    exotic->SetExoticRarity(ERarity::Eternal);
+    CHECK(exotic->GetRarity() == ERarity::Eternal && exotic->IsExotic());
+    auto* flower = dynamic_cast<CFlower*>(ExpansionSpawn(world, EMobType::NormalFlower));
+    auto exotic_petal = FindPetalPrototype(EPetalType::Basic)->m_factory(flower, 0, ERarity::Exotic);
+    CHECK(exotic_petal && exotic_petal->GetRarity() == ERarity::Common && exotic_petal->IsExotic());
+    CHECK(exotic_petal && exotic_petal->NetworkRarity() == ERarity::Exotic);
+    if (exotic_petal)
+    {
+        exotic_petal->SetRarity(ERarity::Rare);
+        CHECK(exotic_petal->GetRarity() == ERarity::Rare && !exotic_petal->IsExotic());
+    }
     auto* cactus = ExpansionSpawn(world, EMobType::Cactus);
     CHECK(cactus->Health() >= 35.f && cactus->Health() <= 52.5f); CHECK(cactus->GetBaseStats()->damage == 35.f);
     auto* common_hornet = ExpansionSpawn(world, EMobType::Hornet);

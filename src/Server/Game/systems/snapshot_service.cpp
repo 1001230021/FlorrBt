@@ -1,4 +1,4 @@
-#include "snapshot_service.h"
+﻿#include "snapshot_service.h"
 #include "observer_snapshot.h"
 #include "../../../Shared/game_config.h"
 #include "../../../Shared/tools.h"
@@ -245,16 +245,16 @@ float SnapshotRarityRank(const CEntity& entity)
     switch (entity.GetEntityType())
     {
     case EEntityType::Mob:
-        return GetRaritySortRank(static_cast<const CMobBase&>(entity).GetRarity());
+        return GetRaritySortRank(static_cast<const CMobBase&>(entity).NetworkRarity());
     case EEntityType::Drop:
-        return GetRaritySortRank(static_cast<const CDrop&>(entity).GetRarity());
+        return GetRaritySortRank(static_cast<const CDrop&>(entity).NetworkRarity());
     case EEntityType::Effect:
         if (entity.GetNetworkType() == server_blood_sacrifice_entity_type)
             return GetRaritySortRank(static_cast<const CBloodSacrificeRitual&>(entity).GetRarity());
         break;
     case EEntityType::Projectile:
         if (entity.IsProjectileType(EProjectileType::Petal))
-            return GetRaritySortRank(static_cast<const CPetal&>(entity).m_rarity);
+            return GetRaritySortRank(static_cast<const CPetal&>(entity).GetRarity());
         if (entity.IsProjectileType(EProjectileType::Trap))
             return GetRaritySortRank(static_cast<const CTrapProjectile&>(entity).GetRarity());
         if (entity.IsProjectileType(EProjectileType::Missile) &&
@@ -663,7 +663,7 @@ ServerEntitySnap CSnapshotService::BuildEntitySnap(const CEntity& entity, const 
     }
 
     if (const auto* mob = dynamic_cast<const CMobBase*>(&entity)) {
-        snap.rarity = static_cast<uint8_t>(mob->GetRarity());
+        snap.rarity = static_cast<uint8_t>(mob->NetworkRarity());
         if (mob->GetMobType() == EMobType::MechaCrab)
             snap.runtime_value = std::min(mob->GetFinalStats()->horizon, game_config::WorldUnits(650.f));
     }
@@ -694,26 +694,26 @@ ServerEntitySnap CSnapshotService::BuildEntitySnap(const CEntity& entity, const 
     }
     if (const auto* drop = dynamic_cast<const CDrop*>(&entity))
     {
-        snap.rarity = static_cast<uint8_t>(drop->GetRarity());
+        snap.rarity = static_cast<uint8_t>(drop->NetworkRarity());
         // 掉落物没有阵营语义，复用 team 字节携带花瓣子类型。
         snap.team = static_cast<uint8_t>(drop->GetType());
     }
-    if (const auto* petal = dynamic_cast<const CPetal*>(&entity)) snap.rarity = static_cast<uint8_t>(petal->m_rarity);
+    if (const auto* petal = dynamic_cast<const CPetal*>(&entity)) snap.rarity = static_cast<uint8_t>(petal->NetworkRarity());
     if (const auto* ritual = dynamic_cast<const CBloodSacrificeRitual*>(&entity))
-        snap.rarity = static_cast<uint8_t>(ritual->GetRarity());
+        snap.rarity = static_cast<uint8_t>(ritual->NetworkRarity());
     if (const auto* trap = dynamic_cast<const CTrapProjectile*>(&entity))
     {
-        snap.rarity = static_cast<uint8_t>(trap->GetRarity());
+        snap.rarity = static_cast<uint8_t>(trap->NetworkRarity());
     } else if (const auto* missile = dynamic_cast<const CDandelionMissile*>(&entity))
     {
-        snap.rarity = static_cast<uint8_t>(missile->GetRarity());
+        snap.rarity = static_cast<uint8_t>(missile->NetworkRarity());
         if (missile->IsAttachedToOwner()) snap.flags |= static_cast<uint16_t>(ServerEntityFlag::Attached);
     } else if (const auto* missile = dynamic_cast<const CMissile*>(&entity))
     {
         if (missile->IsAttachedToOwner()) snap.flags |= static_cast<uint16_t>(ServerEntityFlag::Attached);
         if (const auto* expansion = dynamic_cast<const CExpansionMissile*>(missile))
         {
-            snap.rarity = static_cast<std::uint8_t>(expansion->Rarity());
+            snap.rarity = static_cast<std::uint8_t>(expansion->NetworkRarity());
             if (expansion->Kind() == EExpansionMissileKind::HelWasp)
                 snap.runtime_value = static_cast<float>(expansion->MountSlot());
         }

@@ -169,16 +169,13 @@ export const codexMobOrder = [
   leafcutterSoldierType, titanType, fireflyType, magicFireflyType, fireflyLarvaType,
 ];
 
-// Exotic 与 Common 同阶，击杀数合并到 Common 列。
+// Exotic 不进入图鉴：既不显示独立列，也不把击杀数合并到 Common。
 export const codexRarityOrder = rarityDisplayOrder.filter(
   (rarity) => rarity !== rarityExotic,
 );
 
 export function codexKillCount(mobType, rarity) {
-  const count = state.codex.get(codexKey(mobType, rarity)) || 0;
-  if (rarity === rarityDisplayOrder[0])
-    return count + (state.codex.get(codexKey(mobType, rarityExotic)) || 0);
-  return count;
+  return state.codex.get(codexKey(mobType, rarity)) || 0;
 }
 
 export function codexMobDescription(mobType, rarity = 0) {
@@ -188,9 +185,9 @@ export function codexMobDescription(mobType, rarity = 0) {
   });
   const entry = mobPresentations.get(mobType);
   if (!entry) return description;
-  if (entry.key === 'nazar_beetle') return `${description} Guard: ${nazarGuardSeconds(rarity)}s. Super 0.5s; Eternal/Unique 1s; Primordial 3s. Ultra and below, and Exotic: disabled.`.trim();
+  if (entry.key === 'nazar_beetle') return `${description} Guard: ${nazarGuardSeconds(rarity)}s. Super 0.5s; Eternal/Unique 1s; Primordial 3s. Ultra and below: disabled.`.trim();
   const extra = entry.key === 'tomb' ? 'After death, leaves a decorative client-only tomb with no collision. ' : '';
-  return `${description} ${extra}Exotic can use all rarity skills; its normal stats are unchanged.`.trim();
+  return `${description} ${extra}`.trim();
 }
 
 export function codexKey(mobType, rarity) {

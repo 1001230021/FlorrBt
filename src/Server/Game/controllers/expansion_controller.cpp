@@ -1,4 +1,4 @@
-#include "expansion_controller.h"
+﻿#include "expansion_controller.h"
 #include "ranged_motion.h"
 #include "../entities/expansion_mobs.h"
 #include "../gameworld.h"
@@ -9,10 +9,12 @@
 
 namespace
 {
-bool Passive(EMobType type, ERarity rarity)
+bool Passive(EMobType type, const CMobBase* mob)
 {
+    if (!mob) return false;
     return type == EMobType::Moth || type == EMobType::Square ||
-        ((type == EMobType::Centipede || type == EMobType::DesertCentipede) && !SupportsMobSkillAtLeast(rarity, ERarity::Epic));
+        ((type == EMobType::Centipede || type == EMobType::DesertCentipede) &&
+         !mob->CanUseSkillTier(ERarity::Epic));
 }
 bool Neutral(EMobType type)
 {
@@ -94,7 +96,7 @@ void CExpansionController::OnTick(CMobBase* base, float dt)
         if (!target) { target = FindTargetCandidate(mob, mob->GetFinalStats()->horizon); SetTarget(target); }
         if (target && !m_bag_lost) m_flee_timer = std::max(m_flee_timer, .1f);
     }
-    if (Passive(type, mob->GetRarity()))
+    if (Passive(type, mob))
     {
         if (type == EMobType::Moth && TryAcquireBulbTarget(mob, mob->GetFinalStats()->horizon))
         { MoveTowardsWanderTarget(mob, dt); mob->SetCombatTarget(nullptr); return; }
@@ -115,7 +117,7 @@ void CExpansionController::OnTick(CMobBase* base, float dt)
             { ClearTarget(); mob->SetCombatTarget(nullptr); mob->MoveTowards(home->Pos(), dt, home->Radius()); return; }
         }
     const bool exhausted_scorpion = type == EMobType::Scorpion &&
-        !SupportsMobSkillAtLeast(mob->GetRarity(), ERarity::Legendary) && !mob->CanCastSkill(0);
+        !mob->CanUseSkillTier(ERarity::Legendary) && !mob->CanCastSkill(0);
     if (Ranged(type) && !exhausted_scorpion)
     {
         if (target && IsTargetUnavailable(mob, target, mob->GetFinalStats()->horizon, dt, m_target_los_check_timer))
@@ -135,7 +137,7 @@ void CExpansionController::OnTick(CMobBase* base, float dt)
 void CExpansionController::OnDamaged(CMobBase* mob, CEntity* attacker)
 {
     CNeutralMeleeController::OnDamaged(mob, attacker);
-    if (mob && Passive(mob->GetMobType(), mob->GetRarity())) m_flee_timer = 4.f;
+    if (mob && Passive(mob->GetMobType(), mob)) m_flee_timer = 4.f;
     if (auto* expansion = dynamic_cast<CExpansionMob*>(mob)) expansion->SetCombatTarget(ResolveTarget(mob));
 }
 void CExpansionController::OnActions(CMobBase* mob, float)

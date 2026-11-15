@@ -1,4 +1,4 @@
-#include "expansion_mobs.h"
+﻿#include "expansion_mobs.h"
 #include "../../../Shared/mob_skill_rules.h"
 #include "../../../Shared/mob_spawn_size.h"
 #include "../../../Shared/wasp_missile_geometry.h"
@@ -37,7 +37,7 @@ ERarity LowerRarity(ERarity rarity, int steps)
 {
     constexpr ERarity ranks[]{ERarity::Common, ERarity::Unusual, ERarity::Rare, ERarity::Epic,
         ERarity::Legendary, ERarity::Mythic, ERarity::Ultra, ERarity::Super, ERarity::Eternal, ERarity::Primordial};
-    return ranks[std::clamp(GetLevel(SkillProfileRarity(rarity)) - 1 - steps, 0, 9)];
+    return ranks[std::clamp(GetLevel(rarity) - 1 - steps, 0, 9)];
 }
 bool Alive(const CEntity* e) { return e && !e->IsDead() && !e->IsMarkedForDes(); }
 bool Wasp(EMobType t) { return t == EMobType::Wasp || t == EMobType::HelWasp || t == EMobType::MechaWasp; }
@@ -86,7 +86,7 @@ void SplitCentipede(CMobBase& root, int cut, CEntity* attacker)
         if (ref.index > cut)
             if (auto* body = ResolveMultiSegmentBody(root.GameWorld(), ref.entity_ref); Alive(body)) { promoted = body; break; }
     if (!promoted) return;
-    auto replacement = CreateMob(root.GetMobType(), root.GameWorld(), promoted->Pos(), root.GetRarity(), false, root.IsNaturallySpawned());
+    auto replacement = CreateMob(root.GetMobType(), root.GameWorld(), promoted->Pos(), root.NetworkRarity(), false, root.IsNaturallySpawned());
     auto* new_chain = replacement ? dynamic_cast<IMultiSegmentRootMob*>(replacement.get()) : nullptr;
     if (!new_chain) return;
     new_chain->SetSegmentAssemblyState(EMultiSegmentAssemblyState::Complete);
@@ -166,8 +166,9 @@ void CSummonEmergenceState::Tick(float dt)
 CExpansionMissile::CExpansionMissile(CGameWorld* world, Vec pos, float radius, Vec direction,
     float speed, float damage, float health, float lifetime, CEntity* owner, EExpansionMissileKind kind, ERarity rarity)
     : CMissile(world, pos, radius, direction, speed, damage, health, lifetime, owner),
-      m_kind(kind), m_rarity(rarity), m_direction(Unit(direction)), m_speed(speed)
+      m_kind(kind), m_direction(Unit(direction)), m_speed(speed)
 {
+    InitializeRarity(rarity);
     if (kind == EExpansionMissileKind::GhostPetal) m_decay_base_health = 0.f;
     BeginPresentation(EEntityAnimation::Attack, 0.f, Angle(m_direction), static_cast<std::uint8_t>(kind));
 }
@@ -176,16 +177,16 @@ bool CExpansionMissile::ApplyHit(CEntity* target)
     if(m_kind==EExpansionMissileKind::GhostPetal)
         if(const auto* owner=GetOwner())SetTeam(owner->Team());
     if (!Alive(target) || target == GetOwner() || CheckTeam(Team(), target->Team())) return false;
-    if (m_kind == EExpansionMissileKind::GhostPetal && !CanPerceiveGhost(target, m_rarity)) return false;
+    if (m_kind == EExpansionMissileKind::GhostPetal && !CanPerceiveGhost(target, GetRarity())) return false;
     if (!CMissile::ApplyHit(target)) return false;
     auto* mob = dynamic_cast<CMobBase*>(target);
     if (!mob || !Alive(mob)) return true;
     if (m_kind == EExpansionMissileKind::Scorpion)
-        mob->AddState(std::make_unique<CPoisonState>(mob, 40.f / 15.f, 15.f * Scale(m_rarity), m_rarity, GetOwner()));
+        mob->AddState(std::make_unique<CPoisonState>(mob, 40.f / 15.f, 15.f * Scale(GetRarity()), GetRarity(), GetOwner()));
     if (m_kind == EExpansionMissileKind::Mantis)
     {
         // 连续命中累加破甲并刷新十秒寿命；沿用统一负甲结算与快照字段。
-        mob->AddArmorBreak(4.f * Scale(m_rarity), 10.f);
+        mob->AddArmorBreak(4.f * Scale(GetRarity()), 10.f);
         mob->BeginPresentation(EEntityAnimation::Guard, .2f, mob->FacingAngle());
     }
     return true;
@@ -273,7 +274,7 @@ void CExpansionMissile::OnTickMotion(float dt)
 }
 void CExpansionMissile::CaptureExpansionSnapshot(CSnapshotWriter& w) const
 {
-    w.Field("expansion_kind", static_cast<int>(m_kind)); w.Field("expansion_rarity", static_cast<int>(m_rarity));
+    w.Field("expansion_kind", static_cast<int>(m_kind)); w.Field("expansion_rarity", static_cast<int>(GetRarity()));
     w.Field("flight_direction", m_direction); w.Field("flight_speed", m_speed); w.Field("flight_age", m_flight_age);
     w.Field("returning", m_returning); w.Field("orbit_index", m_orbit_index); PutHandle(w, "flight_target", m_target);
     w.Field("mount_angle", m_mount_angle); w.Field("attached", IsAttachedToOwner());
@@ -284,7 +285,7 @@ bool CExpansionMissile::RestoreExpansionSnapshot(const CSnapshotReader& r, std::
     const int kind = r.Int("expansion_kind", 0), rarity = r.Int("expansion_rarity", 0);
     if (kind < 0 || kind > static_cast<int>(EExpansionMissileKind::HelWasp) || !IsKnownRarity(static_cast<ERarity>(rarity)))
     { error = "Invalid expansion missile kind/rarity"; return false; }
-    m_kind = static_cast<EExpansionMissileKind>(kind); m_rarity = static_cast<ERarity>(rarity);
+    m_kind = static_cast<EExpansionMissileKind>(kind); InitializeRarity(static_cast<ERarity>(rarity));
     m_direction = r.Vector2("flight_direction", {1.f, 0.f});
     if (!std::isfinite(m_direction.x) || !std::isfinite(m_direction.y)) m_direction = {1.f, 0.f};
     m_direction = Unit(m_direction); m_speed = Safe(r.Float("flight_speed", 0.f));
@@ -345,9 +346,9 @@ std::uint8_t CExpansionMob::GetWindupSkillId() const { return m_phase == 1 ? sta
 int CExpansionMob::GetSkillCount() const
 {
     const auto t = GetMobType();
-    if (t == EMobType::MechaWasp) return SupportsMobSkillAtLeast(GetRarity(), ERarity::Super) ? 3 : 1;
-    if (Wasp(t)) return SupportsMobSkillAtLeast(GetRarity(), ERarity::Eternal) ? 4 :
-        SupportsMobSkillAtLeast(GetRarity(), ERarity::Super) ? 3 : 1;
+    if (t == EMobType::MechaWasp) return CanUseSkillTier(ERarity::Super) ? 3 : 1;
+    if (Wasp(t)) return CanUseSkillTier(ERarity::Eternal) ? 4 :
+        CanUseSkillTier(ERarity::Super) ? 3 : 1;
     return t == EMobType::Scorpion || t == EMobType::Mantis || t == EMobType::Shell ||
         t == EMobType::HelBeetle || t == EMobType::HelSpider || t == EMobType::MechaSpider || t == EMobType::Leech ? 1 : 0;
 }
@@ -357,9 +358,9 @@ bool CExpansionMob::CanCastSkill(int index) const
     if (index > 0) return m_special_cooldown <= 0.f;
     if (m_cooldown > 0.f || m_missiles_suppressed) return false;
     if(MountedShooter(GetMobType()) && m_mount_reload>0.f) return false;
-    if (GetMobType() == EMobType::Scorpion && m_shots > 0 && !SupportsMobSkillAtLeast(GetRarity(), ERarity::Legendary)) return false;
+    if (GetMobType() == EMobType::Scorpion && m_shots > 0 && !CanUseSkillTier(ERarity::Legendary)) return false;
     if ((GetMobType() == EMobType::HelSpider || GetMobType() == EMobType::MechaSpider) &&
-        !SupportsMobSkillAtLeast(GetRarity(), ERarity::Super)) return false;
+        !CanUseSkillTier(ERarity::Super)) return false;
     return true;
 }
 bool CExpansionMob::TryAttack(CEntity* target)
@@ -420,7 +421,7 @@ bool CExpansionMob::TryCastSkill(int index, CEntity* target)
         GameWorld()->InsertEntity(std::move(marker));
     }
     if (const auto* mob = dynamic_cast<CMobBase*>(target); mob &&
-        (GetMobType() == EMobType::Scorpion || SupportsMobSkillAtLeast(GetRarity(), ERarity::Mythic)))
+        (GetMobType() == EMobType::Scorpion || CanUseSkillTier(ERarity::Mythic)))
         m_aim = Unit(target->Pos() + mob->m_vel * (Length(target->Pos() - Pos()) / std::max(1.f, game_config::mob_hornet_missile_speed)) - Pos());
     m_phase = 1;
     m_phase_timer = GetMobType() == EMobType::HelBeetle ? 1.f :
@@ -503,7 +504,7 @@ void CExpansionMob::StartDying()
     if (m_death_triggered || HasState<CUndeadState>()) return;
     m_death_triggered = true;
     CancelDestroy(); Health() = std::max(1.f, Health());
-    const float duration = GetBandageUndeadDuration(SkillProfileRarity(GetRarity()));
+    const float duration = GetBandageUndeadDuration(GetRarity());
     AddState(std::make_unique<CUndeadState>(this, duration, GetRarity(), -1), EStateApplyTiming::DamageProtection);
     BeginPresentation(EEntityAnimation::DeathLock, duration, FacingAngle());
 }
@@ -654,7 +655,7 @@ void CExpansionMob::TickMountedMissiles(float dt)
         m_mounted_missiles[slot] = {};
     }
     if (m_mount_reload > 0.f || m_missiles_suppressed) return;
-    if(GetMobType()==EMobType::Scorpion && m_shots>0 && !SupportsMobSkillAtLeast(GetRarity(),ERarity::Legendary)) return;
+    if(GetMobType()==EMobType::Scorpion && m_shots>0 && !CanUseSkillTier(ERarity::Legendary)) return;
     for (std::size_t slot = 0; slot < mounts.size(); ++slot)
     {
         if (Alive(GameWorld()->ResolveEntity(m_mounted_missiles[slot]))) continue;
@@ -790,13 +791,13 @@ void CExpansionMob::TickSummons(float dt)
     }
     if (t == EMobType::Garbage && m_spawn_timer <= 0.f)
     {
-        const bool boss = SupportsMobSkillAtLeast(GetRarity(), ERarity::Super) && CombatTarget();
+        const bool boss = CanUseSkillTier(ERarity::Super) && CombatTarget();
         m_spawn_timer = boss ? 1.f : 10.f;
         // 资料未确认首领召唤数量上限，沿用世界实体容量限制。
         if (boss || m_children.size() < 4)
         { SpawnChild(EMobType::Fly, boss ? ERarity::Ultra : GetRarity()); BeginPresentation(EEntityAnimation::Summon, .3f, FacingAngle()); }
     }
-    if (t == EMobType::Bush && SupportsMobSkillAtLeast(GetRarity(), ERarity::Super) && CombatTarget() && m_spawn_timer <= 0.f)
+    if (t == EMobType::Bush && CanUseSkillTier(ERarity::Super) && CombatTarget() && m_spawn_timer <= 0.f)
     {
         m_spawn_timer = 12.f;
         constexpr EMobType types[]{EMobType::Mantis, EMobType::Leafbug, EMobType::Firefly, EMobType::SoldierTermite};
@@ -1024,7 +1025,7 @@ void CExpansionMob::OnTickActions(float dt)
     { Health() -= GetFinalStats()->max_health * dt / 120.f; if (Health() <= 0.f) MarkForDestroy(EEntityRemovalReason::Defeated); }
     if (t == EMobType::Leech) TickLeech(dt);
     if ((t == EMobType::HelSpider || t == EMobType::MechaSpider) && CombatTarget() &&
-        SupportsMobSkillAtLeast(GetRarity(), ERarity::Legendary))
+        CanUseSkillTier(ERarity::Legendary))
     {
         m_burrow_timer -= dt;
         if (m_burrow_timer <= 0.f) { m_burrow_timer = std::max(.1f, game_config::mob_spider_web_interval); SpawnWeb(Radius()); }
@@ -1150,7 +1151,7 @@ std::unique_ptr<CMobBase> CreateDyingBandageBeetle(CGameWorld& world, Vec pos, E
     if (auto* entity = world.ResolveEntity(owner)) mob->SetTeam(entity->Team());
     mob->Health() = 1.f;
     mob->AddTag(EEntityTag::NoDefeatRewards);
-    const float duration = GetBandageUndeadDuration(SkillProfileRarity(rarity));
+    const float duration = GetBandageUndeadDuration(rarity);
     mob->AddState(std::make_unique<CUndeadState>(mob.get(), duration, rarity, -1), EStateApplyTiming::DamageProtection);
     mob->BeginPresentation(EEntityAnimation::DeathLock, duration, mob->FacingAngle());
     if (owner.IsValid())

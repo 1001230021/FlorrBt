@@ -1,4 +1,4 @@
-#include "test_framework.h"
+﻿#include "test_framework.h"
 #include "Shared/entity_presentation.h"
 #include "Shared/mob_skill_rules.h"
 #include "Shared/mob_type.h"
@@ -25,7 +25,7 @@ TEST(ExoticUnlocksSkillsWithoutEnablingNazarGuard)
     for (auto minimum : {ERarity::Common, ERarity::Super, ERarity::Eternal, ERarity::Unique, ERarity::Primordial})
         CHECK(SupportsMobSkillAtLeast(ERarity::Exotic, minimum));
     CHECK(!SupportsMobSkillAtLeast(ERarity::Ultra, ERarity::Super));
-    CHECK(SkillProfileRarity(ERarity::Exotic) == ERarity::Primordial);
+
     CHECK(NazarBeetleGuardSeconds(ERarity::Exotic) == 0.f);
     CHECK(NazarBeetleGuardSeconds(ERarity::Ultra) == 0.f);
     CHECK(NazarBeetleGuardSeconds(ERarity::Super) == .5f);

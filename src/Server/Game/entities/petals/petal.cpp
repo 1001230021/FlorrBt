@@ -120,13 +120,27 @@ CPetal::CPetal(float r, CFlower* owner, int slot, SPetalStats petal_stats, EPeta
     Health() = petal_stats.health;
 }
 
+void CPetal::OnRarityChanged(ERarity, ERarity current)
+{
+    const CPetalPrototype* prototype = FindPetalPrototype(GetPetalType());
+    if (!prototype || !prototype->m_p_behavior) return;
+    SPetalStats stats = prototype->m_p_behavior->GetPetalStats(current);
+    NormalizePetalStatsPerCopy(stats);
+    stats.radius *= game_config::default_petal_collision_radius_multiplier;
+    m_base_petal_stats = stats;
+    m_final_petal_stats = stats;
+    Radius() = stats.radius;
+    Health() = stats.health;
+    Mass() = stats.mass;
+}
+
 void CPetal::NotifyCleared()
 {
     if (m_clear_notified) return;
     m_clear_notified = true;
     auto* flower = dynamic_cast<CFlower*>(GetOwner());
     const auto* proto = FindPetalPrototype(GetPetalType());
-    if (proto && proto->m_p_behavior) proto->m_p_behavior->OnPetalCleared(this, m_rarity, flower);
+    if (proto && proto->m_p_behavior) proto->m_p_behavior->OnPetalCleared(this, GetRarity(), flower);
 }
 
 void CPetal::RefreshOrbitAnchor(CFlower* flower)

@@ -452,7 +452,7 @@ void CFlower::NotifyKilledEntity(CEntity* target)
         for (auto* petal : slot.m_p_petals) if (petal && !petal->IsMarkedForDes() && !petal->IsDead()) petals.push_back(petal);
     for (auto* petal : petals)
         if (const auto* proto = FindPetalPrototype(petal->GetPetalType()); proto && proto->m_p_behavior && !petal->IsMarkedForDes())
-            proto->m_p_behavior->OnFlowerKilledEntity(petal, petal->m_rarity, this, target);
+            proto->m_p_behavior->OnFlowerKilledEntity(petal, petal->GetRarity(), this, target);
 }
 
 void CFlower::OnTakeDamage(float dmg, CEntity* attacker, EDamageType damage_type)
@@ -473,7 +473,7 @@ void CFlower::OnTakeDamage(float dmg, CEntity* attacker, EDamageType damage_type
     const auto apply_stage = [&](EPetalDamageStage stage, float& amount) {
         for (const auto& hook : hooks)
             if (amount > 0.f && !hook.petal->IsMarkedForDes() && hook.behavior->GetFlowerDamageStage() == stage)
-                hook.behavior->OnFlowerTakeDamage(hook.petal, hook.petal->m_rarity, this, amount, damage_type, attacker);
+                hook.behavior->OnFlowerTakeDamage(hook.petal, hook.petal->GetRarity(), this, amount, damage_type, attacker);
         if (!std::isfinite(amount)) amount = 0.f;
     };
     bool armor_paid = m_applying_deferred_damage;

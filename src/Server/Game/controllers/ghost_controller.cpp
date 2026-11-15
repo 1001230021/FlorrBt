@@ -13,7 +13,7 @@ void CGhostController::OnTick(CMobBase* base, float dt)
         return !target || !CanPerceiveGhost(target, ghost->GetRarity()) || IsTargetUnavailable(ghost, target, range, dt, timer);
     };
     CEntity* target = ResolveTarget(ghost);
-    if (!m_retaliating || !SupportsMobSkillAtLeast(ghost->GetRarity(), ERarity::Epic) || unavailable(target, m_target_los_check_timer))
+    if (!m_retaliating || !ghost->CanUseSkillTier(ERarity::Epic) || unavailable(target, m_target_los_check_timer))
     { ClearTarget(); target = nullptr; m_retaliating = false; }
     if (target)
         ghost->MoveTowards(target->Pos(), dt, target->Radius());
@@ -44,7 +44,7 @@ void CGhostController::OnDamaged(CMobBase* mob, CEntity* attacker)
         CheckTeam(mob->Team(), attacker->Team()) || !CanPerceiveGhost(attacker, mob->GetRarity())) return;
     CNeutralMeleeController::OnDamaged(mob, attacker);
     if (CEntity* target = ResolveTarget(mob)) m_threat = target->GetHandle();
-    m_retaliating = SupportsMobSkillAtLeast(mob->GetRarity(), ERarity::Epic) && ResolveTarget(mob);
+    m_retaliating = mob->CanUseSkillTier(ERarity::Epic) && ResolveTarget(mob);
     if (!m_retaliating) ClearTarget();
     if (auto* ghost = dynamic_cast<CGhostFlower*>(mob))
     { ghost->SetAttacking(m_retaliating); ghost->SetDefending(!m_retaliating); }

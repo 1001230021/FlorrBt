@@ -188,8 +188,9 @@ CDandelionMissile::CDandelionMissile(CGameWorld* world, florrbt::Vector2f pos, f
     : CMissile(world, pos, radius, { std::cos(attach_angle), std::sin(attach_angle) }, 0.f, damage, health, lifetime,
                owner,
                MakeProjectileEntityType(EProjectileType::Missile, server_dandelion_missile_entity_type)),
-      m_attach_angle(attach_angle), m_rarity(rarity)
+      m_attach_angle(attach_angle)
 {
+    InitializeRarity(rarity);
 }
 
 florrbt::Vector2f CDandelionMissile::AttachedDirection(const CEntity& owner) const
@@ -258,8 +259,9 @@ CTrapProjectile::CTrapProjectile(CGameWorld* world, florrbt::Vector2f pos, float
                                  float deceleration_time, ERarity rarity, CEntity* owner)
     : CPollenProjectile(world, pos, radius, damage, health, lifetime, mass, owner,
                         MakeProjectileEntityType(EProjectileType::Trap, server_trap_projectile_entity_type)),
-      m_deceleration_time(std::max(0.f, deceleration_time)), m_rarity(rarity)
+      m_deceleration_time(std::max(0.f, deceleration_time))
 {
+    InitializeRarity(rarity);
     m_decay_health_over_lifetime = false;
     const float length = Length(direction);
     if (length > game_config::entity_collision_epsilon)

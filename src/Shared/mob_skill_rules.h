@@ -1,16 +1,11 @@
 #pragma once
 #include "rarity.h"
 
-// 技能资格与属性倍率分开；Exotic保留自身数值，但可以使用各档位技能。
+// 技能资格与数值品质分开：Exotic 实体可以解锁各档位技能，但实体自身只持有实际品质。
 inline bool SupportsMobSkillAtLeast(ERarity rarity, ERarity minimum)
 {
     return IsKnownRarity(rarity) && IsKnownRarity(minimum) &&
            (rarity == ERarity::Exotic || GetRaritySortRank(rarity) >= GetRaritySortRank(minimum));
-}
-
-inline ERarity SkillProfileRarity(ERarity rarity)
-{
-    return rarity == ERarity::Exotic ? ERarity::Primordial : rarity;
 }
 
 // 邪眼甲虫的减伤不是通用技能继承项；Exotic明确不启用。

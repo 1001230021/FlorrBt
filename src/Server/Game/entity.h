@@ -1,5 +1,6 @@
 #pragma once
 #include "../../Shared/shared.h"
+#include "../../Shared/rarity.h"
 #include "../../Shared/math_types.h"
 #include "../../Shared/terrain_rules.h"
 #include "../../Shared/source_effects.h"
@@ -88,14 +89,69 @@ enum class EEntityTickMode : std::uint8_t
     PlayerVisible,
 };
 
+// Exotic 只是实体上的修饰标记：实体始终持有一个用于全部计算的真实品质。
+struct SEntityRarity
+{
+    ERarity actual = ERarity::Null;
+    bool exotic = false;
+};
+
+inline SEntityRarity ResolveEntityRarity(ERarity requested, ERarity actual_if_exotic = ERarity::Common)
+{
+    if (requested == ERarity::Exotic)
+        return {actual_if_exotic == ERarity::Exotic ? ERarity::Common : actual_if_exotic, true};
+    return {requested, false};
+}
+
 class CEntity
 {
   public:
-    CEntity(CGameWorld* pworld, float x, float y, float r, SEntityTypeInfo entity_type)
+    CEntity(CGameWorld* pworld, float x, float y, float r, SEntityTypeInfo entity_type,
+            ERarity requested_rarity = ERarity::Null)
         : m_p_game_world(pworld), m_entity_type(entity_type), m_pos(x, y), m_prev_pos(x, y), m_radius(r)
     {
+        InitializeRarity(requested_rarity);
     }
     virtual ~CEntity() = default;
+
+    // 实际品质：所有数值、内容表、掉落与图鉴都使用它；永远是真实品质而不是 Exotic。
+    virtual ERarity GetRarity() const { return m_rarity; }
+    ERarity Rarity() const { return m_rarity; }
+    bool IsExotic() const { return m_exotic; }
+    // 线上展示品质：Exotic 实体仍然按 Exotic 发给客户端。
+    ERarity NetworkRarity() const { return m_exotic ? ERarity::Exotic : m_rarity; }
+
+    // 创建时赋值，不触发重建回调。
+    void InitializeRarity(ERarity requested)
+    {
+        const SEntityRarity resolved = ResolveEntityRarity(requested);
+        m_rarity = resolved.actual;
+        m_exotic = resolved.exotic;
+    }
+
+    // 生命周期中修改品质；派生类通过 OnRarityChanged 重建属性。
+    void SetRarity(ERarity requested)
+    {
+        const SEntityRarity resolved = ResolveEntityRarity(requested);
+        if (resolved.actual == m_rarity && resolved.exotic == m_exotic) return;
+        const ERarity previous = m_rarity;
+        m_rarity = resolved.actual;
+        m_exotic = resolved.exotic;
+        OnRarityChanged(previous, m_rarity);
+    }
+
+    // 显式指定 Exotic 的实际品质（运行时使用），并保留 Exotic 标记。
+    void SetExoticRarity(ERarity actual)
+    {
+        if (actual == ERarity::Exotic || actual == ERarity::Null) actual = ERarity::Common;
+        if (actual == m_rarity && m_exotic) return;
+        const ERarity previous = m_rarity;
+        m_rarity = actual;
+        m_exotic = true;
+        OnRarityChanged(previous, m_rarity);
+    }
+
+    void MarkExotic(bool exotic = true) { m_exotic = exotic; }
 
     CGameWorld* GameWorld() const { return m_p_game_world; }
     SEntityHandle GetHandle() const;
@@ -219,6 +275,8 @@ class CEntity
 
   protected:
     void SetNetworkType(std::uint8_t network_type) { m_entity_type.network_type = network_type; }
+    // 派生类在品质变化后重建自身属性；默认忽略。
+    virtual void OnRarityChanged(ERarity, ERarity) {}
 
   private:
     friend class CGameWorld;
@@ -268,6 +326,8 @@ class CEntity
     float m_facing_angle = 0.f;
     bool m_has_facing = false;
     SEntityStats m_entity_stats;
+    ERarity m_rarity = ERarity::Null;
+    bool m_exotic = false;
 };
 
 bool CanDealDamageToTarget(const CEntity* source, const CEntity* target);

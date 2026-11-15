@@ -480,17 +480,20 @@ void COpenRewardService::OnMobDefeated(CGameWorld& world, CMobBase& mob)
             continue;
         }
 
-        // 参与掉落抽取即计入图鉴击杀，不要求最终拾取。
+        // 参与掉落抽取即计入图鉴击杀，不要求最终拾取；Exotic 实体完全不计入图鉴。
         const uint8_t mob_type = static_cast<uint8_t>(mob.GetMobType());
         const uint8_t mob_rarity = static_cast<uint8_t>(mob.GetRarity());
-        lootable.player->RecordCodexKill(mob_type, mob_rarity);
-        if (CGameContext* context = world.GameContext())
+        if (!mob.IsExotic())
         {
-            const auto& codex = lootable.player->GetCodex();
-            const uint32_t key = (static_cast<uint32_t>(mob_type) << 8) | static_cast<uint32_t>(mob_rarity);
-            const auto count_it = codex.find(key);
-            if (count_it != codex.end())
-                context->PlayerUpdates().SendCodexDelta(*lootable.player, mob_type, mob_rarity, count_it->second);
+            lootable.player->RecordCodexKill(mob_type, mob_rarity);
+            if (CGameContext* context = world.GameContext())
+            {
+                const auto& codex = lootable.player->GetCodex();
+                const uint32_t key = (static_cast<uint32_t>(mob_type) << 8) | static_cast<uint32_t>(mob_rarity);
+                const auto count_it = codex.find(key);
+                if (count_it != codex.end())
+                    context->PlayerUpdates().SendCodexDelta(*lootable.player, mob_type, mob_rarity, count_it->second);
+            }
         }
 
         // 重复抽取结束后，按玩家分别合并 Unique 奖励，再生成实体。

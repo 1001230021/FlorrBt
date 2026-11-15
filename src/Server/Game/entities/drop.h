@@ -29,7 +29,7 @@ class CDrop : public CEntity
     bool IsInertiaActive() const { return m_inertia_active; }
 
     PetalType GetType() const { return m_type; }
-    ERarity GetRarity() const { return m_rarity; }
+    ERarity GetRarity() const override { return CEntity::GetRarity(); }
     int GetOwnerId() const { return m_owner_id; }
     const std::string& GetOwnerAccount() const { return m_owner_account; }
     const std::string& GetOwnerInventoryAccount() const { return m_owner_inventory_account; }

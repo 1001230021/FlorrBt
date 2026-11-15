@@ -47,7 +47,7 @@ class CExpansionMissile final : public CMissile
     bool RestoreExpansionSnapshot(const CSnapshotReader& reader, std::string& error);
     void RemapTransferredReferences(TEntityHandleRemap mapping) noexcept override;
     EExpansionMissileKind Kind() const { return m_kind; }
-    ERarity Rarity() const { return m_rarity; }
+    ERarity Rarity() const { return CEntity::GetRarity(); }
     void Recall() { m_returning = true; }
     void SetOrbitIndex(int index) { m_orbit_index = index; }
     void SetMountAngle(float angle) { m_mount_angle = angle; }

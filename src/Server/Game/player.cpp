@@ -937,6 +937,8 @@ void CPlayer::Authenticate(const std::string& account_name)
 
 void CPlayer::RecordCodexKill(uint8_t mob_type, uint8_t rarity)
 {
+    // Exotic 不进入图鉴；即使调用方传入旧稀有度也直接忽略。
+    if (static_cast<ERarity>(rarity) == ERarity::Exotic) return;
     if (!m_authenticated || mob_type == 0 || rarity == 0) return;
     const uint32_t key = (static_cast<uint32_t>(mob_type) << 8) | static_cast<uint32_t>(rarity);
     auto it = m_codex.find(key);

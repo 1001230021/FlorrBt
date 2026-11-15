@@ -1,4 +1,4 @@
-// Exercise the actual codex view with fake DOM/dependencies; no browser or
+﻿// Exercise the actual codex view with fake DOM/dependencies; no browser or
 // app bootstrap. The existing UI module still belongs to a legacy cycle.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -64,8 +64,8 @@ assert.equal(dom.codexGrid.scrollTop, 90);
 assert.equal(cell.querySelector(".petal-count").textContent, "x4");
 assert.equal(scrollbar.parentElement, dom.codexGrid);
 state.codex.set(codex.codexKey(mob, ids.rarityExotic), 3);
-assert.equal(codex.codexKillCount(mob, common), 7);
-assert.equal(codex.codexKillCount(mob, ids.rarityExotic), 3, "exotic queries must not double themselves");
+assert.equal(codex.codexKillCount(mob, common), 4, 'exotic kills are not merged into common');
+assert.equal(codex.codexKillCount(mob, ids.rarityExotic), 3, 'exotic remains queryable but is not a codex column');
 // Add and remove a whole row, not only a count: reordering must preserve
 // both existing cards and the overlay scrollbar alongside the grid cells.
 const otherKey = codex.codexKey(ids.beeType, common);

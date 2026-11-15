@@ -1138,7 +1138,8 @@ TEST(MobInfoNetworkRequiresUnlockAndHandlesFragmentedRequests)
     CHECK(messages[0].type == ServerMessage::Type::MobInfo);
     CHECK(!json_is_true(json_object_get(payload.get(), "available")));
     CHECK(!json_object_get(payload.get(), "stats"));
-    player->LoadCodex({{type, static_cast<uint8_t>(ERarity::Exotic), 1}});
+    // Exotic 不进入图鉴：必须由同列实际击杀解锁。
+    player->LoadCodex({{type, static_cast<uint8_t>(ERarity::Common), 1}});
     const auto before = fixture.World().GetEntityCount();
     player->m_send_buffer.clear(); player->m_send_offset = 0;
     CServerTestAccess::SendMobInfo(fixture, *player, request);
@@ -1864,7 +1865,7 @@ TEST(PetalFrameDriverDoesNotDoubleAdvanceAfterDetachingAndNewCopiesWait)
     {
         int ticks = 0;
         CDetachingPetal(CFlower& owner, const SPetalStats& stats) : CPetal(stats.radius, &owner, 0, stats, EPetalType::Basic)
-        { m_rarity = ERarity::Common; }
+        { InitializeRarity(ERarity::Common); }
         void OnTickActions(float dt) override
         {
             ++ticks; CPetal::OnTickActions(dt);
@@ -4917,16 +4918,19 @@ TEST(ExpansionHotReloadPreservesDerivedPetalsDebtsChargesAndDamageAttribution)
     auto petal = FindPetalPrototype(EPetalType::Sponge)->m_factory(flower, 0, ERarity::Rare);
     auto* expansion = dynamic_cast<CExpansionPetal*>(petal.get());
     CHECK(expansion); if (!expansion) return;
-    expansion->m_rarity = ERarity::Rare; expansion->m_copy_index = 0;
+    expansion->InitializeRarity(ERarity::Rare); expansion->m_copy_index = 0;
     expansion->slot_epoch = 123; expansion->initialized = true;
     expansion->debts.push_back({12.f, 2.f, EDamageType::Lighting, flower->GetHandle(), false});
     const auto petal_ref = world.InsertEntity(std::move(petal))->GetHandle();
     flower->GetSlots()[0].m_p_petals.assign(1, expansion);
     auto bonus = std::make_unique<CExpansionPetal>(10.f, flower, -1,
         FindPetalPrototype(EPetalType::Basic)->m_p_behavior->GetPetalStats(ERarity::Common), EPetalType::Basic);
-    bonus->m_rarity = ERarity::Common; bonus->damage_owner_ref = flower->GetHandle();
+    bonus->InitializeRarity(ERarity::Common); bonus->damage_owner_ref = flower->GetHandle();
     const auto bonus_ref = world.InsertEntity(std::move(bonus))->GetHandle();
     auto* target = Spawn(world, EMobType::Beetle);
+    auto* exotic_target = Spawn(world, EMobType::Beetle, ERarity::Exotic);
+    const auto exotic_ref = exotic_target->GetHandle();
+    CHECK(exotic_target->GetRarity() == ERarity::Common && exotic_target->IsExotic());
     target->AddState(std::make_unique<CBurArmorState>(target, 6.f, ERarity::Rare, 2.f));
     target->ApplyArmorBreak(4.f, 7.f);
     target->RestoreDamageAttribution(flower->GetHandle(), false);
@@ -4959,6 +4963,8 @@ TEST(ExpansionHotReloadPreservesDerivedPetalsDebtsChargesAndDamageAttribution)
     CHECK(restored_target->LastDamageSource() == restored_flower->GetHandle());
     auto* restored_missile = dynamic_cast<CExpansionMissile*>(restored_world->ResolveEntity(missile_ref));
     CHECK(restored_missile && restored_missile->Kind() == EExpansionMissileKind::Homing);
+    auto* restored_exotic = dynamic_cast<CMobBase*>(restored_world->ResolveEntity(exotic_ref));
+    CHECK(restored_exotic && restored_exotic->GetRarity() == ERarity::Common && restored_exotic->IsExotic());
 }
 
 TEST(TermiteMoundMountPreservesAffiliationInventoryAndHotReloadThenReturnsPlayers)
@@ -5642,7 +5648,7 @@ TEST(OwnedPetalSnapshotFlagIsRecipientScopedEvenWithinOneSharedBuildBatch)
     CHECK(first_flower && second_flower); if (!first_flower || !second_flower) return;
     auto make_petal = [&](CFlower* owner, bool detached) {
         auto petal = FindPetalPrototype(EPetalType::Basic)->m_factory(owner, 0, ERarity::Common);
-        petal->m_rarity = ERarity::Common; petal->m_detach_from_slot = detached;
+        petal->InitializeRarity(ERarity::Common); petal->m_detach_from_slot = detached;
         return world.InsertEntity(std::move(petal))->Id();
     };
     const auto first_id = make_petal(first_flower, false), second_id = make_petal(second_flower, false);
@@ -5809,4 +5815,14 @@ TEST(StartMenuNetworkAccountOnlyReconnectReusesSamePlayerScopeAndSession)
         CheckMenuCheckpointStack(*player, 0);
         world.FlushEntityRemovals(); CHECK(!world.ResolveEntity(body));
     }
+}
+
+TEST(CodexIgnoresExoticKills)
+{
+    CServerTestAccess fixture; auto& world = fixture.World(); auto* player = fixture.Player(world);
+    const auto before = player->GetCodex().size();
+    player->RecordCodexKill(static_cast<uint8_t>(EMobType::Beetle), static_cast<uint8_t>(ERarity::Exotic));
+    CHECK(player->GetCodex().size() == before);
+    player->RecordCodexKill(static_cast<uint8_t>(EMobType::Beetle), static_cast<uint8_t>(ERarity::Common));
+    CHECK(player->GetCodex().size() == before + 1);
 }

@@ -923,7 +923,7 @@ float CalculatePetalContactDamage(CPetal* petal, CEntity* target)
 
     float damage = petal->m_final_petal_stats.damage;
     const CPetalPrototype* proto = FindPetalPrototype(petal->GetPetalType());
-    if (proto && proto->m_p_behavior) proto->m_p_behavior->OnPetalHit(petal, petal->m_rarity, target, damage);
+    if (proto && proto->m_p_behavior) proto->m_p_behavior->OnPetalHit(petal, petal->GetRarity(), target, damage);
     return damage;
 }
 
@@ -946,7 +946,7 @@ void DealPetalContact(CPetal* petal, CEntity* target, float damage)
     const float applied = std::clamp(before - target->Health(), 0.f, std::max(0.f, before));
     if (applied > 0.f && proto && proto->m_p_behavior)
         if (auto* flower = dynamic_cast<CFlower*>(petal->GetOwner()))
-            proto->m_p_behavior->OnPetalDamageDealt(petal, petal->m_rarity, flower, target, applied, kind);
+            proto->m_p_behavior->OnPetalDamageDealt(petal, petal->GetRarity(), flower, target, applied, kind);
 }
 
 void ApplyPetalMobContact(CPetal* petal, CMobBase* mob, float dt)
@@ -3840,7 +3840,7 @@ float DefaultMagicLightningBoostReader(const CEntity& entity)
         else if (petal->GetPetalType() == EPetalType::Battery)
             damage = std::max(0.f, game_config::default_battery_base_damage) *
                      std::pow(std::max(0.f, game_config::default_petal_pow),
-                              static_cast<float>(std::max(1, GetLevel(petal->m_rarity)) - 1));
+                              static_cast<float>(std::max(1, GetLevel(petal->GetRarity())) - 1));
     }
 
     if (!std::isfinite(damage) || damage <= 0.f) return 0.f;
@@ -3851,11 +3851,11 @@ ERarity ResolveMagicLightningSourceRarity(const CEntity& origin, const CEntity* 
 {
     // 魔法闪电优先使用发起花瓣自身稀有度，宿主仅作通用回退来源。
     if (const auto* mob = dynamic_cast<const CMobBase*>(&origin)) return mob->GetRarity();
-    if (const auto* petal = dynamic_cast<const CPetal*>(&origin)) return petal->m_rarity;
+    if (const auto* petal = dynamic_cast<const CPetal*>(&origin)) return petal->GetRarity();
     if (owner)
     {
         if (const auto* mob = dynamic_cast<const CMobBase*>(owner)) return mob->GetRarity();
-        if (const auto* petal = dynamic_cast<const CPetal*>(owner)) return petal->m_rarity;
+        if (const auto* petal = dynamic_cast<const CPetal*>(owner)) return petal->GetRarity();
     }
     return ERarity::Null;
 }
@@ -3878,7 +3878,7 @@ float LimitMagicLightningBoostToSourceRarity(const CEntity& target, float value,
 
     ERarity target_rarity = ERarity::Null;
     if (const auto* mob = dynamic_cast<const CMobBase*>(&target)) target_rarity = mob->GetRarity();
-    else if (const auto* petal = dynamic_cast<const CPetal*>(&target)) target_rarity = petal->m_rarity;
+    else if (const auto* petal = dynamic_cast<const CPetal*>(&target)) target_rarity = petal->GetRarity();
 
     if (target_rarity == ERarity::Null ||
         GetRaritySortRank(target_rarity) <= GetRaritySortRank(source_rarity))

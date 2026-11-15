@@ -124,6 +124,7 @@ class CPetal : public CProjectile
     CEntity* GetOrbitAnchor() const;
 
     void OnTakeDamage(float dmg, CEntity* attacker, EDamageType damage_type) override;
+    void OnRarityChanged(ERarity previous, ERarity current) override;
     const SEntityStats& GetEntityStats() const override { return m_final_petal_stats; }
     EPetalType GetPetalType() const { return m_petal_type; }
     void SetPetalType(EPetalType type)
@@ -140,7 +141,6 @@ class CPetal : public CProjectile
 
     SPetalStats m_base_petal_stats;
     SPetalStats m_final_petal_stats;
-    ERarity m_rarity = ERarity::Null;
     EPetalType m_petal_type = EPetalType::None;
     int m_max_slot_num = 0;
     int m_copy_index = 0;
@@ -420,11 +420,14 @@ template <typename TPetal> bool RegisterPetalPrototype(EPetalType type, CPetalPr
     raw_ptr->m_factory = [raw_ptr](CFlower* flower, int slot, ERarity rarity) -> std::unique_ptr<CPetal> {
         if (!flower || !raw_ptr->m_p_behavior) return nullptr;
 
-        SPetalStats petal_stats = raw_ptr->m_p_behavior->GetPetalStats(rarity);
+        // Exotic 在创建边界解析为实际品质；花瓣属性按实际品质计算。
+        const SEntityRarity resolved = ResolveEntityRarity(rarity);
+        SPetalStats petal_stats = raw_ptr->m_p_behavior->GetPetalStats(resolved.actual);
         NormalizePetalStatsPerCopy(petal_stats);
         petal_stats.radius *= game_config::default_petal_collision_radius_multiplier;
         auto petal = std::make_unique<TPetal>(petal_stats.radius, flower, slot, petal_stats, raw_ptr->m_type);
-        petal->m_rarity = rarity;
+        petal->InitializeRarity(resolved.actual);
+        petal->MarkExotic(resolved.exotic);
         petal->m_slot_index = slot;
         petal->SetTeam(flower->Team());
         return petal;

@@ -74,8 +74,8 @@ bool Selected(const CPetal* p, const CFlower* flower)
         for (const auto* other : slot.m_p_petals)
         {
             if (!other || other->GetPetalType() != p->GetPetalType() || other->IsMarkedForDes() || other->IsDead()) continue;
-            if (!best || GetRaritySortRank(other->m_rarity) > GetRaritySortRank(best->m_rarity) ||
-                (other->m_rarity == best->m_rarity && other->m_slot_index > best->m_slot_index)) best = other;
+            if (!best || GetRaritySortRank(other->GetRarity()) > GetRaritySortRank(best->GetRarity()) ||
+                (other->GetRarity() == best->GetRarity() && other->m_slot_index > best->m_slot_index)) best = other;
         }
     }
     return p == best;
@@ -98,7 +98,7 @@ float MonsteraStrength(const CExpansionPetal& plant, const CFlower& owner, florr
     if (!(range > 0.f)) return 0.f;
     const auto* stats = owner.GetFinalStats();
     // 与普通治疗花瓣一致：施放者治疗/回复倍率各一次，受疗倍率在最终结算时应用。
-    return 1.4f * HealScale(plant.m_rarity) * std::max(0.f, 1.f - Distance(target, plant.Pos()) / range) *
+    return 1.4f * HealScale(plant.GetRarity()) * std::max(0.f, 1.f - Distance(target, plant.Pos()) / range) *
            std::max(0.f, stats->petal_medicine_multiplier) * std::max(0.f, stats->recovery_multiplier);
 }
 
@@ -502,7 +502,7 @@ void CExpansionBehavior::OnPetalCleared(CPetal* raw, ERarity, CFlower* f)
             CCombatEventScope event(&f->GameWorld()->CombatEvents());
             f->MarkFinalStatsDirty();
             f->GameWorld()->CombatEvents().Touch(*f);
-            f->AddState(std::make_unique<CSpongeDebtState>(f,p->m_rarity,std::move(p->debts)));
+            f->AddState(std::make_unique<CSpongeDebtState>(f,p->GetRarity(),std::move(p->debts)));
             p->debts.clear();
         }
         else p->debts.clear();
@@ -606,7 +606,7 @@ void TickChampion(CExpansionPetal* p, CFlower* f)
         const auto position = FindEmergencePosition(*world, recipient->Pos(), stats.radius, TileSize);
         if (!position) continue;
         auto extra = std::make_unique<CExpansionPetal>(stats.radius,recipient,-1,stats,P::Basic);
-        extra->m_rarity = ERarity::Super; extra->damage_owner_ref = f->GetHandle(); extra->lease_owner_ref = p->GetHandle();
+        extra->InitializeRarity(ERarity::Super); extra->damage_owner_ref = f->GetHandle(); extra->lease_owner_ref = p->GetHandle();
         extra->SkipWorldTick() = false; extra->m_max_slot_num = 1; extra->SetTeam(recipient->Team());
         // 授予的 Basic 先在合法随机点潜地一秒，再从该点加入受赠者轨道。
         extra->Pos() = *position; extra->PrevPos() = *position;
@@ -1015,7 +1015,7 @@ void CExpansionPetal::OnTickActions(float dt)
     else if(!SkipWorldTick())
     {
         const auto* proto=FindPetalPrototype(GetPetalType());
-        if(proto && proto->m_p_behavior) proto->m_p_behavior->OnTick(this,m_rarity,flower,dt);
+        if(proto && proto->m_p_behavior) proto->m_p_behavior->OnTick(this,GetRarity(),flower,dt);
     }
 }
 void CExpansionPetal::OnTickMotion(float dt)
@@ -1053,7 +1053,7 @@ void CExpansionPetal::OnTakeDamage(float damage, CEntity* attacker, EDamageType 
             {
                 auto stats=m_base_petal_stats; stats.radius*=.72f;
                 auto child=std::make_unique<CExpansionPetal>(stats.radius,f,m_slot_index,stats,P::Coral);
-                child->m_rarity=m_rarity; child->m_copy_index=m_copy_index;
+                child->InitializeRarity(GetRarity()); child->MarkExotic(IsExotic()); child->m_copy_index=m_copy_index;
                 child->generation=generation+1; child->runtime_damage_multiplier=runtime_damage_multiplier*.5f;
                 child->roll_a=roll_a*2+(side>0?1:0);
                 child->slot_epoch=slot_epoch;
@@ -1117,7 +1117,7 @@ SExpansionPetalVisual CExpansionPetal::GetRuntimeVisual() const
     }
     if(type==P::Root) visual.counter=static_cast<std::uint32_t>(std::clamp(charges,0,10));
     if(type==P::Totem) visual.counter=static_cast<std::uint32_t>(healing_stacks.size());
-    if(type==P::ElectricWeb && phase==2) visual.radius=WebRadius(m_rarity);
+    if(type==P::ElectricWeb && phase==2) visual.radius=WebRadius(GetRarity());
     if(type==P::Monstera) visual.radius=WorldTileSize(GameWorld())*expansion_petal_config::monstera_radius_tiles;
     if(type==P::Laser) visual.length=LaserLength(GameWorld());
     return visual;
@@ -1144,7 +1144,7 @@ void AmplifyExpansionFlowerKnockback(CFlower& flower,florrbt::Vector2f velocity_
     {
         if(!slot.m_available || slot.IsBanned()) continue;
         for(const auto* petal:slot.m_p_petals)
-            if(petal && petal->GetPetalType()==P::Rubber && !petal->IsDead() && !petal->IsMarkedForDes()) bonus+=.3f*GetLevel(petal->m_rarity);
+            if(petal && petal->GetPetalType()==P::Rubber && !petal->IsDead() && !petal->IsMarkedForDes()) bonus+=.3f*GetLevel(petal->GetRarity());
     }
     flower.m_vel+=(flower.m_vel-velocity_before_contact)*bonus;
 }
