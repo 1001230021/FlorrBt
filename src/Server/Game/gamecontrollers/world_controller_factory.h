@@ -18,6 +18,7 @@ inline constexpr std::string_view pvp = "world_controller.pvp";
 inline constexpr std::string_view ant_kingdom = "world_controller.ant_kingdom";
 inline constexpr std::string_view deathmatch = "world_controller.deathmatch";
 inline constexpr std::string_view sandbox = "world_controller.sandbox";
+inline constexpr std::string_view mob_pvp = "world_controller.mob_pvp";
 }
 
 namespace map_declarations
@@ -49,6 +50,7 @@ inline constexpr SControllerOption kCreatableControllers[] = {
     {world_controller_keys::ant_kingdom, "蚁国（EOU）"},
     {world_controller_keys::deathmatch, "死斗"},
     {world_controller_keys::sandbox, "沙盒"},
+    {world_controller_keys::mob_pvp, "生物乱斗"},
 };
 
 inline std::string_view ControllerKeyForMap(std::string_view map_path)
@@ -82,6 +84,8 @@ inline std::string_view ControllerKeyForName(std::string_view name)
         return world_controller_keys::deathmatch;
     if (name == "sandbox" || name == "sand_box" || name == "sb")
         return world_controller_keys::sandbox;
+    if (name == "mob_pvp" || name == "mobpvp" || name == "mob" || name == "mob_arena")
+        return world_controller_keys::mob_pvp;
     return {};
 }
 }

@@ -2,6 +2,8 @@
 // 不启动服务器、不联网；使用真实控制器工厂与真实 schema。
 #include "test_framework.h"
 #include "Server/Game/controller_params.h"
+#include "Server/Game/entities/mob.h"
+#include "Server/Game/gamecontrollers/mob_pvp_controller.h"
 #include "Server/Game/gamecontrollers/waitingcontroller.h"
 #include "Server/Game/gamecontrollers/world_controller_factory.h"
 #include "Server/Game/gameworld.h"
@@ -20,14 +22,14 @@ struct RoomFixture
     std::unique_ptr<CPlayer> owner;
     std::unique_ptr<CPlayer> guest;
 
-    RoomFixture()
+    explicit RoomFixture(std::string_view controller_key = world_controller_keys::pvp)
     {
         std::string error;
         CHECK(RegisterMobs(error));
         SWaitingControllerConfig config;
         config.room_code = 7;
         config.game_map_path = "data/maps/test.tmj";
-        config.game_controller_key = std::string(world_controller_keys::pvp);
+        config.game_controller_key = std::string(controller_key);
         config.release_policy = EWaitingReleasePolicy::Disabled;
         auto controller = std::make_unique<CWaitingController>(config);
         waiting = controller.get();
@@ -224,3 +226,105 @@ TEST(RoomConfigCommandKeyAliasesMapToPaths)
     CHECK(!room.waiting->ResolveCommandKey("map_path", path));
     CHECK(!room.waiting->ResolveCommandKey("pheromone_group_count", path));
 }
+
+TEST(MobPvpConfigSchemaExposesEntriesCollection)
+{
+    RoomFixture room(world_controller_keys::mob_pvp);
+    if (!room.waiting) return;
+    const std::string schema = room.waiting->BuildConfigSchemaJson();
+    CHECK(schema.find("\"controller\":\"world_controller.mob_pvp\"") != std::string::npos);
+    CHECK(schema.find("\"collections\":[{\"path\":\"controller.entries\"") != std::string::npos);
+    CHECK(schema.find("\"maxItems\":32") != std::string::npos);
+    CHECK(schema.find("\"source\":\"players\"") != std::string::npos);
+    // 生成选项来自共享的生成分级：默认花朵与内部体节不得出现。
+    CHECK(schema.find("\"value\":\"Beetle\"") != std::string::npos);
+    CHECK(schema.find("\"value\":\"PlayerFlower\"") == std::string::npos);
+    CHECK(schema.find("\"value\":\"NormalFlower\"") == std::string::npos);
+    CHECK(schema.find("\"value\":\"centipede_body\"") == std::string::npos);
+    CHECK(schema.find("\"value\":\"Exotic\"") == std::string::npos);
+    // 其它玩法不声明集合。
+    RoomFixture pvp_room;
+    CHECK(pvp_room.waiting->BuildConfigSchemaJson().find("\"collections\":[]") != std::string::npos);
+}
+
+TEST(MobPvpEntriesAreAtomicAndBoundedByMaxMobs)
+{
+    RoomFixture room(world_controller_keys::mob_pvp);
+    if (!room.waiting) return;
+    CHECK(room.Apply(*room.owner, {{"controller.max_mobs", "4", false}}).ok);
+
+    const std::string entries =
+        R"([{"player":"guest","team":2,"mob":"Beetle","rarity":"Super","x":400,"y":300},)"
+        R"({"player":"","team":1,"mob":"Hornet","rarity":"Rare","x":600,"y":500}])";
+    const auto applied = room.Apply(*room.owner, {{"controller.entries", entries, false}});
+    CHECK(applied.ok);
+    const std::string stored = room.waiting->GetConfig().game_controller_params.Get("entries");
+    CHECK(stored.find("\"player\":\"guest\"") != std::string::npos);
+    CHECK(stored.find("\"team\":2") != std::string::npos);
+    CHECK(stored.find("\"mob\":\"Hornet\"") != std::string::npos);
+
+    // 状态下发规范 JSON 与动态玩家名单；名单来自玩家所在世界，这里没有世界所以为空。
+    const std::string state = room.waiting->BuildConfigStateJson(room.owner.get());
+    CHECK(state.find("\"controller.entries\"") != std::string::npos);
+    CHECK(state.find("\"players\":[]") != std::string::npos);
+
+    // 不可生成的类型整表拒绝，之前的条目保持不变。
+    const std::string bad =
+        R"([{"player":"","team":1,"mob":"PlayerFlower","rarity":"Common","x":10,"y":10}])";
+    const auto rejected = room.Apply(*room.owner, {{"controller.entries", bad, false}});
+    CHECK(!rejected.ok);
+    if (!rejected.errors.empty()) CHECK(rejected.errors.front().path == "controller.entries");
+    CHECK(room.waiting->GetConfig().game_controller_params.Get("entries") == stored);
+
+    // Exotic 是生成时统一附加的标记，实际品质不能填 Exotic。
+    const std::string exotic =
+        R"([{"player":"","team":1,"mob":"Beetle","rarity":"Exotic","x":10,"y":10}])";
+    CHECK(!room.Apply(*room.owner, {{"controller.entries", exotic, false}}).ok);
+
+    // 直接提交超过总上限的生成表会被跨字段校验拒绝；当前配置保持不变。
+    CHECK(room.Apply(*room.owner, {{"controller.entries", "", true}}).ok);
+    CHECK(room.Apply(*room.owner, {{"controller.max_mobs", "1", false}}).ok);
+    const auto too_many = room.Apply(*room.owner, {{"controller.entries", entries, false}});
+    CHECK(!too_many.ok);
+    if (!too_many.errors.empty()) CHECK(too_many.errors.front().code == SConfigErrorCode::InvalidCombination);
+    CHECK(room.waiting->GetConfig().game_controller_params.Get("entries").empty());
+
+    // 切走玩法后生成表被清理，不会残留到新控制器。
+    CHECK(room.Apply(*room.owner, {{"controller.max_mobs", "4", false}}).ok);
+    CHECK(room.Apply(*room.owner, {{"controller.entries", entries, false}}).ok);
+    CHECK(room.Apply(*room.owner, {{"room.controller", "pvp", false}}).ok);
+    CHECK(room.waiting->GetConfig().game_controller_params.Get("entries").empty());
+}
+
+TEST(MobPvpSpawnsEntriesThenFillsToTheTotalCount)
+{
+    std::string error;
+    CHECK(RegisterMobs(error));
+    CControllerParams params;
+    params.Set("max_mobs", "4");
+    params.Set("entries",
+               R"([{"player":"","team":2,"mob":"Beetle","rarity":"Super","x":400,"y":300},)"
+               R"({"player":"","team":1,"mob":"Hornet","rarity":"Rare","x":600,"y":500}])");
+    CGameWorld world("data/maps/test.tmj", 9);
+    CHECK(world.SetController(std::make_unique<CMobPvpController>(params)));
+
+    int total = 0, exotic = 0, team_two = 0, hornets = 0;
+    world.ForEachEntity([&](CEntity* entity) {
+        auto* mob = dynamic_cast<CMobBase*>(entity);
+        if (!mob) return;
+        ++total;
+        if (mob->IsExotic()) ++exotic;
+        if (mob->Team() == 2) ++team_two;
+        if (mob->GetMobType() == EMobType::Hornet) ++hornets;
+    });
+    // 显式条目优先，剩余名额随机补足，总数等于 max_mobs。
+    CHECK(total == 4);
+    CHECK(exotic == 4);
+    CHECK(team_two == 1);
+    CHECK(hornets == 1);
+    // 实际品质按配置生效，而不是统一 Common。
+    for (CEntity* entity : world.GetAllEntities())
+        if (auto* mob = dynamic_cast<CMobBase*>(entity); mob && mob->GetMobType() == EMobType::Hornet)
+            CHECK(mob->GetRarity() == ERarity::Rare);
+}
+

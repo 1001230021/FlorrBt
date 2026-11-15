@@ -27,12 +27,27 @@ const schema = { v:1, controller:'pvp',
     {path:'controller.start_team',type:'int',label:'阵营',control:'slider',min:2,max:254,step:1,default:'2',group:'controller',order:0},
     {path:'controller.spectator_team',type:'int',label:'观战',min:1,max:255,step:1,default:'255',group:'controller',order:10},
     {path:'controller.lock_loadout',type:'bool',label:'锁定装备',group:'controller',order:20,default:'0'},
+  ],
+  collections:[
+    {path:'controller.entries',label:'生物',maxItems:32,itemLabel:'{player|默认AI} · {mob} <{rarity}> {team}',
+     fields:[
+       {name:'player',type:'enum',source:'players',label:'玩家'},
+       {name:'team',type:'int',min:0,max:15,step:1,label:'队伍'},
+       {name:'mob',type:'enum',label:'生物',options:[{value:'Beetle',label:'Beetle'},{value:'Hornet',label:'Hornet'}]},
+       {name:'rarity',type:'enum',label:'实际品质',options:[{value:'Common',label:'Common'},{value:'Super',label:'Super'}]},
+       {name:'x',type:'float',label:'X'},
+       {name:'y',type:'float',label:'Y'},
+     ]},
   ]};
 const state = { v:1, revision:3, started:false, canEdit:true, canStart:true,
+  players:['alice','bob'],
   values:{ 'room.map':{effective:'data/maps/test.tmj',source:'explicit'},
            'controller.start_team':{effective:'2',source:'config-default'},
            'controller.spectator_team':{effective:'255',source:'config-default'},
-           'controller.lock_loadout':{effective:'0',source:'config-default'} } };
+           'controller.lock_loadout':{effective:'0',source:'config-default'},
+           'controller.entries':{effective:JSON.stringify([
+             {player:'',team:2,mob:'Beetle',rarity:'Super',x:100,y:200},
+           ]),source:'explicit'} } };
 const client = createRoomConfigClient({ send: bytes => { sends.push(bytes); return true; },
   onUpdate: ({ schema: nextSchema, state: nextState }) => panel?.render(nextSchema, nextState) });
 let panel = null;
@@ -130,6 +145,43 @@ try {
   await page.locator('.room-config-row[data-path="controller.start_team"] .room-config-reset').click();
   const reset = await page.evaluate(() => JSON.parse(new TextDecoder().decode(window.fixture.sends.at(-1).subarray(3))));
   assert.deepEqual(reset.changes, [{ path: 'controller.start_team', reset: true }]);
+
+  // 集合：列表摘要、子编辑界面、增删合并成一次整表提交。
+  const summaries = await page.locator('.room-config-collection .room-config-entry-summary').allInnerTexts();
+  assert.equal(summaries.length, 1);
+  assert.match(summaries[0], /默认AI/);
+  assert.match(summaries[0], /Beetle/);
+  assert.match(summaries[0], /T2/);
+
+  await page.locator('.room-config-entry-edit').click();
+  assert.equal(await page.locator('.room-config-item-head').count(), 1);
+  // 玩家选项来自 state.players，且包含“默认AI”。
+  const playerOptions = await page.locator('.room-config-row[data-field="player"] select option').allInnerTexts();
+  assert.deepEqual(playerOptions, ['默认AI', 'alice', 'bob']);
+  await page.locator('.room-config-row[data-field="team"] input[type=number]').fill('3');
+  await page.locator('.room-config-back').click();
+  assert.match(await page.locator('.room-config-entry-summary').first().innerText(), /T3/);
+
+  // 添加一条后整表提交，而不是逐字段提交。
+  await page.locator('.room-config-add').click();
+  assert.equal(await page.locator('.room-config-entry-summary').count(), 2);
+  await page.locator('.room-config-panel .room-config-apply').click();
+  const collectionChange = await page.evaluate(() =>
+    JSON.parse(new TextDecoder().decode(window.fixture.sends.at(-1).subarray(3))).changes);
+  assert.equal(collectionChange.length, 1);
+  assert.equal(collectionChange[0].path, 'controller.entries');
+  const submitted = JSON.parse(collectionChange[0].value);
+  assert.equal(submitted.length, 2);
+  assert.equal(submitted[0].team, 3);
+  assert.equal(submitted[1].mob, 'Beetle');
+  // 新增条目必须是数值坐标，否则服务端整表会拒绝。
+  assert.equal(typeof submitted[1].x, 'number');
+  assert.equal(typeof submitted[1].y, 'number');
+  assert.equal(submitted[1].team, 0);
+
+  // 删除条目同样只影响草稿，直到再次应用。
+  await page.locator('.room-config-entry-remove').first().click();
+  assert.equal(await page.locator('.room-config-entry-summary').count(), 1);
 
   // 只读：所有控件禁用，应用按钮禁用。
   await page.evaluate(() => window.fixture.rerender({ ...window.fixture.state, canEdit: false }));

@@ -1,4 +1,5 @@
-// 等待房配置面板：按服务端 schema 生成控件，漂移草稿在点击“应用”时一次提交。
+// 等待房配置面板：按服务端 schema 生成控件，草稿在点击“应用”时一次提交。
+// 扁平字段按 groups 渲染；集合字段（mob_pvp 生成表）渲染成列表 + 子编辑界面。
 const REFRESH_EVENT = 'change';
 
 export function createRoomConfigPanel({ onApply, onReset } = {}) {
@@ -26,6 +27,11 @@ export function createRoomConfigPanel({ onApply, onReset } = {}) {
   let state = null;
   let controls = [];
   let baseline = new Map();
+  // 集合草稿：path → 条目数组；基线保存规范 JSON 便于比较是否有改动。
+  let collections = [];
+  let drafts = new Map();
+  let collectionBaseline = new Map();
+  let editing = null;
 
   function setStatus(text, error = false) {
     status.textContent = text || '';
@@ -43,12 +49,15 @@ export function createRoomConfigPanel({ onApply, onReset } = {}) {
     root.classList.remove('open');
     root.classList.add('hidden');
     root.setAttribute('inert', '');
+    editing = null;
   }
 
   function toggle() {
     if (root.classList.contains('open')) hide();
     else show();
   }
+
+  const isReadOnly = () => !state?.canEdit || state?.started;
 
   function controlFor(field, value, disabled) {
     const wrap = document.createElement('div');
@@ -62,7 +71,7 @@ export function createRoomConfigPanel({ onApply, onReset } = {}) {
         node.textContent = String(option.label ?? option.value);
         select.appendChild(node);
       }
-      select.value = String(value);
+      select.value = String(value ?? '');
       select.disabled = disabled;
       select.addEventListener(REFRESH_EVENT, () => markDirty());
       wrap.appendChild(select);
@@ -118,8 +127,39 @@ export function createRoomConfigPanel({ onApply, onReset } = {}) {
   }
 
   function markDirty() {
-    applyButton.disabled = !state?.canEdit || state?.started;
+    applyButton.disabled = isReadOnly();
     setStatus('');
+  }
+
+  function fieldValue(path) {
+    return String(state?.values?.[path]?.effective ?? '');
+  }
+
+  function parseEntries(path) {
+    try {
+      const value = JSON.parse(fieldValue(path) || '[]');
+      return Array.isArray(value) ? value : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function collectionFields(collection) {
+    // 玩家名单是动态数据：选项来自 state.players，而不是缓存的 schema。
+    return (collection.fields || []).map(field => {
+      if (field.source !== 'players') return field;
+      return { ...field, options: [{ value: '', label: '默认AI' }, ...(state?.players || []).map(name => ({ value: name, label: name }))] };
+    });
+  }
+
+  function summary(collection, entry) {
+    const template = String(collection.itemLabel || '{mob}');
+    return template
+      .replace('{player|默认AI}', entry.player || '默认AI')
+      .replace('{player}', entry.player || '默认AI')
+      .replace('{mob}', entry.mob || '')
+      .replace('{rarity}', entry.rarity || '')
+      .replace('{team}', Number(entry.team) === 0 ? 'DM' : `T${entry.team}`);
   }
 
   function collectChanges() {
@@ -128,22 +168,134 @@ export function createRoomConfigPanel({ onApply, onReset } = {}) {
       const value = field.read();
       if (value !== baseline.get(field.path)) changes.push({ path: field.path, value });
     }
+    for (const collection of collections) {
+      const draft = drafts.get(collection.path) || [];
+      const text = JSON.stringify(draft);
+      if (text !== collectionBaseline.get(collection.path)) changes.push({ path: collection.path, value: text });
+    }
     return changes;
   }
 
-  function render(nextSchema, nextState) {
-    schema = nextSchema;
-    state = nextState;
+  function renderCollectionList(collection) {
+    const draft = drafts.get(collection.path) || [];
+    const section = document.createElement('div');
+    section.className = 'room-config-collection';
+    section.dataset.path = collection.path;
+    const head = document.createElement('div');
+    head.className = 'room-config-collection-head';
+    const title = document.createElement('span');
+    title.className = 'room-config-group-title';
+    title.textContent = collection.label || collection.path;
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'room-config-add';
+    add.textContent = '添加';
+    add.disabled = isReadOnly() || draft.length >= Number(collection.maxItems || 32);
+    add.addEventListener('click', () => {
+      const fields = collectionFields(collection);
+      const defaults = {};
+      for (const field of fields) {
+        // 数值字段直接给数字，避免整表提交时把 "0" 当成字符串。
+        defaults[field.name] = field.type === 'int' || field.type === 'float'
+          ? Number(field.options?.[0]?.value ?? 0)
+          : (field.options?.[0]?.value ?? '');
+      }
+      const teamField = collection.fields?.find(field => field.name === 'team');
+      if (teamField) defaults.team = Number(teamField.min ?? 0);
+      draft.push(defaults);
+      drafts.set(collection.path, draft);
+      renderMain();
+      markDirty();
+    });
+    head.append(title, add);
+    section.appendChild(head);
+    if (!draft.length) {
+      const empty = document.createElement('div');
+      empty.className = 'room-config-empty';
+      empty.textContent = '没有条目；开局时按生物总数随机生成';
+      section.appendChild(empty);
+    }
+    draft.forEach((entry, index) => {
+      const row = document.createElement('div');
+      row.className = 'room-config-entry';
+      const text = document.createElement('span');
+      text.className = 'room-config-entry-summary';
+      text.textContent = summary(collection, entry);
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'room-config-entry-edit';
+      edit.textContent = '编辑';
+      edit.addEventListener('click', () => renderItemEditor(collection, index));
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'room-config-entry-remove';
+      remove.textContent = '删除';
+      remove.disabled = isReadOnly();
+      remove.addEventListener('click', () => {
+        draft.splice(index, 1);
+        drafts.set(collection.path, draft);
+        renderMain();
+        markDirty();
+      });
+      row.append(text, edit, remove);
+      section.appendChild(row);
+    });
+    body.appendChild(section);
+  }
+
+  function renderItemEditor(collection, index) {
+    const draft = drafts.get(collection.path) || [];
+    const entry = draft[index];
+    if (!entry) return;
+    editing = { path: collection.path, index };
+    body.textContent = '';
+    const head = document.createElement('div');
+    head.className = 'room-config-item-head';
+    const back = document.createElement('button');
+    back.type = 'button';
+    back.className = 'room-config-back';
+    back.textContent = '← 返回';
+    back.addEventListener('click', () => {
+      readers.forEach(read => read());
+      editing = null;
+      renderMain();
+    });
+    const title = document.createElement('span');
+    title.className = 'room-config-item-title';
+    title.textContent = `${collection.label || collection.path} #${index + 1}`;
+    head.append(back, title);
+    body.appendChild(head);
+
+    const readers = [];
+    for (const field of collectionFields(collection)) {
+      const row = document.createElement('label');
+      row.className = 'room-config-row';
+      row.dataset.field = field.name;
+      const label = document.createElement('span');
+      label.className = 'room-config-label';
+      label.textContent = field.label || field.name;
+      const control = controlFor(field, entry[field.name], isReadOnly());
+      row.append(label, control.wrap);
+      body.appendChild(row);
+      readers.push(() => {
+        const value = control.read();
+        entry[field.name] = field.type === 'int' || field.type === 'float' ? Number(value) : value;
+      });
+    }
+    applyButton.disabled = isReadOnly();
+    setStatus('');
+  }
+
+  function renderMain() {
     body.textContent = '';
     controls = [];
-    baseline = new Map();
     if (!schema || !state) {
       applyButton.disabled = true;
       setStatus('当前世界没有可配置项');
       return;
     }
-    const readOnly = !state.canEdit || state.started;
-    const groups = new Map((schema.groups || []).map((group) => [group.id, group]));
+    const readOnly = isReadOnly();
+    const groups = new Map((schema.groups || []).map(group => [group.id, group]));
     const fields = [...(schema.fields || [])].sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
     let currentGroup = null;
     let currentHost = null;
@@ -182,24 +334,56 @@ export function createRoomConfigPanel({ onApply, onReset } = {}) {
       host.appendChild(row);
       controls.push({ path: field.path, read: control.read });
     }
+    for (const collection of collections) renderCollectionList(collection);
     applyButton.disabled = readOnly;
     setStatus(readOnly ? (state.started ? '房间已开局，配置只读' : '没有修改权限') : '');
+  }
+
+  function render(nextSchema, nextState) {
+    schema = nextSchema;
+    state = nextState;
+    editing = null;
+    baseline = new Map();
+    collections = [...(schema?.collections || [])];
+    drafts = new Map();
+    collectionBaseline = new Map();
+    for (const collection of collections) {
+      const entries = parseEntries(collection.path);
+      draftCopy(collection.path, entries);
+      collectionBaseline.set(collection.path, JSON.stringify(entries));
+    }
+    renderMain();
+  }
+
+  // 深拷贝：草稿修改不能影响上次收到的权威值。
+  function draftCopy(path, entries) {
+    drafts.set(path, entries.map(entry => ({ ...entry })));
   }
 
   function setResult(result) {
     if (!result) return;
     for (const row of body.querySelectorAll('.room-config-row')) row.classList.remove('error');
+    for (const section of body.querySelectorAll('.room-config-collection')) section.classList.remove('error');
     if (result.accepted) {
       setStatus('已保存');
       return;
     }
     const first = result.errors?.[0];
-    if (first?.path) body.querySelector(`[data-path="${CSS.escape(first.path)}"]`)?.classList.add('error');
+    if (first?.path) {
+      body.querySelector(`[data-path="${CSS.escape(first.path)}"]`)?.classList.add('error');
+      body.querySelector(`[data-group="${CSS.escape(first.path)}"]`)?.classList.add('error');
+    }
     setStatus(first?.message || '保存失败', true);
   }
 
   applyButton.addEventListener('click', () => {
-    if (!state?.canEdit || state?.started) return;
+    if (isReadOnly()) return;
+    if (editing) {
+      // 子编辑界面的“应用”先回到列表，把当前输入写回草稿。
+      const collection = collections.find(item => item.path === editing.path);
+      body.querySelector('.room-config-back')?.click();
+      if (!collection) return;
+    }
     const changes = collectChanges();
     if (changes.length === 0) { setStatus('没有修改'); return; }
     if (onApply?.(changes)) setStatus('提交中…');

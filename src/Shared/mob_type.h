@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "mod_mob_type.h"
 #include <array>
 #include <cstdint>
@@ -128,6 +128,45 @@ inline std::string_view GetMobTypeName(EMobType type)
 }
 
 inline std::string_view GetMobTypeName(uint8_t type) { return GetMobTypeName(static_cast<EMobType>(type)); }
+
+// 随机生成分级：与 EMobType 同层维护，供玩法（如 mob_pvp）决定哪些类型可被配置生成。
+// 内部体节、召唤物、玩法专属实体与调试实体不允许进入生成池。
+enum class EMobSpawnClass : std::uint8_t
+{
+    Spawnable = 0,
+    NoVisual,  // 默认花朵：没有独立贴图
+    Internal,  // 复合体节、召唤物、玩法内部实体与调试实体
+};
+
+constexpr EMobSpawnClass GetMobSpawnClass(EMobType type)
+{
+    switch (type)
+    {
+    case EMobType::None:
+    case EMobType::SummonedBeetle:
+    case EMobType::SummonedSoldierAnt:
+    case EMobType::SummonedMummy:
+    case EMobType::SummonedSandstorm:
+    case EMobType::LeafPiece:
+    case EMobType::Dummy:
+    case EMobType::Garbage:
+    case EMobType::Tomb:
+        return EMobSpawnClass::Internal;
+    case EMobType::NormalFlower:
+    case EMobType::PlayerFlower:
+        return EMobSpawnClass::NoVisual;
+    default:
+        break;
+    }
+    // 玩法专属 ID（EOU 单元、*_body 体节）没有独立生成语义。
+    if (IsModMobTypeId(static_cast<int>(type))) return EMobSpawnClass::Internal;
+    return EMobSpawnClass::Spawnable;
+}
+
+constexpr bool IsMobTypeSpawnable(EMobType type)
+{
+    return GetMobSpawnClass(type) == EMobSpawnClass::Spawnable;
+}
 
 // 持久化、控制台和调试入口共用此校验，覆盖基础类型与玩法专属类型。
 inline bool IsKnownMobTypeId(int value)

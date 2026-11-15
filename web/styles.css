@@ -3742,3 +3742,28 @@ body.mobile-ui .room-config-label { grid-area: label; }
 body.mobile-ui .room-config-control { grid-area: control; }
 body.mobile-ui .room-config-reset { grid-area: reset; }
 body.mobile-ui .room-config-control input[type="range"] { min-height: 32px; }
+
+/* 集合参数：条目列表 + 子编辑界面 */
+.room-config-collection { display: flex; flex-direction: column; gap: 6px; }
+.room-config-collection.error { outline: 2px solid #d9534f; border-radius: 4px; }
+.room-config-collection-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.room-config-add,
+.room-config-entry-edit,
+.room-config-entry-remove,
+.room-config-back {
+  font-size: 12px;
+  padding: 2px 8px;
+}
+.room-config-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, .12);
+}
+.room-config-entry-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room-config-empty { font-size: 12px; opacity: .7; padding: 2px 6px; }
+.room-config-item-head { display: flex; align-items: center; gap: 10px; }
+.room-config-item-title { font-weight: 700; }

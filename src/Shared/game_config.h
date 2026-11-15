@@ -337,6 +337,7 @@ inline std::string room_default_map_path = "data/maps/test.tmj";
 inline std::string room_waiting_map_path = "data/maps/waiting_room.tmj";
 inline float room_idle_destroy_seconds = 10.0f;
 inline int pvp_start_team = 2;
+inline int mob_pvp_max_mobs = 16;
 inline int pvp_spectator_team = 1;
 inline bool pvp_lock_loadout = true;
 inline int eou_pheromone_group_count = 6;
@@ -2048,6 +2049,7 @@ inline std::unordered_map<std::string, config_entry>& GetConfigEntries()
         REGISTER_CONFIG("room_waiting_map_path", room_waiting_map_path),
         REGISTER_CONFIG("room_idle_destroy_seconds", room_idle_destroy_seconds),
         REGISTER_CONFIG("pvp_start_team", pvp_start_team),
+        REGISTER_CONFIG("mob_pvp_max_mobs", mob_pvp_max_mobs),
         REGISTER_CONFIG("pvp_spectator_team", pvp_spectator_team),
         REGISTER_CONFIG("pvp_lock_loadout", pvp_lock_loadout),
         REGISTER_CONFIG("eou_pheromone_group_count", eou_pheromone_group_count),

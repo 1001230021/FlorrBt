@@ -1,5 +1,8 @@
 #include "waitingcontroller.h"
+#include "mob_pvp_config.h"
 #include "../../HotReload/snapshot_archive.h"
+#include "../../../Shared/game_config.h"
+#include "../../../Shared/rarity.h"
 #include "../../../Shared/tools.h"
 #include "../entities/flower.h"
 #include "../gamecontext.h"
@@ -130,6 +133,50 @@ std::string PolicyOptionsJson()
     return JsonOption(std::string(WaitingReleasePolicyKey(EWaitingReleasePolicy::Disabled)), "手动开局") + "," +
            JsonOption(std::string(WaitingReleasePolicyKey(EWaitingReleasePolicy::MinimumPlayers)),
                       "达到人数自动开局");
+}
+
+std::string MobTypeOptionsJson()
+{
+    std::string out;
+    bool first = true;
+    for (const EMobType type : SpawnableMobTypes())
+    {
+        if (!first) out += ",";
+        first = false;
+        const std::string name(GetMobTypeName(type));
+        out += JsonOption(name, name);
+    }
+    return out;
+}
+
+std::string RarityOptionsJson()
+{
+    std::string out;
+    bool first = true;
+    for (int value = static_cast<int>(ERarity::Common); value < static_cast<int>(ERarity::Exotic); ++value)
+    {
+        if (!first) out += ",";
+        first = false;
+        const auto rarity = static_cast<ERarity>(value);
+        out += JsonOption(std::string(GetRarityName(rarity)), std::string(GetRarityName(rarity)));
+    }
+    return out;
+}
+
+// 只有 mob_pvp 声明集合参数；其余玩法返回空数组，客户端按扁平字段渲染。
+std::string CollectionsJson(const SWaitingControllerConfig& config)
+{
+    if (config.game_controller_key != world_controller_keys::mob_pvp) return "[]";
+    return "[{\"path\":\"controller.entries\",\"label\":\"生物\",\"maxItems\":" +
+           std::to_string(kMobPvpMaxEntries) +
+           ",\"itemLabel\":\"{player|默认AI} · {mob} <{rarity}> {team}\",\"fields\":["
+           "{\"name\":\"player\",\"type\":\"enum\",\"source\":\"players\",\"label\":\"玩家\"},"
+           "{\"name\":\"team\",\"type\":\"int\",\"min\":0,\"max\":" + std::to_string(kMobPvpMaxTeam) +
+           ",\"step\":1,\"label\":\"队伍\"},"
+           "{\"name\":\"mob\",\"type\":\"enum\",\"options\":" + MobTypeOptionsJson() + ",\"label\":\"生物\"},"
+           "{\"name\":\"rarity\",\"type\":\"enum\",\"options\":" + RarityOptionsJson() + ",\"label\":\"实际品质\"},"
+           "{\"name\":\"x\",\"type\":\"float\",\"label\":\"X\"},"
+           "{\"name\":\"y\",\"type\":\"float\",\"label\":\"Y\"}]}]";
 }
 }
 
@@ -434,6 +481,28 @@ bool CWaitingController::ApplyOne(SWaitingControllerConfig& candidate, const SCo
         return true;
     }
 
+    // mob_pvp 的生成表是集合参数：整表按项校验后以规范 JSON 存回参数表。
+    if (path == "controller.entries")
+    {
+        if (candidate.game_controller_key != world_controller_keys::mob_pvp)
+        {
+            error = "unknown setting: " + path;
+            return false;
+        }
+        if (change.reset) { candidate.game_controller_params.Erase("entries"); return true; }
+        if (change.value.size() > kMobPvpMaxEntryJson) { error = "生成表过大"; return false; }
+        std::vector<SMobPvpEntry> entries;
+        std::string parse_error;
+        if (!ParseMobPvpEntries(change.value, entries, parse_error) ||
+            !ValidateMobPvpEntries(entries, parse_error))
+        {
+            error = parse_error;
+            return false;
+        }
+        candidate.game_controller_params.Set("entries", SerializeMobPvpEntries(entries));
+        return true;
+    }
+
     constexpr std::string_view prefix = "controller.";
     if (path.size() <= prefix.size() || path.compare(0, prefix.size(), prefix) != 0)
     {
@@ -500,17 +569,38 @@ SConfigApplyResult CWaitingController::ApplyConfigChanges(const CPlayer& player,
         return result;
     }
 
-    // 切换控制器后删除新 schema 不存在的旧参数。
+    // 切换控制器后删除新 schema 不存在的旧参数；生成表由集合 schema 单独描述。
     const std::vector<SControllerParamInfo> schema =
         ControllerParamSchemaForKey(candidate.game_controller_key);
     std::vector<std::string> stale_keys;
     for (const auto& [key, value] : candidate.game_controller_params.Values())
     {
         const bool known = std::any_of(schema.begin(), schema.end(),
-                                       [&key](const SControllerParamInfo& info) { return info.key == key; });
+                                       [&key](const SControllerParamInfo& info) { return info.key == key; }) ||
+                           (key == "entries" && candidate.game_controller_key == world_controller_keys::mob_pvp);
         if (!known) stale_keys.push_back(key);
     }
     for (const std::string& key : stale_keys) candidate.game_controller_params.Erase(key);
+
+    // 生成表条目占用总生物名额，跨字段校验在整单改动之后进行。
+    if (candidate.game_controller_key == world_controller_keys::mob_pvp)
+    {
+        std::vector<SMobPvpEntry> entries;
+        std::string parse_error;
+        if (!ParseMobPvpEntries(candidate.game_controller_params.Get("entries"), entries, parse_error) ||
+            !ValidateMobPvpEntries(entries, parse_error))
+        {
+            result.errors.push_back({"controller.entries", SConfigErrorCode::InvalidValue, parse_error});
+            return result;
+        }
+        const int max_mobs = candidate.game_controller_params.GetInt("max_mobs", game_config::mob_pvp_max_mobs);
+        if (static_cast<int>(entries.size()) > max_mobs)
+        {
+            result.errors.push_back({"controller.entries", SConfigErrorCode::InvalidCombination,
+                                     "生成表条目不能超过生物总数（" + std::to_string(max_mobs) + "）"});
+            return result;
+        }
+    }
 
     result = {};
     if (candidate.game_map_path.empty() || candidate.game_controller_key.empty())
@@ -613,7 +703,7 @@ std::string CWaitingController::BuildConfigSchemaJson() const
             ResolveControllerParamDefault(info.config_default), control.c_str(), "controller", order, &info);
         order += 10;
     }
-    out += "],\"collections\":[]}";
+    out += "],\"collections\":" + CollectionsJson(m_config) + "}";
     return out;
 }
 
@@ -642,7 +732,25 @@ std::string CWaitingController::BuildConfigStateJson(const CPlayer* player) cons
     emit("room.min_players");
     for (const SControllerParamInfo& info : ControllerParamSchemaForKey(m_config.game_controller_key))
         emit("controller." + std::string(info.key));
-    out += "}}";
+    // 集合值以规范 JSON 字符串下发；玩家名单是动态数据，放在 state 而不是缓存的 schema 里。
+    const bool mob_pvp = m_config.game_controller_key == world_controller_keys::mob_pvp;
+    if (mob_pvp) emit("controller.entries");
+    out += "}";
+    if (mob_pvp)
+    {
+        out += ",\"players\":[";
+        bool first_player = true;
+        if (player && player->GetWorld())
+            for (const CPlayer* member : player->GetWorld()->Players())
+            {
+                if (!member || !member->IsAuthenticated()) continue;
+                if (!first_player) out += ",";
+                first_player = false;
+                out += "\"" + EscapeJson(member->GetAccountName()) + "\"";
+            }
+        out += "]";
+    }
+    out += "}";
     return out;
 }
 

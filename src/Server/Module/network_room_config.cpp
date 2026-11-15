@@ -29,6 +29,8 @@ SRoomConfigRoute RouteFor(CPlayer& player)
 constexpr std::size_t room_config_max_changes = 64;
 constexpr std::size_t room_config_max_path = 128;
 constexpr std::size_t room_config_max_value = 512;
+// 集合参数是整表 JSON，单独放宽；总消息仍受 16KB 控制面上限约束。
+constexpr std::size_t room_config_max_collection = 8192;
 
 std::string ReadString(const json_t* object, const char* key)
 {
@@ -180,8 +182,10 @@ void INetworkModule::HandleRoomConfigRequest(CPlayer& player, const std::string&
         change.path = ReadString(entry, "path");
         change.reset = json_is_true(json_object_get(entry, "reset"));
         change.value = ReadString(entry, "value");
+        const std::size_t value_limit =
+            change.path == "controller.entries" ? room_config_max_collection : room_config_max_value;
         if (change.path.empty() || change.path.size() > room_config_max_path ||
-            (!change.reset && change.value.size() > room_config_max_value))
+            (!change.reset && change.value.size() > value_limit))
         {
             SConfigApplyResult failed;
             failed.errors.push_back({change.path, SConfigErrorCode::InvalidValue, "invalid path or value size"});

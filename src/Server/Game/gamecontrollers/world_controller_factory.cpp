@@ -1,7 +1,8 @@
-﻿#include "world_controller_factory.h"
+#include "world_controller_factory.h"
 #include "ant_kingdom_controller.h"
 #include "deathmatch_controller.h"
 #include "mutable_terrain_controller.h"
+#include "mob_pvp_controller.h"
 #include "opencontroller.h"
 #include "pvp_controller.h"
 #include "sandbox_controller.h"
@@ -27,6 +28,7 @@ std::unique_ptr<IGameController> CreateWorldController(std::string_view snapshot
         if (snapshot_key == world_controller_keys::deathmatch)
             return std::make_unique<CDeathmatchController>(params);
         if (snapshot_key == world_controller_keys::sandbox) return std::make_unique<CSandboxController>(params);
+        if (snapshot_key == world_controller_keys::mob_pvp) return std::make_unique<CMobPvpController>(params);
         return {};
     }
     catch (const std::invalid_argument& error)
