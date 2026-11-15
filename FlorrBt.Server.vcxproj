@@ -290,5 +290,13 @@
     <ClInclude Include="src\Server\Auth\oauth_provider.h" />
     <ClInclude Include="src\Server\Auth\account_link_service.h" />
     <ClInclude Include="src\Server\Persistence\account_identity_codec.h" />
+    <ClCompile Include="src\Server\Game\extensions\room_config_extension.cpp" />
+    <ClCompile Include="src\Server\Game\gamecontrollers\mob_pvp_config.cpp" />
+    <ClCompile Include="src\Server\Game\gamecontrollers\mob_pvp_controller.cpp" />
+    <ClCompile Include="src\Server\Module\network_room_config.cpp" />
+    <ClInclude Include="src\Server\Game\room_config.h" />
+    <ClInclude Include="src\Server\Game\extensions\room_config_extension.h" />
+    <ClInclude Include="src\Server\Game\gamecontrollers\mob_pvp_config.h" />
+    <ClInclude Include="src\Server\Game\gamecontrollers\mob_pvp_controller.h" />
   </ItemGroup>
 </Project>

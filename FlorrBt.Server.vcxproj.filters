@@ -370,5 +370,29 @@
     <ClInclude Include="src\Server\Auth\oauth_provider.h" />
     <ClInclude Include="src\Server\Auth\account_link_service.h" />
     <ClInclude Include="src\Server\Persistence\account_identity_codec.h" />
+    <ClCompile Include="src\Server\Game\extensions\room_config_extension.cpp">
+      <Filter>src\Server\Game\extensions</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\gamecontrollers\mob_pvp_config.cpp">
+      <Filter>src\Server\Game\gamecontrollers</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\gamecontrollers\mob_pvp_controller.cpp">
+      <Filter>src\Server\Game\gamecontrollers</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Module\network_room_config.cpp">
+      <Filter>src\Server\Module</Filter>
+    </ClCompile>
+    <ClInclude Include="src\Server\Game\room_config.h">
+      <Filter>src\Server\Game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Server\Game\extensions\room_config_extension.h">
+      <Filter>src\Server\Game\extensions</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Server\Game\gamecontrollers\mob_pvp_config.h">
+      <Filter>src\Server\Game\gamecontrollers</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Server\Game\gamecontrollers\mob_pvp_controller.h">
+      <Filter>src\Server\Game\gamecontrollers</Filter>
+    </ClInclude>
   </ItemGroup>
 </Project>
