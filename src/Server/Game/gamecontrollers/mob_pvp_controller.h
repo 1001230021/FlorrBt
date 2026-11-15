@@ -17,6 +17,7 @@ class CMobPvpController final : public IGameController
     explicit CMobPvpController(const CControllerParams& params = {});
 
     void OnActivate(CGameWorld& world) override;
+    void OnTickCompleted(CGameWorld& world) override;
     void OnTick(CGameWorld&, float) override {}
     std::string_view SnapshotKey() const override;
     std::vector<SControllerParamInfo> ParamSchema() const override;
@@ -25,6 +26,8 @@ class CMobPvpController final : public IGameController
 
     int MaxMobs() const { return m_max_mobs; }
     const std::vector<SMobPvpEntry>& Entries() const { return m_entries; }
+    // 与 Entries() 平行：开局生成的身体句柄，未生成时为无效句柄。
+    const std::vector<SEntityHandle>& Bodies() const { return m_bodies; }
 
   private:
     CEntity* SpawnMob(CGameWorld& world, EMobType type, ERarity rarity, int team, florrbt::Vector2f pos);
@@ -32,4 +35,7 @@ class CMobPvpController final : public IGameController
     // 生成时的总上限，同时决定开局生成数量。
     int m_max_mobs = 16;
     std::vector<SMobPvpEntry> m_entries;
+    // 与 m_entries 平行：生成出来的身体句柄，以及是否已被玩家占用。
+    std::vector<SEntityHandle> m_bodies;
+    std::vector<bool> m_claimed;
 };

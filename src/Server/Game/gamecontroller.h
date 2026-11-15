@@ -46,6 +46,8 @@ class IGameController
     virtual void OnActivate(CGameWorld&) {}
     virtual void OnDeactivate(CGameWorld&) {}
     virtual void OnTick(CGameWorld& world, float dt) = 0;
+    // 世界 tick 结束且模拟屏障解除后调用；允许执行附身等必须在非 ticking 状态提交的玩家事务。
+    virtual void OnTickCompleted(CGameWorld&) {}
     virtual std::optional<florrbt::Vector2f> SelectPlayerSpawn(CGameWorld&, CPlayer&, EPlayerSpawnReason)
     {
         return std::nullopt;

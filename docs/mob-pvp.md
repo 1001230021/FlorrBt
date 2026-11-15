@@ -64,12 +64,15 @@
 
 - `CMobPvpController::OnActivate` 生成：先按 entries 顺序生成，再随机补足到 `max_mobs`。
 - 每只生物：`CreateMob(type, world, pos, rarity)` → `MarkExotic(true)` → `InsertEntity` → `SetTeam(team)`。
-- 热重载快照保存 `max_mobs` 与生成表；恢复时重新解析校验。
+- 生成时记录与 entries 平行的身体句柄；热重载快照保存 `max_mobs` 与生成表，恢复时重新解析校验。
+- **玩家附身**：玩家从等待房迁入时仍带默认花朵身体。世界 tick 结束、模拟屏障解除后，
+  `IGameController::OnTickCompleted` 由 `CGameWorld::Tick` 调用；控制器按账号名匹配未被占用的条目，
+  用 `CWorldTransfer::Possess` 把玩家换到对应生物上，并销毁遗留的默认花朵。
+  不在 tick 内直接附身，是因为 `Possess` 要求非模拟帧、非迁移状态。
 
 ## 5. 尚未实现
 
 | 项 | 说明 |
 |---|---|
-| 玩家分配 | `player` 字段已校验与存储；玩家进入时顶替对应生物（`CWorldTransfer::Possess`）尚未接入 |
-| 旁观 | 未分配/已死亡的玩家进入旁观队伍 |
+| 旁观 | 未分配/已死亡的玩家进入旁观队伍；死亡后的目标世界需要和现有“死亡回主世界重生”流程对齐 |
 | 胜负 | 存活队伍判定、结算广播、回到等待房 |

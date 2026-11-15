@@ -2738,6 +2738,7 @@ void CGameWorld::Tick(float dt)
     if (IsRecovering()) return;
     if (!std::isfinite(dt) || dt <= 0.f) return;
     if (m_tick_active) throw std::logic_error("Cannot recursively tick a world");
+    {
     struct STickScope
     {
         bool& active;
@@ -2821,26 +2822,30 @@ void CGameWorld::Tick(float dt)
     if (!game_config::world_tick_phase_profile_enabled)
     {
         run_tick_phases([](ETickPhase) {});
-        return;
     }
-
-    using tick_clock = std::chrono::steady_clock;
-    std::array<double, tick_phase_count> sample_ms{};
-    auto phase_started = tick_clock::now();
-    run_tick_phases([&](ETickPhase phase) {
-        const auto now = tick_clock::now();
-        sample_ms[static_cast<std::size_t>(phase)] =
-            std::chrono::duration<double, std::milli>(now - phase_started).count();
-        phase_started = now;
-    });
-
-    ++m_tick_phase_telemetry.samples;
-    m_tick_phase_telemetry.last_ms = sample_ms;
-    for (std::size_t i = 0; i < tick_phase_count; ++i)
+    else
     {
-        m_tick_phase_telemetry.total_ms[i] += sample_ms[i];
-        m_tick_phase_telemetry.max_ms[i] = std::max(m_tick_phase_telemetry.max_ms[i], sample_ms[i]);
+        using tick_clock = std::chrono::steady_clock;
+        std::array<double, tick_phase_count> sample_ms{};
+        auto phase_started = tick_clock::now();
+        run_tick_phases([&](ETickPhase phase) {
+            const auto now = tick_clock::now();
+            sample_ms[static_cast<std::size_t>(phase)] =
+                std::chrono::duration<double, std::milli>(now - phase_started).count();
+            phase_started = now;
+        });
+
+        ++m_tick_phase_telemetry.samples;
+        m_tick_phase_telemetry.last_ms = sample_ms;
+        for (std::size_t i = 0; i < tick_phase_count; ++i)
+        {
+            m_tick_phase_telemetry.total_ms[i] += sample_ms[i];
+            m_tick_phase_telemetry.max_ms[i] = std::max(m_tick_phase_telemetry.max_ms[i], sample_ms[i]);
+        }
     }
+    }
+    // 模拟屏障已解除：玩法可以在这里补做必须在非 ticking 状态提交的玩家事务（例如附身）。
+    if (m_p_controller) m_p_controller->OnTickCompleted(*this);
 }
 
 void CGameWorld::RecordCombatDamage(const CEntity& target, float amount, EDamageType damage_type, CEntity* source)

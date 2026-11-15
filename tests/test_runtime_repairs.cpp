@@ -650,6 +650,36 @@ TEST(WaitingRoomConfigIsDeclaredByTheWaitingWorldExtension)
     CHECK(restored->Extensions().Find<IRoomConfigProvider>() != nullptr);
 }
 
+TEST(MobPvpPossessesAssignedPlayersAfterTheTickBarrier)
+{
+    CServerTestAccess fixture;
+    CControllerParams params;
+    params.Set("max_mobs", "2");
+    params.Set("entries",
+               R"([{"player":"runtime-player","team":2,"mob":"Hornet","rarity":"Rare","x":600,"y":500}])");
+    auto* world = fixture.server.GetWorldModule()->CreateWorld(
+        "data/maps/test.tmj", world_controller_keys::mob_pvp, params);
+    CHECK(world != nullptr); if (!world) return;
+    CPlayer* player = fixture.Player(*world, 31);
+    CHECK(player != nullptr); if (!player) return;
+    // 进入时仍是默认花朵身体；附身必须在 tick 屏障之后提交。
+    CHECK(dynamic_cast<CPlayerFlower*>(player->GetEntity()) != nullptr);
+    world->Tick(0.05f);
+    auto* body = dynamic_cast<CMobBase*>(player->GetEntity());
+    CHECK(body != nullptr); if (!body) return;
+    CHECK(body->GetMobType() == EMobType::Hornet);
+    CHECK(body->GetRarity() == ERarity::Rare);
+    CHECK(body->IsExotic());
+    CHECK(body->Team() == 2);
+    CHECK(body->HasPlayerControlLease());
+    // 默认花朵被清理，不会留下无人控制的 AI 花。
+    int flowers = 0;
+    world->ForEachEntity([&](CEntity* entity) {
+        if (auto* flower = dynamic_cast<CPlayerFlower*>(entity); flower && !flower->IsMarkedForDes()) ++flowers;
+    });
+    CHECK(flowers == 0);
+}
+
 TEST(AccountLinkProvidersVerifyOpaqueIdentityUsingOnlyServerSideExchange)
 {
     std::vector<remote_transport::SHttpRequest> calls;

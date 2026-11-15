@@ -306,25 +306,38 @@ TEST(MobPvpSpawnsEntriesThenFillsToTheTotalCount)
                R"([{"player":"","team":2,"mob":"Beetle","rarity":"Super","x":400,"y":300},)"
                R"({"player":"","team":1,"mob":"Hornet","rarity":"Rare","x":600,"y":500}])");
     CGameWorld world("data/maps/test.tmj", 9);
-    CHECK(world.SetController(std::make_unique<CMobPvpController>(params)));
+    auto controller = std::make_unique<CMobPvpController>(params);
+    auto* rules = controller.get();
+    CHECK(world.SetController(std::move(controller)));
+    CHECK(rules->MaxMobs() == 4);
+    // 显式条目拿到固定身体句柄，随机填充不会影响这两项。
+    const auto& bodies = rules->Bodies();
+    CHECK(bodies.size() == 2);
+    auto* beetle = dynamic_cast<CMobBase*>(world.ResolveEntity(bodies[0]));
+    auto* hornet = dynamic_cast<CMobBase*>(world.ResolveEntity(bodies[1]));
+    CHECK(beetle && beetle->GetMobType() == EMobType::Beetle);
+    CHECK(hornet && hornet->GetMobType() == EMobType::Hornet);
+    if (beetle)
+    {
+        CHECK(beetle->GetRarity() == ERarity::Super);
+        CHECK(beetle->IsExotic());
+        CHECK(beetle->Team() == 2);
+    }
+    if (hornet)
+    {
+        CHECK(hornet->GetRarity() == ERarity::Rare);
+        CHECK(hornet->Team() == 1);
+    }
 
-    int total = 0, exotic = 0, team_two = 0, hornets = 0;
+    int total = 0, exotic = 0;
     world.ForEachEntity([&](CEntity* entity) {
         auto* mob = dynamic_cast<CMobBase*>(entity);
         if (!mob) return;
         ++total;
         if (mob->IsExotic()) ++exotic;
-        if (mob->Team() == 2) ++team_two;
-        if (mob->GetMobType() == EMobType::Hornet) ++hornets;
     });
-    // 显式条目优先，剩余名额随机补足，总数等于 max_mobs。
-    CHECK(total == 4);
-    CHECK(exotic == 4);
-    CHECK(team_two == 1);
-    CHECK(hornets == 1);
-    // 实际品质按配置生效，而不是统一 Common。
-    for (CEntity* entity : world.GetAllEntities())
-        if (auto* mob = dynamic_cast<CMobBase*>(entity); mob && mob->GetMobType() == EMobType::Hornet)
-            CHECK(mob->GetRarity() == ERarity::Rare);
+    // 随机填充类型可能带体节，因此总数以“至少生成 max_mobs 个 Exotic 生物”为准。
+    CHECK(total >= 4);
+    CHECK(exotic >= 4);
 }
 

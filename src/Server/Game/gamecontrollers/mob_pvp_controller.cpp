@@ -1,6 +1,8 @@
 #include "mob_pvp_controller.h"
+#include "../entities/flower.h"
 #include "../entities/mob.h"
 #include "../gameworld.h"
+#include "../player.h"
 #include "../../../Shared/game_config.h"
 #include "../../../Shared/tools.h"
 #include "../../HotReload/snapshot_archive.h"
@@ -87,14 +89,21 @@ std::vector<SControllerParamInfo> CMobPvpController::ParamSchema() const
 
 void CMobPvpController::OnActivate(CGameWorld& world)
 {
+    m_bodies.assign(m_entries.size(), SEntityHandle{});
+    m_claimed.assign(m_entries.size(), false);
     if (m_max_mobs <= 0 || !world.GetMap()) return;
     int spawned = 0;
-    for (const SMobPvpEntry& entry : m_entries)
+    for (std::size_t index = 0; index < m_entries.size(); ++index)
     {
         if (spawned >= m_max_mobs) break;
+        const SMobPvpEntry& entry = m_entries[index];
         if (!IsMobTypeSpawnable(entry.mob)) continue;
-        if (SpawnMob(world, entry.mob, entry.rarity, entry.team, FreePositionNear(world, {entry.x, entry.y})))
+        if (CEntity* body = SpawnMob(world, entry.mob, entry.rarity, entry.team,
+                                     FreePositionNear(world, {entry.x, entry.y})))
+        {
+            m_bodies[index] = body->GetHandle();
             ++spawned;
+        }
     }
 
     // 剩余名额随机补足；只有配置表小于总上限时才会走到这里。
@@ -107,6 +116,33 @@ void CMobPvpController::OnActivate(CGameWorld& world)
         const EMobType type = pool[pick(GetRng())];
         if (SpawnMob(world, type, ERarity::Common, 0, FreePositionNear(world, RandomMapPosition(world))))
             ++spawned;
+    }
+}
+
+void CMobPvpController::OnTickCompleted(CGameWorld& world)
+{
+    if (m_entries.empty()) return;
+    for (CPlayer* player : world.Players())
+    {
+        if (!player || !player->IsAuthenticated() || player->IsInStartMenu()) continue;
+        // 只处理仍使用默认花朵身体的玩家：附身完成后身体是生物，不再进入这里。
+        auto* flower = dynamic_cast<CPlayerFlower*>(player->GetEntity());
+        if (!flower) continue;
+        for (std::size_t index = 0; index < m_entries.size(); ++index)
+        {
+            if (m_claimed[index] || m_entries[index].player.empty() ||
+                m_entries[index].player != player->GetAccountName())
+                continue;
+            CEntity* body = world.ResolveEntity(m_bodies[index]);
+            auto* mob = dynamic_cast<CMobBase*>(body);
+            if (!mob || mob->IsDead() || mob->IsMarkedForDes() || mob->HasPlayerControlLease()) continue;
+            const SPlayerTransitionResult result = CWorldTransfer::Possess(*player, world, body->GetHandle());
+            if (!result.committed || result.deferred) continue;
+            m_claimed[index] = true;
+            // 附身后默认花朵不再需要，销毁而不是留给 AI 控制。
+            if (flower != player->GetEntity()) flower->PrepareRespawnDestroy(EEntityRemovalReason::Replaced);
+            break;
+        }
     }
 }
 
