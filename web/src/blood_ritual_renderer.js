@@ -50,7 +50,8 @@ function strokeStar(ctx, radius, angle, progress, color, width) {
 }
 
 export function bloodRitualStage(rarity) {
-  if (rarity === RARITY_IDS.eternal || rarity === RARITY_IDS.unique) return 3;
+  if (rarity === RARITY_IDS.eternal) return 3;
+  if (rarity === RARITY_IDS.unique) return 4;
   return rarity === RARITY_IDS.primordial ? 5 : 0;
 }
 
@@ -60,13 +61,86 @@ export function bloodRitualMainPoints(pos, radius, time = 0, angle = 0) {
   return star(radius, heading).map(([x, y]) => ({ x: pos.x + x, y: pos.y + y }));
 }
 
-// Geometry and flat colors follow tools/blood_ritual_hybrid.py, stages 03 and 05.
+// Local coordinates use the same 285-unit radius as the main star.
+function drawBloodBloom(ctx, progress, fade) {
+  const bloom = smoothstep(progress);
+  const split = smoothstep(fade / .28);
+  // Cubic angle gives linearly increasing acceleration. Both halves have
+  // equal duration, so the rays inherit the final speed in opposite directions.
+  const speed = TAU * .72;
+  const turn = speed * fade;
+  const length = 70 + 150 * bloom;
+  const taper = smoothstep((bloom - .18) / .82);
+  ctx.rotate(Math.PI / 5 + speed * progress ** 3 / 3);
+  for (let layer = split > 0 ? 1 : 0; layer >= 0; layer--) {
+    const tip = length + split * (layer ? 30 : 110);
+    const width = 40 + 14 * bloom + (layer ? 14 : 26) * (1 - (1 - fade) ** 3);
+    const shoulder = tip * (.95 - .5 * taper - .18 * split);
+    ctx.save();
+    ctx.globalAlpha *= (1 - .45 * bloom) * (layer ? split : 1);
+    ctx.rotate(layer ? -turn : turn);
+    for (let i = 0; i < 5; i++) {
+      ctx.beginPath();
+      ctx.moveTo(9, 0);
+      ctx.bezierCurveTo(28, -width, shoulder, -width, tip, 0);
+      ctx.bezierCurveTo(shoulder, width, 28, width, 9, 0);
+      ctx.fillStyle = "#df394d";
+      ctx.fill();
+      fill(ctx, [[17, 0], [tip * .42, -width * .35], [tip * .87, 0],
+        [tip * .42, width * .35]], "#ff6963");
+      ctx.rotate(TAU / 5);
+    }
+    ctx.restore();
+  }
+}
+
+function drawRitualEmblem(ctx, stage, heading, phase, reveal, progress, fade) {
+  ctx.save();
+  ctx.globalAlpha *= reveal;
+  ctx.rotate(heading);
+  if (stage === 3) {
+    // Each arm sends a teardrop toward the center, staggered around the star.
+    for (let i = 0; i < 5; i++) {
+      const cycle = phase * 3 / TAU + i / 5;
+      const t = cycle - Math.floor(cycle);
+      const r = 232 - 205 * smoothstep(t);
+      const size = 17 * Math.sin(Math.PI * t);
+      ctx.beginPath();
+      ctx.moveTo(r + size * 2.4, 0);
+      ctx.bezierCurveTo(r - size, -size * 2.3, r - size, size * 2.3, r + size * 2.4, 0);
+      ctx.fillStyle = "#ff6665";
+      ctx.fill();
+      ctx.rotate(TAU / 5);
+    }
+  } else if (stage === 4) {
+    ctx.rotate(-phase);
+    for (let i = 0; i < 5; i++) {
+      ctx.beginPath();
+      ctx.arc(0, 0, 302, -.52, .52);
+      ctx.strokeStyle = "#cf394d";
+      ctx.lineWidth = 7;
+      ctx.stroke();
+      const tip = 374 + 14 * Math.sin(phase * 3);
+      fill(ctx, [[284, -68], [tip, 12], [290, -15], [242, -36], [293, -39]], "#ff5965");
+      ctx.rotate(TAU / 5);
+    }
+  } else {
+    drawBloodBloom(ctx, progress, fade);
+  }
+  ctx.beginPath();
+  ctx.arc(0, 0, stage === 5 ? 14 + 5 * reveal : 19 + 4 * Math.sin(phase * 3), 0, TAU);
+  ctx.fillStyle = "#ff6963";
+  ctx.fill();
+  ctx.restore();
+}
+
+// Base geometry follows tools/blood_ritual_hybrid.py, stages 03 and 05.
 // The server owns drawing and fading; the six-second clock only moves ornaments.
 export function drawBloodRitualHybrid(ctx, options = {}) {
   if (!ctx || typeof ctx.save !== "function" || !options) return false;
-  const { pos, radius, stage, time = 0, angle = 0, drawProgress = 1, alpha = 1 } = options;
-  if ((stage !== 3 && stage !== 5) || !pos || radius <= 0 ||
-      ![pos.x, pos.y, radius, time, angle, drawProgress, alpha].every(Number.isFinite)) return false;
+  const { pos, radius, stage, time = 0, angle = 0, drawProgress = 1, fadeProgress = 0, alpha = 1 } = options;
+  if ((stage !== 3 && stage !== 4 && stage !== 5) || !pos || radius <= 0 ||
+      ![pos.x, pos.y, radius, time, angle, drawProgress, fadeProgress, alpha].every(Number.isFinite)) return false;
   const progress = clamp01(drawProgress), opacity = clamp01(alpha);
   if (opacity <= 0 || progress <= 0) return true;
   if (opacity < 1 || ctx.globalAlpha < 1) {
@@ -133,7 +207,7 @@ export function drawBloodRitualHybrid(ctx, options = {}) {
 
     for (let i = 0; i < 5; i++) {
       const direction = heading + i * TAU / 5;
-      const distance = (stage === 3 ? 343 : 372) + 2.5 * Math.sin(phase + i * TAU / 5);
+      const distance = (stage === 5 ? 372 : 343) + 2.5 * Math.sin(phase + i * TAU / 5);
       fill(ctx, [axis(distance - 7, 0, direction), axis(distance, -4, direction),
         axis(distance + 7, 0, direction), axis(distance, 4, direction)], "#e95960");
       if (stage !== 5) continue;
@@ -146,6 +220,7 @@ export function drawBloodRitualHybrid(ctx, options = {}) {
           axis(r - 10, spread * reveal, direction)], "#df555d", width);
       }
     }
+    drawRitualEmblem(ctx, stage, heading, phase, reveal, progress, clamp01(fadeProgress));
     strokeStar(ctx, 285, heading, progress, "#bc3e46", 14);
     strokeStar(ctx, 285, heading, progress, "#f55356", 9);
   } finally {

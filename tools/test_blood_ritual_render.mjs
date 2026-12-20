@@ -70,15 +70,15 @@ try {
     const direct = (stage, drawProgress = 1, alpha = 1, time = 3.15, angle = 0) => {
       const canvas = make();
       drawBloodRitualHybrid(canvas.getContext("2d"), { pos: { x: 220, y: 220 }, radius: 100,
-        stage, time, angle, drawProgress, alpha });
+        stage, time, angle, drawProgress, fadeProgress: 1 - alpha, alpha });
       return pixels(canvas);
     };
     const cases = [], legacy = [];
-    for (const progress of [0, .2, .5, .8, 1]) {
+    for (const progress of [0, .2, .5, .56, .68, .8, 1]) {
       for (const name of ["eternal", "unique", "primordial"]) {
         const actual = render(RARITY_IDS[name], progress), { drawProgress, alpha } = actual.phase;
         cases.push({ name, progress, phase: actual.phase, ...metrics(actual.data),
-          difference: difference(actual.data, direct(name === "primordial" ? 5 : 3, drawProgress, alpha)) });
+          difference: difference(actual.data, direct(name === "primordial" ? 5 : name === "unique" ? 4 : 3, drawProgress, alpha)) });
       }
       const baseline = render(RARITY_IDS.super, progress).data;
       for (const name of ["common", "unusual", "rare", "epic", "legendary", "mythic", "ultra"])
@@ -91,7 +91,7 @@ try {
     document.body.append(sheet);
     const sheetContext = sheet.getContext("2d");
     sheetContext.fillStyle = "#180c12"; sheetContext.fillRect(0, 0, 1200, 350);
-    ["Super (legacy)", "Eternal (03)", "Unique (03)", "Primordial (05)"].forEach((name, i) => {
+    ["Super (legacy)", "Eternal (03)", "Unique (04)", "Primordial (05)"].forEach((name, i) => {
       sheetContext.drawImage(full[i].canvas, i * 300, 40, 300, 300);
       sheetContext.fillStyle = "#fff"; sheetContext.font = "18px sans-serif"; sheetContext.fillText(name, i * 300 + 15, 28);
     });
@@ -120,7 +120,7 @@ try {
       eternalUniqueDifference: difference(full[1].data, full[2].data),
       superEternalDifference: difference(full[0].data, full[1].data),
       eternalPrimordialDifference: difference(full[1].data, full[3].data),
-      periodic: [3, 5].map(stage => ({ stage, difference: difference(direct(stage), direct(stage, 1, 1, 9.15)),
+      periodic: [3, 4, 5].map(stage => ({ stage, difference: difference(direct(stage), direct(stage, 1, 1, 9.15)),
         atZero: metrics(direct(stage, 1, 1, 0)) })) };
   });
   await page.locator("#blood-ritual-review").screenshot({ path: resolve(output, "comparison.png") });
@@ -134,8 +134,8 @@ try {
   }
   assert(result.legacy.every(item => item.difference === 0), "Super and lower must share the legacy effect");
   for (const [name, stage] of result.stages)
-    assert.equal(stage, name === "primordial" ? 5 : ["eternal", "unique"].includes(name) ? 3 : 0, name);
-  assert.equal(result.eternalUniqueDifference, 0);
+    assert.equal(stage, name === "primordial" ? 5 : name === "unique" ? 4 : name === "eternal" ? 3 : 0, name);
+  assert(result.eternalUniqueDifference > 1000);
   assert(result.superEternalDifference > 1000 && result.eternalPrimordialDifference > 1000);
   assert.equal(result.points.length, 6); assert(result.points.every(point => Number.isFinite(point.x) && Number.isFinite(point.y)));
   assert(result.headPainted, "particle path must match the partially drawn visible main star");

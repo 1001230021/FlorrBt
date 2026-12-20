@@ -5520,7 +5520,7 @@ function drawBloodSacrificeEffect(
   if (stage) {
     drawBloodRitualHybrid(ctx, {
       pos, radius: innerRadius, stage, time: currentRenderTimeSeconds, angle,
-      drawProgress: phase.drawProgress, alpha: phase.alpha,
+      drawProgress: phase.drawProgress, fadeProgress: phase.fadeProgress, alpha: phase.alpha,
     });
     latestPoint = phase.drawProgress > 0
       ? bloodSacrificePathPoint(innerPath, innerPath.totalLength * phase.drawProgress)
