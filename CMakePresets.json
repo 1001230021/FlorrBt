@@ -19,6 +19,14 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
     },
     {
+      "name": "phone",
+      "inherits": "release",
+      "cacheVariables": {
+        "FLORRBT_WITH_MYSQL": "OFF",
+        "CMAKE_CXX_FLAGS_RELEASE": "-O1 -DNDEBUG"
+      }
+    },
+    {
       "name": "dev",
       "inherits": "debug",
       "cacheVariables": { "FLORRBT_SERVER_PCH": "ON", "FLORRBT_BUILD_RUNTIME_TESTS": "ON" }
@@ -30,6 +38,7 @@
     }
   ],
   "buildPresets": [
+    { "name": "phone", "configurePreset": "phone", "configuration": "Release", "targets": ["FlorrBt_Server"], "jobs": 1 },
     { "name": "dev", "configurePreset": "dev", "configuration": "Debug", "targets": ["FlorrBt_Server"] },
     { "name": "test", "configurePreset": "dev", "configuration": "Debug", "targets": ["FlorrBt_RuntimeTests"] },
     { "name": "debug", "configurePreset": "debug", "configuration": "Debug" },

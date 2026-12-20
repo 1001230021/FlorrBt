@@ -48,8 +48,8 @@ ctest --preset test
 在 Debian 或 Ubuntu 用户空间中准备支持 C++20 的编译器、Git、CMake 3.24 及以上版本，以及 [CI 的 Linux 依赖](.github/workflows/build-server.yml)。首次配置需要联网获取 curl，缺少 SFML 3 时还会下载 SFML。建议在 Linux 文件系统内构建。
 
 ```sh
-cmake --preset release -B build/phone -DFLORRBT_WITH_MYSQL=OFF -DCMAKE_CXX_FLAGS_RELEASE="-O1 -DNDEBUG"
-cmake --build build/phone --target FlorrBt_Server --parallel 1
+cmake --preset phone
+cmake --build --preset phone
 ```
 
 上述命令适合先验证服务端能否编译，关闭了 MySQL 后端。需要连接 MySQL 时安装开发库并重新配置为 `-DFLORRBT_WITH_MYSQL=ON`。只验证标准库测试时可以独立构建，省去 SFML、TMJ 和网络传输依赖。
