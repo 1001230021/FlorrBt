@@ -103,6 +103,16 @@ jobs:
           node-version: 24
       - name: Run bridge and client tests
         run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=web.xml tests/web_bridge/*.test.mjs tests/web_client/*.test.mjs
+      - name: Identify failed Web tests
+        if: failure() && hashFiles('web.xml') != ''
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          for case in ET.parse("web.xml").iter("testcase"):
+              if case.find("failure") is not None or case.find("error") is not None:
+                  title = case.get("name", "Unnamed test").replace("%", "%25").replace("\n", " ").replace("\r", " ")
+                  print(f"::error::Web test failed — {title}")
+          PY
       - name: Save Web test report
         if: always()
         uses: actions/upload-artifact@v7

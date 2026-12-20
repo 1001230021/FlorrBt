@@ -34,6 +34,7 @@ writeFileSync(path.join(directory, "checks.cpp"), `
 #include "Server/Persistence/account_identity_codec.h"
 #include "Server/Persistence/character_state_codec.h"
 #include "Shared/mod_petal_type.h"
+#include "Shared/protocol/snapshot_types.h"
 #include "Shared/swept_collision.h"
 #include <cstdio>
 #include <cstdlib>

@@ -43,6 +43,9 @@ for (const [file, ...args] of cases) {
   writeFileSync(out + "/" + file + ".log", log);
   if (result.status !== 0 || result.error) {
     failed.push(file);
+    if (process.env.GITHUB_ACTIONS === "true") {
+      console.error("::error file=tools/" + file + "::" + group + " regression failed in " + file);
+    }
     console.error("FAIL", file, result.signal || result.status, log.slice(0, 1200), log.slice(1200).slice(-700));
   } else console.log("PASS", file, ...args);
 }
