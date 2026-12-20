@@ -267,11 +267,11 @@ try {
       const sampleContext = sample.getContext("2d");
       const samplePixel = (x, y) => Array.from(sampleContext.getImageData(Math.round(x), Math.round(y), 1, 1).data);
       const detachmentY = 90 + layout.detachmentY + layout.detachmentHeight / 2;
-      const start = 150 - layout.width * .47;
-      const check = { debt, layout, white: samplePixel(start + layout.width * .15, detachmentY),
+      const start = 150 - layout.detachmentWidth / 2;
+      const check = { debt, layout, white: samplePixel(start + layout.detachmentWidth * .15, detachmentY),
         mana: samplePixel(140, 90 + layout.top + layout.manaHeight / 2),
         health: samplePixel(140, 90 + layout.barY + layout.barHeight / 2),
-        gray: debt ? samplePixel(start + layout.width * .94 * (.6 + detachmentBarEndpoint(.6 + debt)) / 2, detachmentY) : null };
+        gray: debt ? samplePixel(start + layout.detachmentWidth * (.6 + detachmentBarEndpoint(.6 + debt)) / 2, detachmentY) : null };
       barChecks.push(check);
       barContext.drawImage(sample, index * 300, 40);
       barContext.fillStyle = "#fff"; barContext.font = "17px sans-serif";
