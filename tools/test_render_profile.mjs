@@ -5,6 +5,7 @@ import vm from "node:vm";
 import { getRenderProfile } from "../web/src/render_profile.js";
 import { RasterBudget } from "../web/src/raster_budget.js";
 import { createPreparationQueue } from "../web/src/preparation_queue.js";
+import { resizeCanvasSurface, createCanvasSurface } from '../web/src/canvas_memory.js';
 
 const source = name => readFileSync(new URL(`../web/src/${name}`, import.meta.url), "utf8");
 const executable = name => source(name)
@@ -20,10 +21,10 @@ const phone = getRenderProfile({ navigator: android(8) });
 const lowMemory = getRenderProfile({ navigator: android(4) });
 assert.equal(phone.initialAutoDpr, 1.5);
 assert.equal(phone.maxAutoDpr, 2);
-assert.equal(phone.rasterBudgetBytes, 96 * MiB);
+assert.equal(phone.rasterBudgetBytes, 40 * MiB);
 assert.equal(lowMemory.initialAutoDpr, 1.25);
 assert.equal(lowMemory.maxAutoDpr, 1.5);
-assert.equal(lowMemory.rasterBudgetBytes, 64 * MiB);
+assert.equal(lowMemory.rasterBudgetBytes, 24 * MiB);
 assert.equal(getRenderProfile({ navigator: desktop }).rasterBudgetBytes, 192 * MiB);
 assert.equal(getRenderProfile({ navigator: desktop }).maxAutoDpr, Infinity);
 assert.equal(getRenderProfile({ navigator: { userAgent: "iPhone" } }).initialAutoDpr, 1.5);
@@ -37,7 +38,7 @@ assert.equal(getRenderProfile({ navigator: desktop, window: { screen: { width: 1
   matchMedia: () => ({ matches: true }) } }).rasterBudgetBytes, 192 * MiB,
   "touch laptops retain the desktop budget");
 for (const memory of [undefined, 0, NaN, Infinity])
-  assert.equal(getRenderProfile({ navigator: android(memory) }).rasterBudgetBytes, 96 * MiB);
+  assert.equal(getRenderProfile({ navigator: android(memory) }).rasterBudgetBytes, 40 * MiB);
 
 function renderer({ navigator = android(8), dpr = 3, fps = 60 } = {}) {
   let now = 0, width = 0, height = 0, preparationBusy = false, saved = 0;
@@ -51,9 +52,10 @@ function renderer({ navigator = android(8), dpr = 3, fps = 60 } = {}) {
     viewZoomPercent: 100, renderViewZoomPercent: 100 };
   const window = { devicePixelRatio: dpr, innerWidth: 390, innerHeight: 844 };
   const viewport = vm.runInNewContext(`${executable("viewport.js")};
-    ({resizeCanvas,resolveRenderScale,initialAutoDpr,maxAutoDpr,nativeDpr,minRenderScale})`, {
+    ({resizeCanvas,resolveRenderScale,initialAutoDpr,maxAutoDpr,nativeDpr,minRenderScale,limitRenderScale})`, {
     state, window, renderProfile: getRenderProfile({ navigator, window }),
     dom: { canvas, ctx: { setTransform() { writes.transform++; } } },
+    canvasMemoryScale:()=>1, onCanvasMemoryPressure(){}, reportCanvasFailure(){}, resizeCanvasSurface, requestRedraw(){},
   });
   const scale = vm.runInNewContext(`${executable("render_scale.js")};
     ({initRenderScale,setRenderScaleMode,resetRenderScaleForScene,noteRenderFrameCost,noteSceneDrawCost,updateAdaptiveRenderScale,sceneDrawCostEma})`, {
@@ -83,7 +85,7 @@ function renderer({ navigator = android(8), dpr = 3, fps = 60 } = {}) {
 for (const [navigator, expected] of [[android(8), 1.5], [android(2), 1.25], [desktop, 3]]) {
   const r = renderer({ navigator });
   assert.equal(r.state.dpr, expected);
-  assert.equal(r.canvas.width, Math.round(390 * expected));
+  assert.equal(r.canvas.width, Math.floor(390 * expected));
   assert.equal(r.canvas.style.width, "390px");
   assert.equal(r.canvas.style.height, "844px");
   const initialWrites = { ...r.writes };
@@ -91,8 +93,8 @@ for (const [navigator, expected] of [[android(8), 1.5], [android(2), 1.25], [des
   assert.deepEqual(r.writes, initialWrites, "same resize preserves canvas contents/context");
   r.window.innerHeight = 800;
   assert.equal(r.resizeCanvas(), true);
-  assert.equal(r.writes.width, initialWrites.width, "height-only resize does not reassign width");
-  assert.equal(r.writes.height, initialWrites.height + 1);
+  assert.equal(r.writes.width, initialWrites.width + 2, "free the old store before resizing either dimension");
+  assert.equal(r.writes.height, initialWrites.height + 2);
   assert.equal(r.writes.transform, initialWrites.transform + 1);
   r.window.innerHeight += 0.001;
   assert.equal(r.resizeCanvas(), false, "subpixel CSS changes with identical pixels do not allocate");
@@ -230,7 +232,7 @@ assert.equal(suspended.state.dpr, 1.5, "one resumed frame cannot supply a minute
 for (const mode of ["native", "0.75", "2.25", "4"]) {
   const r = renderer({ navigator: android(2) });
   r.setRenderScaleMode(mode); r.busy(true);
-  const expected = mode === "native" ? 3 : Number(mode);
+  const expected = Math.min(mode === "native" ? 3 : Number(mode), Math.sqrt(2*MiB/(390*844)));
   r.run(30, 50); r.busy(false); r.run(30, 0.1);
   assert.equal(r.state.dpr, expected);
   const manualWrites = { ...r.writes }, manualState = { ...r.state }, manualSaved = r.saved;
@@ -249,8 +251,9 @@ for (const mode of ["native", "0.75", "2.25", "4"]) {
 
 // Map overview, chunks and sprite/tint entries share one byte budget.
 for (const profile of [phone, lowMemory, getRenderProfile({ navigator: desktop })]) {
-  const budget = vm.runInNewContext(`${executable("raster_budget.js")};sceneRasterBudget`, { renderProfile: profile });
+  const budget = vm.runInNewContext(`${executable("raster_budget.js")};sceneRasterBudget`, { renderProfile: profile, onCanvasMemoryPressure(){} });
   assert.equal(budget.limitBytes, profile.rasterBudgetBytes);
+  budget.setLimit(96 * MiB);
   const released = [], overview = {}, chunk = {}, sprite = {};
   budget.store(overview, 24 * MiB, () => released.push("overview"));
   budget.store(chunk, 24 * MiB, () => released.push("chunk"));
@@ -292,11 +295,17 @@ function spriteCache(limit) {
   const queue = createPreparationQueue({ clock: () => 1, schedule: fn => frames.push(fn) });
   let allocations = 0;
   class Sprite { complete = true; naturalWidth = 64; src = "original.svg"; }
+  const createSurface = (width,height) => createCanvasSurface(width,height,{factory:()=>{
+    allocations++;
+    const canvas={width:0,height:0,getContext:()=>({drawImage(){},fillRect(){}})};
+    canvases.push(canvas);return canvas;
+  }});
   const sprites = vm.runInNewContext(`${executable("sprite_raster_cache.js")};
     ({drawSpriteImage,setSpriteRasterFrameTime,setSpriteHitTint})`, {
     state: { dpr: 1 }, sceneRasterBudget: budget, HTMLImageElement: Sprite,
     performance: { now: () => 1 }, enqueuePreparation: (work, options) => queue.enqueue(work, options),
     requestRedraw() {},
+    createCanvasSurface: createSurface,
     document: { createElement() {
       allocations++;
       const canvas = { width: 0, height: 0, getContext: () => ({ drawImage() {}, fillRect() {} }) };

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { createMapChunkCache, getMapRasterBounds } from "../web/src/map_chunk_cache.js";
 import * as geometry from "../web/src/map_geometry.js";
+import { buildWaterTiles, drawWater } from "../web/src/water_surface.js";
 import { createMapResourceCache } from "../web/src/map_resources.js";
 import { prepareMapGeometry } from "../web/src/map_geometry_jobs.js";
 import { enqueuePreparation } from "../web/src/preparation_queue.js";
@@ -29,6 +30,7 @@ const scope = {
   mapLayerRole, shortcutReveal, drawRasterImage,
   loadVisualImage: src => { const image = new FakeImage(); image.src = src; return image; },
   whenVisualReady: async image => image.complete && image.naturalWidth > 0,
+  buildWaterTiles, drawWater,
   appState: {}, dom: { ctx: canvasContext },
   clientRuntimeConfig: { minimapTileSubdivisions: 2, minimapTextureSampleSizePx: 4,
     minimapTextureCoverageThreshold: 0.002, minimapCollisionSamplesPerAxis: 2, minimapCollisionCoverageThreshold: 0.08 },

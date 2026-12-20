@@ -32,6 +32,8 @@ writeFileSync(path.join(directory, "checks.cpp"), `
 #include "Server/Persistence/account_store.h"
 #include "Server/Persistence/economy_codec.h"
 #include "Server/Persistence/account_identity_codec.h"
+#include "Server/Persistence/character_state_codec.h"
+#include "Shared/mod_petal_type.h"
 #include "Shared/swept_collision.h"
 #include <cstdio>
 #include <cstdlib>
@@ -40,7 +42,8 @@ writeFileSync(path.join(directory, "checks.cpp"), `
 #include <mutex>
 #include <sstream>
 void check(bool ok,const char* message) { if(!ok) {std::fprintf(stderr,"FAIL %s\\n",message);std::exit(1);} }
-class CEntity { public: virtual ~CEntity()=default; florrbt::Vector2f pos{}; florrbt::Vector2f Pos() const {return pos;} };
+class CEntity { public: virtual ~CEntity()=default; florrbt::Vector2f pos{}; florrbt::Vector2f Pos() const {return pos;}
+ int plane=0; bool SharesPlane(const CEntity& other) const {return plane==other.plane;} };
 class ICrabDashMob { public: virtual ~ICrabDashMob()=default;
  virtual bool IsDashActive()const{return false;} virtual bool IsDashRecovering()const{return false;} };
 class CMobBase : public CEntity { public: bool attack=false,defend=false; int team=0,move=0; int& Team(){return team;}
@@ -81,6 +84,8 @@ class CDrop : public CEntity {
  std::string m_owner_account,m_owner_inventory_account; PetalType m_type=PetalType::Basic; ERarity m_rarity=ERarity::Common;
  std::uint16_t m_stack_num=1; float m_timer=30,m_unable_picked_timer=0;
  bool removed=false,m_inertia_active=false;
+ bool pending=false; bool HasPendingReward()const{return pending;}
+ ERarity GetRarity()const{return m_rarity;}
  CGameWorld* GameWorld() const {return world;} int Id()const{return id;}
  bool IsMarkedForDes()const{return removed;} void MarkForDestroy(EEntityRemovalReason){removed=true;}
  void MergeNearbyDrops(); bool IsOwnedBy(const CPlayer&)const; bool CanBePickedUpBy(const CPlayer&)const;
@@ -90,15 +95,20 @@ class CPetal;
 struct Slot {std::vector<CPetal*> m_p_petals; std::vector<bool> m_bonus_active,m_reload_ignore_multiplier;
  float reload=0; void StartReload(int,float value){reload=value;} };
 class CFlower : public CEntity {public: std::vector<Slot> slots; bool dirty=false;
+ float refunded=0; void RefundDetachment(float amount){refunded+=amount;}
  auto& GetSlots(){return slots;} void MarkFinalStatsDirty(){dirty=true;} };
 struct Behavior {int clears=0; void OnPetalCleared(CPetal*,ERarity,CFlower*){++clears;} };
 struct Prototype {std::unique_ptr<Behavior> m_p_behavior=std::make_unique<Behavior>();} prototype;
 const Prototype* FindPetalPrototype(EPetalType){return &prototype;}
+constexpr auto phantom_fang_type = ToPetalType(EModPetalType::PhantomFang);
 class CPetal : public CEntity {
  public: CEntity* owner=nullptr; bool m_clear_notified=false,m_reload_ignore_multiplier=false;
  float m_reload_override=-1; struct Stats{float reload=2;} m_final_petal_stats;
  ERarity m_rarity=ERarity::Common;
- CEntity* GetOwner()const{return owner;} EPetalType GetPetalType()const{return EPetalType::Basic;}
+ EPetalType m_petal_type=EPetalType::Basic; ERarity GetRarity()const{return m_rarity;}
+ bool m_phantom_fang_cost_recorded=false,m_phantom_fang_refund_resolved=false,m_phantom_fang_contact_resolved=false;
+ float m_phantom_fang_detachment_intended_transfer=0,m_phantom_fang_detachment_transferred=0,m_phantom_fang_detachment_cost=0;
+ CEntity* GetOwner()const{return owner;} EPetalType GetPetalType()const{return m_petal_type;}
  void NotifyCleared(); void OnBeforeRemoved(EEntityRemovalReason);
 };
 ${extract(petals,"void CPetal::NotifyCleared(")}
@@ -109,6 +119,7 @@ ${extract(petals,"void CPetal::OnBeforeRemoved(")}
 namespace sqltest {
 constexpr int kContainerInventory=0,kContainerSlots=1,kContainerSecondarySlots=2;
 std::mutex g_publish_state_mutex; std::map<std::string,SPlayerAccount> g_published_accounts;
+std::set<std::string> g_published_invitations;
 bool g_publish_state_seeded=true; std::vector<std::string> queries; std::string fail_on;
 bool IsSandboxAccount(const std::string& name){return name.rfind("@sandbox:",0)==0;}
 struct CMysqlConnection {bool Open(std::string*){return true;} std::string Quoted(const std::string& s){return "'"+s+"'";} };
@@ -117,7 +128,8 @@ bool Query(CMysqlConnection&,const std::string& s,std::string* error){queries.pu
  if(!fail_on.empty()&&s.find(fail_on)!=std::string::npos){if(error)*error="injected";return false;}return true;}
 ${extract(mysql,"void AppendItemRows(")}
 ${extract(mysql,"bool WriteAccountRows(")}
-bool PublishSnapshot(const SAccountSnapshot&,std::uint64_t,std::string*,bool unique_ledger_initialized=true);
+bool PublishSnapshot(const SAccountSnapshot&,std::uint64_t,std::string*,bool unique_ledger_initialized=true,
+                     const std::vector<std::string>& invitations={});
 ${extract(mysql,"bool PublishSnapshot(const SAccountSnapshot&")}
 bool issued(const char* text){for(const auto& q:queries)if(q.find(text)!=std::string::npos)return true;return false;}
 }
@@ -155,7 +167,9 @@ int main(){
  old.m_timer=.1f;fresh.m_timer=30;fresh.m_stack_num=5;fresh.m_unable_picked_timer=.2f;
  world.grid.entities={&old,&fresh};old.MergeNearbyDrops();check(old.m_stack_num==1,"pickup delay blocks merge");
  fresh.m_unable_picked_timer=0;fresh.m_inertia_active=true;old.MergeNearbyDrops();check(old.m_stack_num==1,"inertia blocks merge");
- fresh.m_inertia_active=false;old.MergeNearbyDrops();check(old.m_stack_num==6&&old.m_timer==30&&fresh.removed,"merged stack keeps later expiry");
+ fresh.m_inertia_active=false;fresh.pending=true;old.MergeNearbyDrops();check(old.m_stack_num==1,"pending reward blocks merge");
+ fresh.pending=false;fresh.plane=1;old.MergeNearbyDrops();check(old.m_stack_num==1,"different planes block merge");
+ fresh.plane=0;old.MergeNearbyDrops();check(old.m_stack_num==6&&old.m_timer==30&&fresh.removed,"merged stack keeps later expiry");
  check(!old.CanBePickedUpBy(*context.players[0])&&old.CanBePickedUpBy(*returning),"drop owner remains A");
  old.m_owner_inventory_account="@sandbox:test";returning->progress="@sandbox:test";
  check(old.CanBePickedUpBy(*returning),"temporary drop matches its progress scope");
@@ -218,8 +232,10 @@ writeFileSync(path.join(directory, "CMakeLists.txt"), `cmake_minimum_required(VE
 project(ServerLifecycleChecks LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 add_executable(ServerLifecycleChecks checks.cpp
+  "${root.replaceAll("\\", "/")}/src/Shared/config/config_defaults.cpp"
   "${root.replaceAll("\\", "/")}/src/Server/Persistence/economy_codec.cpp"
   "${root.replaceAll("\\", "/")}/src/Server/Persistence/account_identity_codec.cpp"
+  "${root.replaceAll("\\", "/")}/src/Server/Persistence/character_state_codec.cpp"
   "${root.replaceAll("\\", "/")}/src/Engine/json_value.cpp")
 target_compile_definitions(ServerLifecycleChecks PRIVATE NOMINMAX)
 if(MSVC)
@@ -240,7 +256,7 @@ for (const [command, args] of [
   if(result.status!==0)process.exit(result.status||1);
 }
 // Cross-layer hooks/serialization use the same stable owner everywhere.
-const reload=read("src/Server/HotReload/hot_reload_snapshot.cpp"),world=read("src/Server/Game/gameworld.cpp");
+const reload=["capture","restore","players","worlds"].map(part=>read("src/Server/HotReload/hot_reload_snapshot_"+part+".cpp")).join("\n"),world=read("src/Server/Game/gameworld_entities.cpp");
 const transition=read("src/Server/Game/world_transition.cpp");
 assert.match(reload,/Field\("account_name", record.m_account_name\)/);
 assert.match(reload,/Field\("owner_account", drop->GetOwnerAccount\(\)\)/);

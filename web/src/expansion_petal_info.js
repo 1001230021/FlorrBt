@@ -3,9 +3,9 @@ import { EXPANSION_PETALS } from './expansion_content.js';
 
 const byId = new Map(EXPANSION_PETALS.map(e => [PETAL_IDS[e.key], e.key]));
 export const expansionNonStackKeys = Object.freeze(['salt','clover','cutter','sponge','root','mysterious_powder','poo','nazar_amulet','monstera','mecha_antennae','paranormal_goggles','champion_crown','pharaoh_crown']);
-const levelOf = r => r === RARITY_IDS.exotic ? 1 : r === RARITY_IDS.unique ? 9 : r === RARITY_IDS.primordial ? 10 : Math.max(1, Math.min(9, r));
+const levelOf = r => r === RARITY_IDS.expensive ? 1 : r === RARITY_IDS.unique ? 9 : r === RARITY_IDS.primordial ? 10 : Math.max(1, Math.min(9, r));
 const four = new Set(['grapes','sand','peas','blueberries']);
-// GetLevel maps Eternal/Unique to 9 and Exotic to 1 before the subtraction.
+// GetLevel maps Eternal/Unique to 9 and Expensive to 1 before the subtraction.
 export function pharaohSummonRarity(rarity) {
   return Math.max(1, levelOf(rarity) - 2);
 }

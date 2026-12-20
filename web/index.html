@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="./mobile.css" />
     <link rel="stylesheet" href="./layout.css" />
     <link rel="stylesheet" href="./dev_debug.css" />
+    <link rel="stylesheet" href="./src/controllers/waiting/room_config_feature.css" />
     <link rel="stylesheet" href="./ui_theme.css" />
   </head>
   <body class="florr-ui">
@@ -34,56 +35,20 @@
       <div class="loading-screen-label" data-i18n="ui.loading">Loading...</div>
     </div>
 
-    <main id="authPanel" class="auth-panel ui">
+    <main id="authPanel" class="auth-panel ui" data-ui-motion="center">
       <h1>FlorrBt <small id="appVersion" class="auth-version">v1.0</small></h1>
-      <div id="authFormHome"><div id="authFields">
-      <label>
-        <span data-i18n="ui.auth.socket">Socket</span>
-        <input
-          id="wsUrl"
-          class="ui-text-input"
-          autocomplete="url"
-          autocapitalize="none"
-          spellcheck="false"
-        />
-      </label>
-      <label>
-        <span data-i18n="ui.auth.account">Account</span>
-        <input
-          id="account"
-          class="ui-text-input"
-          type="text"
-          name="username"
-          autocomplete="username"
-          autocapitalize="none"
-          spellcheck="false"
-          maxlength="32"
-        />
-      </label>
-      <label id="authPasswordRow">
-        <span data-i18n="ui.auth.password">Password</span>
-        <input
-          id="password"
-          class="ui-text-input"
-          type="password"
-          name="password"
-          autocomplete="current-password"
-          maxlength="64"
-        />
-      </label>
-      <label id="registerModeRow" class="checkbox-row">
-        <input id="registerMode" type="checkbox" />
-        <span data-i18n="ui.auth.register">Register</span>
-      </label>
-      <button id="connectBtn" type="button" data-i18n="ui.auth.connect">
-        Connect
-      </button>
-      <p id="authStatus" class="auth-status">
-        Disconnected
-      </p>
-      </div></div>
-      <button id="startGameBtn" class="hidden" type="button" data-i18n="ui.auth.startGame">Start game</button>
-      <p id="startStatus" class="auth-status hidden" role="status" aria-live="polite"></p>
+      <div class="start-player-row">
+        <span id="startIdentity" class="start-identity"></span>
+        <button id="startGameBtn" type="button" data-i18n="ui.auth.ready">Ready</button>
+      </div>
+      <div id="startMapPicker" class="start-map-picker" role="group" aria-label="Map" data-i18n-aria-label="ui.auth.map">
+        <button id="gardenMapBtn" type="button" class="start-map-button selected" aria-pressed="true">Garden</button>
+        <button type="button" class="start-map-button" disabled>Desert</button>
+        <button type="button" class="start-map-button" disabled>Ocean</button>
+        <button type="button" class="start-map-button" disabled>Jungle</button>
+        <button type="button" class="start-map-button" disabled>Hel</button>
+      </div>
+      <p id="startStatus" class="auth-status" role="status" aria-live="polite"></p>
     </main>
 
     <img
@@ -115,11 +80,39 @@
           <p id="accountBindingStatus" class="auth-status" role="status" aria-live="polite"></p>
         </section>
       </div>
-      <div id="accountFormHost"></div>
+      <div id="accountFormHost">
+        <div id="authFields">
+          <label>
+            <span data-i18n="ui.auth.socket">Socket</span>
+            <input id="wsUrl" class="ui-text-input" autocomplete="url" autocapitalize="none" spellcheck="false" />
+          </label>
+          <label>
+            <span data-i18n="ui.auth.account">Account</span>
+            <input id="account" class="ui-text-input" type="text" name="username" autocomplete="username"
+              autocapitalize="none" spellcheck="false" maxlength="32" />
+          </label>
+          <label id="authPasswordRow">
+            <span data-i18n="ui.auth.password">Password</span>
+            <input id="password" class="ui-text-input" type="password" name="password" autocomplete="current-password" maxlength="64" />
+          </label>
+          <label id="registerModeRow" class="checkbox-row">
+            <input id="registerMode" type="checkbox" />
+            <span data-i18n="ui.auth.register">Register</span>
+          </label>
+          <label id="invitationCodeRow" class="hidden" inert>
+            <span data-i18n="ui.auth.invitationCode">Invitation code (required when enabled by the server)</span>
+            <input id="invitationCode" class="ui-text-input" type="text" autocomplete="off"
+              autocapitalize="none" spellcheck="false" maxlength="6" pattern="[A-Za-z0-9]{6}" disabled />
+          </label>
+          <button id="connectBtn" type="button" data-i18n="ui.auth.connect">Connect</button>
+          <p id="authStatus" class="auth-status">Disconnected</p>
+        </div>
+      </div>
     </section>
 
     <section
       id="emailBindingPanel"
+      data-ui-motion="center"
       class="auth-panel email-binding-panel ui hidden"
       aria-labelledby="emailBindingTitle"
     >
@@ -221,6 +214,7 @@
 
     <section
       id="quickActions"
+      data-ui-motion="left"
       class="quick-actions ui hidden"
       aria-label="Quick actions"
       data-i18n-aria-label="ui.quick.ariaLabel"
@@ -284,6 +278,7 @@
 
     <section
       id="topLeftActions"
+      data-ui-motion="top"
       class="top-left-actions ui hidden"
       aria-label="Top left actions"
     >
@@ -293,9 +288,7 @@
       <button id="accountBtn" class="top-action top-action-account" type="button"
         title="Account" aria-label="Account" aria-pressed="false" aria-controls="accountPanel"
         data-i18n-title="ui.auth.account" data-i18n-aria-label="ui.auth.account">
-        <svg class="account-icon" viewBox="0 0 40 40" aria-hidden="true" focusable="false">
-          <path fill="currentColor" d="M20 5c-5 0-7 3.8-7 8.5 0 3.2 1.4 6.5 3.7 8.2v2C10.3 25 8 28.8 8 34h24c0-5.2-2.3-9-8.7-10.3v-2c2.3-1.7 3.7-5 3.7-8.2C27 8.8 25 5 20 5z"/>
-        </svg>
+        <span class="account-icon" aria-hidden="true"></span>
       </button>
       <button
         id="topSettingsBtn"
@@ -325,6 +318,7 @@
 
     <section
       id="chatPanel"
+      data-ui-motion="left"
       class="chat-panel ui hidden"
       aria-label="Chat"
       data-i18n-aria-label="ui.chat.ariaLabel"
@@ -361,9 +355,9 @@
         id="chatHint"
         class="chat-hint"
         type="button"
-        data-i18n="ui.chat.hint"
       >
-        Press [ENTER] or click here to chat
+        <span data-i18n="ui.chat.hint">Press [ENTER] or click here to chat</span>
+        <span data-i18n="ui.mobile.chat">Chat</span>
       </button>
       <div
         id="chatComposer"
@@ -390,7 +384,7 @@
       aria-hidden="true"
     ></aside>
 
-    <section id="sliderPanel" class="slider-panel ui hidden" aria-hidden="true">
+    <section id="sliderPanel" class="slider-panel ui hidden" data-ui-motion="right" aria-hidden="true">
       <div class="slider-panel-header">
         <span id="sliderTitle" class="slider-title" data-i18n="ui.slider.title"
           >Slider</span
@@ -428,7 +422,7 @@
       />
     </section>
 
-    <section id="slotsPanel" class="slots-panel ui">
+    <section id="slotsPanel" class="slots-panel ui hidden" data-ui-motion="bottom">
       <div class="slot-row-wrap">
         <div id="primarySlots" class="slot-row"></div>
         <button
@@ -439,15 +433,7 @@
           aria-label="Show or hide reserve petals"
           data-i18n-aria-label="ui.mobile.toggleReserve"
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="M6 9l6 7 6-7z"
-              fill="currentColor"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linejoin="round"
-            />
-          </svg>
+          <span class="slot-collapse-icon" aria-hidden="true"></span>
         </button>
       </div>
       <div class="slot-row-wrap secondary-wrap">
@@ -481,7 +467,7 @@
       <div class="inventory-controls">
         <label class="inventory-stacking"
           ><input id="inventoryStacking" type="checkbox" /><span
-            data-i18n="ui.inventory.stacking">Stacking</span
+            data-i18n="ui.inventory.stacking">Stack</span
           ></label
         >
         <input
@@ -627,7 +613,8 @@
       data-i18n-aria-label="ui.codex.title"
     >
       <div class="panel-title">
-        <span data-i18n="ui.codex.title">Mob Gallery</span>
+        <span data-i18n="ui.codex.title" data-i18n-title="ui.codex.expensiveExcluded"
+          title="Expensive kills do not unlock gallery entries.">Mob Gallery</span>
         <button
           id="codexCloseBtn"
           class="panel-close"

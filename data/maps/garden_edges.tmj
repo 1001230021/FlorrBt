@@ -1,0 +1,57 @@
+{
+  "type": "map",
+  "compressionlevel": -1,
+  "tiledversion": "1.11.2",
+  "orientation": "orthogonal",
+  "renderorder": "right-down",
+  "version": "1.10",
+  "width": 7,
+  "height": 3,
+  "tilewidth": 512,
+  "tileheight": 512,
+  "infinite": false,
+  "nextlayerid": 2,
+  "nextobjectid": 1,
+  "layers": [
+    {
+      "type": "tilelayer",
+      "width": 7,
+      "height": 3,
+      "visible": true,
+      "opacity": 1,
+      "x": 0,
+      "y": 0,
+      "name": "curves",
+      "id": 1,
+      "data": [
+        0,
+        6,
+        10,
+        14,
+        10,
+        12,
+        0,
+        2,
+        15,
+        10,
+        11,
+        8,
+        7,
+        8,
+        0,
+        3,
+        10,
+        8,
+        2,
+        9,
+        0
+      ]
+    }
+  ],
+  "tilesets": [
+    {
+      "firstgid": 1,
+      "source": "../tiles/garden_edges.tsj"
+    }
+  ]
+}

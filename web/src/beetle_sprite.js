@@ -1,6 +1,7 @@
 import { drawSpriteImage } from "./sprite_raster_cache.js";
 import { getSpritePhase, getLimbMotionAmount } from "./sprite_motion.js";
-import { prepareSvgImage, whenVisualReady } from "./visual_assets.js";
+import { spriteLayers, spriteLayerTexture, summonedBodyPalette } from "./animated_sprite_layers.js";
+import { whenVisualReady } from "./visual_assets.js";
 const BEETLE_VIEWBOX_SIZE = 110;
 const BEETLE_EFFECTIVE_BOX = 91.667;
 const BEETLE_BASE_FACE_ANGLE = -Math.PI * 0.75;
@@ -10,9 +11,6 @@ const BEETLE_LIMB_STROKE = "#333";
 const BEETLE_LIMB_STROKE_WIDTH = 4.667;
 const BEETLE_BASE_CACHE = new Map();
 const SUMMONED_BODY_FILL = "#f4dc59";
-const SUMMONED_BODY_DARK_FILL = "#d7bd3c";
-const SUMMONED_BODY_STROKE = "#c8ad35";
-
 const forelimbParts = [
   {
     pivot: { x: 53.25, y: 45.65 },
@@ -112,10 +110,9 @@ function beetleBaseImage(src, summoned) {
   let entry = BEETLE_BASE_CACHE.get(cacheKey);
   if (entry) return entry.image;
 
-  const image = prepareSvgImage(src, `beetle-${summoned}`, text => {
-    const body = stripStaticForelimbs(text);
-    return summoned ? recolorSummonedBodySvg(body) : body;
-  });
+  const limbs = new Set(spriteLayers(src).filter(layer => layer.kind === "path").slice(0, 4));
+  const image = spriteLayerTexture(src, `beetle-${summoned}`, layer => !limbs.has(layer),
+    {palette: summoned ? summonedBodyPalette : undefined});
   entry = { image };
   BEETLE_BASE_CACHE.set(cacheKey, entry);
 
@@ -129,54 +126,6 @@ export function prepareBeetleSprites() {
     beetleBaseImage("./assets/beetle.svg", true),
     beetleBaseImage("./assets/bandage_beetle.svg", false),
   ].map(whenVisualReady));
-}
-
-function stripStaticForelimbs(svgText) {
-  if (typeof DOMParser === "undefined" || typeof XMLSerializer === "undefined")
-    return svgText;
-
-  const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
-  const root = doc.documentElement;
-  if (!root || root.tagName.toLowerCase() !== "svg") return svgText;
-
-  const paths = Array.from(root.querySelectorAll("path"));
-  paths.slice(0, 4).forEach((node) => node.remove());
-  return new XMLSerializer().serializeToString(root);
-}
-
-function recolorSummonedBodySvg(svgText) {
-  if (
-    typeof DOMParser === "undefined" ||
-    typeof XMLSerializer === "undefined"
-  ) {
-    return svgText
-      .replace(/#905db0/gi, SUMMONED_BODY_FILL)
-      .replace(/#754b8f/gi, SUMMONED_BODY_DARK_FILL)
-      .replace(/#454545/gi, SUMMONED_BODY_DARK_FILL)
-      .replace(/#555\b/gi, SUMMONED_BODY_FILL);
-  }
-
-  const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
-  const root = doc.documentElement;
-  if (!root || root.tagName.toLowerCase() !== "svg") return svgText;
-
-  root.querySelectorAll("[fill]").forEach((node) => {
-    const fill = (node.getAttribute("fill") || "").trim().toLowerCase();
-    if (!fill || fill === "none") return;
-    node.setAttribute("fill", summonedBodyFill(fill));
-  });
-  root.querySelectorAll("[stroke]").forEach((node) => {
-    const stroke = (node.getAttribute("stroke") || "").trim().toLowerCase();
-    if (!stroke || stroke === "none") return;
-    node.setAttribute("stroke", SUMMONED_BODY_STROKE);
-  });
-  return new XMLSerializer().serializeToString(root);
-}
-
-function summonedBodyFill(fill) {
-  if (fill === "#905db0" || fill === "#555") return SUMMONED_BODY_FILL;
-  if (fill === "#754b8f" || fill === "#454545") return SUMMONED_BODY_DARK_FILL;
-  return SUMMONED_BODY_FILL;
 }
 
 function clipSvgBounds(ctx) {

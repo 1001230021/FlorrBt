@@ -1,5 +1,5 @@
 #include "room_config_extension.h"
-#include "../gamecontrollers/waitingcontroller.h"
+#include "../controllers/waiting/waiting_controller.h"
 #include "../gameworld.h"
 #include "../player.h"
 

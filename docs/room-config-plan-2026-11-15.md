@@ -137,7 +137,7 @@ u8  json[json_len]    // UTF-8，payload 总长必须等于 json_len + 3
 | `src/Shared/room_config_msg.h` | JSON 收发结构：`SRoomConfigRequest/Result`、`SRoomConfigSchema/State`、打包函数、长度校验 |
 | `src/Shared/network_msg.h` | 加入 0xfd/0x23/0x24/0x25 常量与 `ServerMessage` 字段、`GetPackedSize/pack/parse` |
 | `src/Server/Game/controller_params.h/.cpp` | `CControllerParams::Erase`、`Keys()`、`SControllerParamInfo` 追加 `min/max/step/control/enum` 元数据 |
-| `src/Server/Game/gamecontrollers/waitingcontroller.h/.cpp` | owner、revision、`BuildSchema/BuildState/ApplyConfigChanges/CanEdit/CanStart`、快照字段 |
+| `src/Server/Game/controllers/waiting/waiting_controller.h/.cpp` | owner、revision、`BuildSchema/BuildState/ApplyConfigChanges/CanEdit/CanStart`、快照字段 |
 | `src/Server/Module/network_module.h/.cpp` | 解析 0xfd、排队 0x23/0x24/0x25、Welcome 后附带、0xf5 附带、广播 |
 | `src/Server/report.cpp` | `/create` 记录 owner；`/setting` 改为调用 `ApplyConfigChanges` |
 | `match_rules.cpp` / `ant_kingdom_controller.cpp` / `sandbox_controller.cpp` / `deathmatch_controller.cpp` | 补 min/max/control；移除死斗/沙盒 `map` 参数 |

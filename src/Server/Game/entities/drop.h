@@ -1,7 +1,7 @@
 #pragma once
-#include "../../../Shared/game_config.h"
+#include "../../../Shared/config/values.h"
 #include "../../../Shared/math_types.h"
-#include "../../../Shared/shared.h"
+#include "../../../Shared/gameplay_types.h"
 #include "../entity.h"
 #include <cstdint>
 #include <string>
@@ -39,6 +39,11 @@ class CDrop : public CEntity
     float GetPickupDelay() const { return m_unable_picked_timer; }
     float GetMergeTimer() const { return m_merge_timer; }
     float GetLifetime() const { return m_timer; }
+    bool HasPendingReward() const { return m_reward_sequence != 0; }
+    const std::string& PendingRewardAccount() const { return m_reward_account; }
+    std::uint64_t PendingRewardSequence() const { return m_reward_sequence; }
+    std::int64_t PendingRewardExperience() const { return m_reward_experience; }
+    bool RestorePendingReward(std::string account, std::uint64_t sequence, std::int64_t experience);
     void RestoreRuntime(float pickup_delay, float merge_timer, float lifetime)
     {
         m_unable_picked_timer = pickup_delay;
@@ -48,6 +53,12 @@ class CDrop : public CEntity
 
   private:
     void MergeNearbyDrops();
+    bool CompletePendingReward();
+
+    std::string m_reward_account;
+    std::uint64_t m_reward_sequence = 0;
+    std::int64_t m_reward_experience = 0;
+    std::uint64_t m_reward_save_generation = 0;
 
     PetalType m_type = PetalType::None;
     ERarity m_rarity = ERarity::Null;

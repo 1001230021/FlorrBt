@@ -1,10 +1,10 @@
 import { ChatFlag, clamp, rarityColor } from "./protocol.js";
 import { dom, state } from "./app_context.js";
 import { clientRuntimeConfig } from "./client_config.js";
-import { rarityExotic, rarityPrimordial } from "./game_ids.js";
+import { rarityExpensive, rarityPrimordial } from "./game_ids.js";
 import { t } from "./i18n.js";
 import { createTextInput } from "./text_input.js";
-import { runMotionPhase, setAnimatedVisibility } from "./ui_motion.js";
+import { setAnimatedVisibility } from "./ui_motion.js";
 import { clientCommandSpecs } from "./client_commands_spec.js";
 
 const {
@@ -31,6 +31,8 @@ export function createChatUi({
   focusTarget = canvas,
 } = {}) {
   let composeKind = composeKinds[0];
+  chatComposer.dataset.uiMotion = "bottom";
+  chatChannels.dataset.uiMotion = "center";
   let textInput = null;
   const commandHint = document.createElement("div");
   commandHint.className = "chat-command-hint hidden";
@@ -112,10 +114,6 @@ export function createChatUi({
     setAnimatedVisibility(chatComposer, false, { duration: 150 });
     setAnimatedVisibility(chatChannels, false, { duration: 150 });
     chatPanel.classList.remove("open");
-    runMotionPhase(chatPanel, "exiting", {
-      classPrefix: "chat-panel",
-      duration: 180,
-    });
     render();
     if (focus) focusTarget?.focus?.();
   };
@@ -125,10 +123,6 @@ export function createChatUi({
     beforeOpen?.();
     state.chatOpen = true;
     chatPanel.classList.add("open");
-    runMotionPhase(chatPanel, "entering", {
-      classPrefix: "chat-panel",
-      duration: 180,
-    });
     setAnimatedVisibility(chatChannels, true, { duration: 150 });
     textInput.setValue(prefix);
     refreshCommandHint();
@@ -332,8 +326,9 @@ function matchRarity(text) {
     uni: 10,
     p: 11,
     primordial: 11,
-    ex: rarityExotic,
-    exotic: rarityExotic,
+    ex: rarityExpensive,
+    exp: rarityExpensive,
+    expensive: rarityExpensive,
   };
   return aliases[key] || 0;
 }

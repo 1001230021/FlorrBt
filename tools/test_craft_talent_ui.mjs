@@ -1,9 +1,10 @@
 // Offline model/animation checks. No browser, game connection or account data.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createCanvas, Path2D } from "../build/render-qa/node_modules/@napi-rs/canvas/index.js";
 import { initI18n } from "../web/src/i18n.js";
 import { talentNodes, talentNodeByKey } from "../web/src/talent_data.js";
-import { buildTalentLayout, collectTalentChain, collectTalentRemoval, zoomTalentView } from "../web/src/talent_layout.js";
+import { buildTalentLayout, collectTalentChain, collectTalentRemoval, fitTalentView } from "../web/src/talent_layout.js";
 import { placeCraftReturns } from "../web/src/craft_slots.js";
 import { createCraftSpinController, getCraftPulseRadius } from "../web/src/craft_motion.js";
 import { createTalentTree } from "../web/src/ui_talents.js";
@@ -29,10 +30,16 @@ for (const root of layout.roots) {
   assert.ok(keys.has(root.key));
   for (const node of talentNodes) if (keys.has(node.base)) assert.ok(keys.has(node.key));
 }
-const view = { x: 40, y: 50, scale: 0.8 }, point = { x: 100, y: 120 };
-const zoomed = zoomTalentView(view, point, 1.2);
-assert.ok(Math.abs((point.x - zoomed.x) / zoomed.scale - (point.x - view.x) / view.scale) < 1e-8);
-assert.equal(zoomTalentView(view, point, 100).scale, 1.65);
+for (const [width,height] of [[300,450],[360,680],[810,240],[520,420],[550,170]]) {
+  const {x,y,scale} = fitTalentView(width,height,layout.outerRadius);
+  assert.equal(x,width/2);
+  assert.ok(y+43*scale<=height);
+  for (const p of layout.positions.values()) {
+    const r = Math.hypot(p.x,p.y)*scale;
+    const dy = Math.min(r,y-50*scale);
+    assert.ok(Math.sqrt(Math.max(0,r*r-dy*dy))+48*scale<=x,'rotation exposes full icon and cost');
+  }
+}
 
 for (let original = 5; original < 120; original += 7) {
   const previous = Array.from({ length: 5 }, (_, index) => ({ petalType: 4, rarity: 6, count: Math.floor(original / 5) + (index < original % 5 ? 1 : 0) }));
@@ -51,7 +58,7 @@ for (const low of [0.3, 0.5, 0.68]) {
 
 // Minimal animation surface and fake clock: ensure success, failure, timeout,
 // cancel and delayed verdict all terminate once and restore CSS ownership.
-const originals = new Map(["performance", "requestAnimationFrame", "cancelAnimationFrame", "setTimeout", "clearTimeout", "getComputedStyle", "document", "window", "innerWidth", "innerHeight", "fetch", "ResizeObserver"].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+const originals = new Map(["performance", "requestAnimationFrame", "cancelAnimationFrame", "setTimeout", "clearTimeout", "getComputedStyle", "document", "window", "innerWidth", "innerHeight", "fetch", "ResizeObserver", "Path2D"].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
 let clock = 0, serial = 0;
 const frames = new Map(), timers = new Map();
 const fakeGlobals = {
@@ -77,9 +84,9 @@ function classes() {
   return { add: value => values.add(value), remove: value => values.delete(value), contains: value => values.has(value),
     toggle(value, on) { if (on ?? !values.has(value)) values.add(value); else values.delete(value); } };
 }
-function element() {
+function element(tag) {
   const listeners = new Map(), attributes = new Map();
-  return { children: [], classList: classes(), dataset: {}, style: { setProperty() {} },
+  const node = { children: [], classList: classes(), dataset: {}, style: { setProperty() {} },
     clientWidth: 600, clientHeight: 560, offsetWidth: 200, offsetHeight: 140,
     append(...nodes) { this.children.push(...nodes); }, appendChild(node) { this.children.push(node); },
     replaceChildren(...nodes) { this.children = nodes; },
@@ -90,6 +97,7 @@ function element() {
     getBoundingClientRect: () => ({ left: 100, top: 200, width: 64, height: 64, bottom: 264 }),
     setPointerCapture() {}, hasPointerCapture: () => false,
   };
+  return tag === "canvas" ? Object.assign(createCanvas(300, 150), node) : node;
 }
 function makeController(rounds = 1) {
   const cards = Array.from({ length: 5 }, (_, i) => {
@@ -142,6 +150,7 @@ try {
   // Talent DOM is a stable retained graph. Inventory refreshes do not cancel
   // a hold; closing or turning it into a drag DOES cancel, without a packet.
   const doc = { createElement: element, createElementNS: element, body: element(), documentElement: {}, querySelectorAll: () => [], addEventListener() {} };
+  Object.defineProperty(globalThis, "Path2D", { configurable: true, value: Path2D });
   Object.defineProperty(globalThis, "document", { configurable: true, value: doc });
   Object.defineProperty(globalThis, "window", { configurable: true, value: { addEventListener() {} } });
   Object.defineProperty(globalThis, "innerWidth", { configurable: true, value: 1920 });
@@ -197,10 +206,7 @@ try {
   assert.equal(graph.style.transform.match(/rotate\(([-\d.]+)rad/)[1],pannedView.match(/rotate\(([-\d.]+)rad/)[1]);
 
   const footerButtons = panel.children.at(-1).children;
-  const zoomIn = footerButtons.find(button => button.className === "talent-zoom-control" && button.textContent === "+");
-  const beforeZoom = Number(graph.style.transform.match(/scale\(([\d.]+)\)/)[1]);
-  zoomIn.emit("click"); advance(20);
-  assert.ok(Number(graph.style.transform.match(/scale\(([\d.]+)\)/)[1]) > beforeZoom);
+  assert.ok(!footerButtons.some(button => button.className === "talent-zoom-control"));
   const reset = footerButtons.find(button => button.className === "talent-reset");
   reset.emit("click"); assert.equal(requests.length, 1, "reset requires confirmation");
   reset.emit("click"); assert.equal(requests.length, 2);
@@ -209,7 +215,7 @@ try {
   tree.render(); advance(20);
   assert.equal(Number(graph.style.transform.match(/translate\(([-\d.]+)px/)[1]),viewport.clientWidth/2,
     "reopening after a hidden resize reanchors the root without resetting rotation");
-  viewport._pinchStart = { scale: 1 }; tree.close(); assert.equal(viewport._pinchStart, undefined);
+  tree.close();
   tree.reset(); advance(20);
   assert.equal(frames.size, 0); assert.equal(timers.size, 0);
 } finally {
@@ -231,4 +237,4 @@ assert.match(craftStyles, /\.craft-stage\.success \.craft-stage-slot\.empty[\s\S
 assert.doesNotMatch(craftStyles, /\.craft-matrix-cell\.selected\s*\{/);
 assert.match(petalInfoSource, /if \(count > 1 \|\| options\.showCount === true\)/);
 assert.match(petalInfoSource, /badge\.hidden = count <= 1/);
-console.log(`PASS craft lifecycle at 30/60/120fps; conserved returns; ${talentNodes.length} talent nodes, prerequisites, layout and zoom`);
+console.log(`PASS craft lifecycle at 30/60/120fps; conserved returns; ${talentNodes.length} talent nodes, prerequisites, rotation-only layout`);

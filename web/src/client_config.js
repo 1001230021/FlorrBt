@@ -28,7 +28,8 @@ registerClientConfig("dande_missile_scale", {
 
 registerClientConfig("dande_missile_angle", {
   prop: "dandeMissileAngle",
-  defaultValue: -0.92,
+  // Align the seed's stem-to-tuft axis, including the reference drawing's group rotation, with +X.
+  defaultValue: (101.46392 * Math.PI) / 180 - Math.atan2(19.234, 12.35),
   min: -Math.PI * 8,
   max: Math.PI * 8,
   aliases: [
@@ -233,8 +234,8 @@ export const clientRuntimeConfig = Object.freeze({
   craftSpinMaxRounds: 7,
   craftSpinRoundScale: 0.5,
   craftSpinRampMs: 90,
-  hurtFlashDuration: 0.14,
-  hurtFlashInterval: 0.25,
+  hurtFlashDuration: 0.15,
+  hurtFlashInterval: 0.015,
   hurtFlashMinDelta: 0.002,
   missingEntityViewEdgeGrace: 48,
   // 仅调整相机视野，不改变网络快照范围。

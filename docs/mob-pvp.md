@@ -1,6 +1,6 @@
 # mob_pvp（生物乱斗）
 
-等待房玩法 `world_controller.mob_pvp`：开局按配置表在地图上生成一批生物，统一以 **Exotic** 出场
+等待房玩法 `world_controller.mob_pvp`：开局按配置表在地图上生成一批生物，统一以 **Expensive（扩展）** 出场
 （技能资格全开），数值与技能参数取配置里的**实际品质**。不读取地图区域，位置只由配置与随机取点决定。
 
 ## 1. 配置
@@ -21,7 +21,7 @@
 | `player` | 账号名；空 = 默认 AI 控制器 |
 | `team` | 0 = 混战（DM），1–15 = 队伍；沿用实体 `Team()` 与 `CheckTeam` |
 | `mob` | 生物类型名，必须在生成白名单内 |
-| `rarity` | 实际品质（Common…Primordial）；Exotic 由生成时统一附加，不能填 |
+| `rarity` | 实际品质（Common…Primordial）；Expensive 由生成时统一附加，不能填 |
 | `x` / `y` | 地图像素坐标；服务端开局时 clamp 到地图内，落在墙里会就近找可站立点 |
 
 跨字段规则：`entries.len() <= max_mobs`。整单校验失败不写任何字段；切换玩法会清掉生成表。
@@ -63,7 +63,7 @@
 ## 4. 运行时
 
 - `CMobPvpController::OnActivate` 生成：先按 entries 顺序生成，再随机补足到 `max_mobs`。
-- 每只生物：`CreateMob(type, world, pos, rarity)` → `MarkExotic(true)` → `InsertEntity` → `SetTeam(team)`。
+- 每只生物：`CreateMob(type, world, pos, rarity)` → `MarkExpensive(true)` → `InsertEntity` → `SetTeam(team)`。
 - 生成时记录与 entries 平行的身体句柄；热重载快照保存 `max_mobs` 与生成表，恢复时重新解析校验。
 - **玩家附身**：玩家从等待房迁入时仍带默认花朵身体。世界 tick 结束、模拟屏障解除后，
   `IGameController::OnTickCompleted` 由 `CGameWorld::Tick` 调用；控制器按账号名匹配未被占用的条目，

@@ -1,17 +1,22 @@
 ﻿#pragma once
 #include "../../Engine/logger.h"
-#include "../../Engine/map_tools.h"
+#include "../../Engine/map_types.h"
 #include "../../Shared/math_types.h"
 #include "../../Shared/swept_collision.h"
 #include "../../Shared/spawn_dominance.h"
 #include "../../Engine/spatial_hash_grid.h"
-#include "../../Shared/shared.h"
+#include "../../Shared/combat_feedback.h"
 #include "entity.h"
 #include "gamecontroller.h"
 #include "extensions/extension_runtime.h"
 #include "systems/environment_system.h"
+#include "systems/detachment_field.h"
 #include "systems/world_terrain.h"
 #include "systems/combat_events.h"
+#include "systems/gameplay_events.h"
+#include "systems/interaction_service.h"
+#include "systems/passive_deadlines.h"
+#include "systems/tick_telemetry.h"
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -27,11 +32,13 @@
 class CPlayer;
 class CMobBase;
 class CChainEntity;
+class CPallidAggregateMob;
 
 struct CActiveTickView
 {
     florrbt::Vector2f center;
     float radius = 0.f;
+    EWorldPlane plane = EWorldPlane::Material;
 };
 
 struct CPlayerTickView
@@ -39,6 +46,7 @@ struct CPlayerTickView
     florrbt::Vector2f center;
     float horizon = 0.f;
     float radius = 0.f;
+    EWorldPlane plane = EWorldPlane::Material;
 };
 
 class CGameWorld
@@ -83,6 +91,7 @@ class CGameWorld
 
     CGameWorld();
     explicit CGameWorld(const std::string& path, std::uint32_t world_id = 0);
+    CGameWorld(const std::string& path, std::uint32_t world_id, int detachment_cell_size);
     ~CGameWorld();
     std::uint32_t GetId() const { return m_world_id; }
     // 房间 ID 可复用，调试与编辑引用须同时携带实例代数。
@@ -104,6 +113,10 @@ class CGameWorld
     CWorldTerrain& Terrain() { return m_terrain; }
     const CWorldTerrain& Terrain() const { return m_terrain; }
     CCombatEventSystem& CombatEvents() { return m_combat_events; }
+    CGameplayEventStream& GameplayEvents() { return m_gameplay_events; }
+    const CGameplayEventStream& GameplayEvents() const { return m_gameplay_events; }
+    CInteractionService& Interactions() { return m_interactions; }
+    const CInteractionService& Interactions() const { return m_interactions; }
     bool IsCombatEventActive() const { return m_combat_events.IsActive(); }
     SControllerChangeResult SetController(std::unique_ptr<IGameController> controller, bool notify_players = true);
     bool IsRecovering() const { return !m_recovery_error.empty(); }
@@ -133,10 +146,43 @@ class CGameWorld
     bool IsTransitionActive() const { return m_transition_active; }
 
     void Tick(float dt);
+    void Tick(const SFrameTime& frame);
+    enum class ETickPolicy : std::uint8_t { FullSimulation, EmptyPassive };
+    void SetTickPolicy(ETickPolicy policy) { m_tick_policy = policy; }
+    ETickPolicy GetTickPolicy() const { return m_tick_policy; }
+    bool CanUseEmptyPassiveTick() const;
+    bool WasLastTickPassive() const { return m_last_tick_passive; }
+    const SFrameTime& GetFrameTime() const { return m_frame_time; }
+    CPassiveDeadlines& PassiveDeadlines() { return m_passive_deadlines; }
     const CEnvironmentSystem& Environment() const { return m_environment; }
+    bool PallidEnabled() const { return true; } // Compatibility for old content and snapshots.
+    void SetPallidEnabled(bool) {}
+    const SDetachmentEnvironment& DetachmentEnvironment(EWorldPlane plane) const
+    { (void)plane; return m_detachment_environment; }
+    SDetachmentEnvironment SampleDetachmentEnvironment(EWorldPlane plane, florrbt::Vector2f position) const
+    {
+        const float concentration = m_detachment_field.Sample(plane, position);
+        return {concentration, m_detachment_environment.time_constant * DetachmentResponseTime(concentration) /
+            DetachmentResponseTime(m_detachment_environment.equilibrium)};
+    }
+    CDetachmentField& DetachmentField() { return m_detachment_field; }
+    const CDetachmentField& DetachmentField() const { return m_detachment_field; }
+    float GetBackground(EWorldPlane plane) const { return m_detachment_field.GetBackground(plane); }
+    int GetCellSize() const { return m_detachment_field.GetCellSize(); }
+    static constexpr int GetChunkSize() { return CDetachmentField::GetChunkSize(); }
+    std::uint64_t FieldRevision() const { return m_detachment_field.FieldRevision(); }
+    std::vector<SDetachmentChunkSnapshot> GetChunks(EWorldPlane plane, SDetachmentChunkBounds bounds) const
+    { return m_detachment_field.GetChunks(plane, bounds); }
+    bool ConfigureDetachmentEnvironment(EWorldPlane plane, SDetachmentEnvironment environment);
+    bool QueuePlaneChange(CEntity& entity, EWorldPlane plane);
     bool IsTicking() const { return m_tick_active; }
     void ConstrainControlledMotion(CMobBase& mob, florrbt::Vector2f start);
     void ApplyChainConstraints(float dt);
+    bool ArePallidAggregatesConnected(const CEntity& first, const CEntity& second) const;
+    bool TryConnectPallidAggregates(CMobBase& first, CMobBase& second);
+    void UpdatePallidAggregateNetworks(float dt);
+    void ProcessPallidAggregateFusions(float dt);
+    bool RestorePallidNetwork();
     void BreakChainsForEndpoint(const CEntity& endpoint);
 
     CEntity* GetEntity(int id) const;
@@ -150,7 +196,7 @@ class CGameWorld
     void QueueEntityForCleanup(CEntity* entity);
     void QueuePsionicDamage(CMobBase* receiver, float damage, CEntity* attacker, EDamageType damage_type);
     void RecordCombatDamage(const CEntity& target, float amount, EDamageType kind, CEntity* source);
-    const std::vector<ServerMessage::SCombatHit>& GetCombatFeedback() const { return m_combat_feedback; }
+    const std::vector<SCombatFeedbackHit>& GetCombatFeedback() const { return m_combat_feedback; }
     void ClearCombatFeedback() { m_combat_feedback.clear(); m_combat_feedback_indices.clear(); }
     CEntity* FindClosestEntity(const florrbt::Vector2f& center, float max_range,
                                std::function<bool(const CEntity*)> filter = nullptr) const;
@@ -169,6 +215,7 @@ class CGameWorld
     std::size_t GetEntityCount() const { return m_live_entities.size(); }
     std::size_t GetLastActiveEntityCount() const { return m_last_active_entity_count; }
     const STickPhaseTelemetry& GetTickPhaseTelemetry() const { return m_tick_phase_telemetry; }
+    const STickCostTelemetry& GetTickTelemetry() const { return m_tick_telemetry; }
 
     const entity_spatial_grid& GetSpatialGrid() const { return m_spatial_grid; }
     float GetMaxEntityRadius() const { return m_normal_entity_radius_limit; }
@@ -317,6 +364,9 @@ class CGameWorld
     void CollectActiveEntitiesForTick();
     void RetireInactiveMobs(float elapsed);
     void TickEntityPhase(CEntity::ETickPhase phase, float dt);
+    void AdvanceDetachment(float dt);
+    void CommitPlaneChanges();
+    void CommitDetachmentConversions();
     void FlushPendingPsionicDamage();
     void RemoveTransferredActiveEntities();
     void ResolveWallCollisions(std::span<CEntity* const> entities, bool sweep_motion = true);
@@ -338,6 +388,8 @@ class CGameWorld
     std::unique_ptr<FlorrBtMap> m_map;
     CWorldTerrain m_terrain{*this};
     CCombatEventSystem m_combat_events{*this};
+    CGameplayEventStream m_gameplay_events{*this};
+    CInteractionService m_interactions{*this};
     std::string m_map_path;
     std::vector<florrbt::SpawnZoneBounds> m_spawn_zone_bounds;
     struct SHabitatCache
@@ -352,12 +404,18 @@ class CGameWorld
     entity_spatial_grid m_spatial_grid;
     wall_spatial_grid m_wall_grid;
     CEnvironmentSystem m_environment;
+    CDetachmentField m_detachment_field;
+    SDetachmentEnvironment m_detachment_environment{0.f, 8.f};
+    std::vector<std::pair<SEntityHandle, EWorldPlane>> m_plane_changes;
+    std::vector<SEntityHandle> m_detachment_conversions;
     std::unique_ptr<IGameController> m_p_controller = nullptr;
 
     // m_p_entities 是唯一所有权容器；下列同世界索引只借用指针，统一由注册/注销入口维护。
     std::vector<std::unique_ptr<CEntity>> m_p_entities;
     std::vector<CEntity*> m_live_entities;
     std::vector<CChainEntity*> m_chains;
+    std::unordered_map<std::uint32_t, std::uint32_t> m_pallid_parent;
+    std::unordered_map<std::uint32_t, SEntityHandle> m_pallid_edge_ids;
     std::vector<CEntity*> m_cleanup_entities;
     std::vector<CEntity*> m_always_tick_entities;
     std::vector<CEntity*> m_conditional_tick_entities;
@@ -401,6 +459,12 @@ class CGameWorld
     float m_retire_sweep_timer = 0.f;
     float m_normal_entity_radius_limit = 1.f;
     STickPhaseTelemetry m_tick_phase_telemetry;
-    std::vector<ServerMessage::SCombatHit> m_combat_feedback;
+    STickCostTelemetry m_tick_telemetry;
+    SFrameTime m_frame_time;
+    CPassiveDeadlines m_passive_deadlines;
+    ETickPolicy m_tick_policy = ETickPolicy::FullSimulation;
+    bool m_frame_dispatch_active = false;
+    bool m_last_tick_passive = false;
+    std::vector<SCombatFeedbackHit> m_combat_feedback;
     std::unordered_map<std::uint64_t, size_t> m_combat_feedback_indices;
 };

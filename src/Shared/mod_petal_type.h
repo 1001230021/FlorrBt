@@ -32,6 +32,11 @@ enum class EModPetalType : int
     MagicBubble,
     MagicLightning,
     MagicCactus,
+
+    // Pallid flowers use new IDs after the native roster.
+    PhantomBandage = 129,
+    PhantomFang,
+    PhantomGlass,
 };
 
 struct SModPetalTypeName
@@ -41,7 +46,7 @@ struct SModPetalTypeName
 };
 
 // 保留原 PascalCase 名称，使日志、客户端名称表与生成的 snake_case 标识兼容旧数据。
-inline constexpr std::array<SModPetalTypeName, 13> mod_petal_type_names = { {
+inline constexpr std::array<SModPetalTypeName, 16> mod_petal_type_names = { {
     { static_cast<int>(EModPetalType::Brush), "Brush" },
     { static_cast<int>(EModPetalType::Eraser), "Eraser" },
     { static_cast<int>(EModPetalType::EouPheromone), "EouPheromone" },
@@ -55,6 +60,9 @@ inline constexpr std::array<SModPetalTypeName, 13> mod_petal_type_names = { {
     { static_cast<int>(EModPetalType::MagicBubble), "MagicBubble" },
     { static_cast<int>(EModPetalType::MagicLightning), "MagicLightning" },
     { static_cast<int>(EModPetalType::MagicCactus), "MagicCactus" },
+    { static_cast<int>(EModPetalType::PhantomBandage), "PhantomBandage" },
+    { static_cast<int>(EModPetalType::PhantomFang), "PhantomFang" },
+    { static_cast<int>(EModPetalType::PhantomGlass), "PhantomGlass" },
 } };
 
 inline constexpr std::string_view GetModPetalTypeName(int type)
@@ -97,6 +105,12 @@ inline bool MatchModPetalTypeAlias(std::string_view text, int type)
         return text == "magic_lightning" || text == "magiclightning" || text == "mlightning";
     case EModPetalType::MagicCactus:
         return text == "magic_cactus" || text == "magiccactus" || text == "mcactus";
+    case EModPetalType::PhantomBandage:
+        return text == "phantom_bandage" || text == "phantombandage";
+    case EModPetalType::PhantomFang:
+        return text == "phantom_fang" || text == "phantomfang";
+    case EModPetalType::PhantomGlass:
+        return text == "phantom_glass" || text == "phantomglass";
     default:
         return false;
     }

@@ -1,0 +1,1246 @@
+{
+  "type": "tileset",
+  "name": "garden_moss",
+  "version": "1.10",
+  "tiledversion": "1.11.2",
+  "tilewidth": 256,
+  "tileheight": 256,
+  "columns": 0,
+  "margin": 0,
+  "spacing": 0,
+  "tilerendersize": "grid",
+  "grid": {
+    "width": 1,
+    "height": 1,
+    "orientation": "orthogonal"
+  },
+  "tiles": [
+    {
+      "id": 0,
+      "image": "garden_moss_floor_0_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 1,
+      "image": "garden_moss_floor_0_1.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 2,
+      "image": "garden_moss_floor_0_2.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 3,
+      "image": "garden_moss_floor_0_3.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 4,
+      "image": "garden_moss_floor_1_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 5,
+      "image": "garden_moss_floor_1_1.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 6,
+      "image": "garden_moss_floor_1_2.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 7,
+      "image": "garden_moss_floor_1_3.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 8,
+      "image": "garden_moss_wall_tl_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 128,
+                "y": 0
+              },
+              {
+                "x": 133,
+                "y": 21
+              },
+              {
+                "x": 115,
+                "y": 41
+              },
+              {
+                "x": 118,
+                "y": 75
+              },
+              {
+                "x": 87,
+                "y": 105
+              },
+              {
+                "x": 51,
+                "y": 103
+              },
+              {
+                "x": 32,
+                "y": 129
+              },
+              {
+                "x": 0,
+                "y": 128
+              },
+              {
+                "x": 0,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 9,
+      "image": "garden_moss_patch_tl.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 10,
+      "image": "garden_moss_wall_tr_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 128
+              },
+              {
+                "x": 235,
+                "y": 133
+              },
+              {
+                "x": 215,
+                "y": 115
+              },
+              {
+                "x": 181,
+                "y": 118
+              },
+              {
+                "x": 151,
+                "y": 87
+              },
+              {
+                "x": 153,
+                "y": 51
+              },
+              {
+                "x": 127,
+                "y": 32
+              },
+              {
+                "x": 128,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 11,
+      "image": "garden_moss_patch_tr.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 12,
+      "image": "garden_moss_wall_t_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 128
+              },
+              {
+                "x": 35,
+                "y": 122
+              },
+              {
+                "x": 49,
+                "y": 108
+              },
+              {
+                "x": 85,
+                "y": 106
+              },
+              {
+                "x": 121,
+                "y": 129
+              },
+              {
+                "x": 131,
+                "y": 143
+              },
+              {
+                "x": 163,
+                "y": 147
+              },
+              {
+                "x": 202,
+                "y": 119
+              },
+              {
+                "x": 233,
+                "y": 117
+              },
+              {
+                "x": 256,
+                "y": 128
+              },
+              {
+                "x": 256,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 13,
+      "image": "garden_moss_patch_t.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 14,
+      "image": "garden_moss_wall_bl_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 128
+              },
+              {
+                "x": 21,
+                "y": 123
+              },
+              {
+                "x": 41,
+                "y": 141
+              },
+              {
+                "x": 75,
+                "y": 138
+              },
+              {
+                "x": 105,
+                "y": 169
+              },
+              {
+                "x": 103,
+                "y": 205
+              },
+              {
+                "x": 129,
+                "y": 224
+              },
+              {
+                "x": 128,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 15,
+      "image": "garden_moss_patch_bl.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 16,
+      "image": "garden_moss_wall_l_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 128,
+                "y": 256
+              },
+              {
+                "x": 122,
+                "y": 221
+              },
+              {
+                "x": 108,
+                "y": 207
+              },
+              {
+                "x": 106,
+                "y": 171
+              },
+              {
+                "x": 129,
+                "y": 135
+              },
+              {
+                "x": 143,
+                "y": 125
+              },
+              {
+                "x": 147,
+                "y": 93
+              },
+              {
+                "x": 119,
+                "y": 54
+              },
+              {
+                "x": 117,
+                "y": 23
+              },
+              {
+                "x": 128,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 17,
+      "image": "garden_moss_patch_l.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 18,
+      "image": "garden_moss_wall_diag1_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 128
+              },
+              {
+                "x": 235,
+                "y": 133
+              },
+              {
+                "x": 215,
+                "y": 115
+              },
+              {
+                "x": 181,
+                "y": 118
+              },
+              {
+                "x": 151,
+                "y": 87
+              },
+              {
+                "x": 153,
+                "y": 51
+              },
+              {
+                "x": 127,
+                "y": 32
+              },
+              {
+                "x": 128,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 0
+              }
+            ]
+          },
+          {
+            "id": 2,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 128
+              },
+              {
+                "x": 21,
+                "y": 123
+              },
+              {
+                "x": 41,
+                "y": 141
+              },
+              {
+                "x": 75,
+                "y": 138
+              },
+              {
+                "x": 105,
+                "y": 169
+              },
+              {
+                "x": 103,
+                "y": 205
+              },
+              {
+                "x": 129,
+                "y": 224
+              },
+              {
+                "x": 128,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 19,
+      "image": "garden_moss_patch_diag1.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 20,
+      "image": "garden_moss_wall_bri_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 128
+              },
+              {
+                "x": 227,
+                "y": 122
+              },
+              {
+                "x": 198,
+                "y": 147
+              },
+              {
+                "x": 167,
+                "y": 150
+              },
+              {
+                "x": 141,
+                "y": 182
+              },
+              {
+                "x": 148,
+                "y": 207
+              },
+              {
+                "x": 130,
+                "y": 229
+              },
+              {
+                "x": 128,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 21,
+      "image": "garden_moss_patch_bri.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 22,
+      "image": "garden_moss_wall_br_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 128,
+                "y": 256
+              },
+              {
+                "x": 123,
+                "y": 235
+              },
+              {
+                "x": 141,
+                "y": 215
+              },
+              {
+                "x": 138,
+                "y": 181
+              },
+              {
+                "x": 169,
+                "y": 151
+              },
+              {
+                "x": 205,
+                "y": 153
+              },
+              {
+                "x": 224,
+                "y": 127
+              },
+              {
+                "x": 256,
+                "y": 128
+              },
+              {
+                "x": 256,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 23,
+      "image": "garden_moss_patch_br.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 24,
+      "image": "garden_moss_wall_diag2_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 128,
+                "y": 0
+              },
+              {
+                "x": 133,
+                "y": 21
+              },
+              {
+                "x": 115,
+                "y": 41
+              },
+              {
+                "x": 118,
+                "y": 75
+              },
+              {
+                "x": 87,
+                "y": 105
+              },
+              {
+                "x": 51,
+                "y": 103
+              },
+              {
+                "x": 32,
+                "y": 129
+              },
+              {
+                "x": 0,
+                "y": 128
+              },
+              {
+                "x": 0,
+                "y": 0
+              }
+            ]
+          },
+          {
+            "id": 2,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 128,
+                "y": 256
+              },
+              {
+                "x": 123,
+                "y": 235
+              },
+              {
+                "x": 141,
+                "y": 215
+              },
+              {
+                "x": 138,
+                "y": 181
+              },
+              {
+                "x": 169,
+                "y": 151
+              },
+              {
+                "x": 205,
+                "y": 153
+              },
+              {
+                "x": 224,
+                "y": 127
+              },
+              {
+                "x": 256,
+                "y": 128
+              },
+              {
+                "x": 256,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 25,
+      "image": "garden_moss_patch_diag2.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 26,
+      "image": "garden_moss_wall_r_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 128,
+                "y": 0
+              },
+              {
+                "x": 134,
+                "y": 35
+              },
+              {
+                "x": 148,
+                "y": 49
+              },
+              {
+                "x": 150,
+                "y": 85
+              },
+              {
+                "x": 127,
+                "y": 121
+              },
+              {
+                "x": 113,
+                "y": 131
+              },
+              {
+                "x": 109,
+                "y": 163
+              },
+              {
+                "x": 137,
+                "y": 202
+              },
+              {
+                "x": 139,
+                "y": 233
+              },
+              {
+                "x": 128,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 27,
+      "image": "garden_moss_patch_r.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 28,
+      "image": "garden_moss_wall_bli_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 128,
+                "y": 256
+              },
+              {
+                "x": 134,
+                "y": 227
+              },
+              {
+                "x": 109,
+                "y": 198
+              },
+              {
+                "x": 106,
+                "y": 167
+              },
+              {
+                "x": 74,
+                "y": 141
+              },
+              {
+                "x": 49,
+                "y": 148
+              },
+              {
+                "x": 27,
+                "y": 130
+              },
+              {
+                "x": 0,
+                "y": 128
+              },
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 29,
+      "image": "garden_moss_patch_bli.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 30,
+      "image": "garden_moss_wall_b_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 128
+              },
+              {
+                "x": 221,
+                "y": 134
+              },
+              {
+                "x": 207,
+                "y": 148
+              },
+              {
+                "x": 171,
+                "y": 150
+              },
+              {
+                "x": 135,
+                "y": 127
+              },
+              {
+                "x": 125,
+                "y": 113
+              },
+              {
+                "x": 93,
+                "y": 109
+              },
+              {
+                "x": 54,
+                "y": 137
+              },
+              {
+                "x": 23,
+                "y": 139
+              },
+              {
+                "x": 0,
+                "y": 128
+              },
+              {
+                "x": 0,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 31,
+      "image": "garden_moss_patch_b.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 32,
+      "image": "garden_moss_wall_tri_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 128,
+                "y": 0
+              },
+              {
+                "x": 122,
+                "y": 29
+              },
+              {
+                "x": 147,
+                "y": 58
+              },
+              {
+                "x": 150,
+                "y": 89
+              },
+              {
+                "x": 182,
+                "y": 115
+              },
+              {
+                "x": 207,
+                "y": 108
+              },
+              {
+                "x": 229,
+                "y": 126
+              },
+              {
+                "x": 256,
+                "y": 128
+              },
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 33,
+      "image": "garden_moss_patch_tri.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 34,
+      "image": "garden_moss_wall_tli_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 128
+              },
+              {
+                "x": 29,
+                "y": 134
+              },
+              {
+                "x": 58,
+                "y": 109
+              },
+              {
+                "x": 89,
+                "y": 106
+              },
+              {
+                "x": 115,
+                "y": 74
+              },
+              {
+                "x": 108,
+                "y": 49
+              },
+              {
+                "x": 126,
+                "y": 27
+              },
+              {
+                "x": 128,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 35,
+      "image": "garden_moss_patch_tli.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 36,
+      "image": "garden_moss_wall_c_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 37,
+      "image": "garden_moss_lily.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    }
+  ],
+  "tilecount": 38
+}

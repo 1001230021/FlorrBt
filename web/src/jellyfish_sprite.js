@@ -1,5 +1,6 @@
 import { drawSpriteImage } from "./sprite_raster_cache.js";
-import { parseSvgPathEndpoints, prepareSvgImage, whenVisualReady } from "./visual_assets.js";
+import { parseSvgPathEndpoints, whenVisualReady } from "./visual_assets.js";
+import { spriteLayers, spriteLayerTexture } from "./animated_sprite_layers.js";
 
 const JELLYFISH_ASSET = "./assets/jellyfish.svg";
 const JELLYFISH_VIEWBOX = 110;
@@ -30,10 +31,16 @@ export function prepareJellyfishSprites() {
 function jellyfishAsset() {
   if (JELLY_CACHE.started) return JELLY_CACHE;
   JELLY_CACHE.started = true;
-  JELLY_CACHE.body = prepareSvgImage(JELLYFISH_ASSET, "jellyfish-body", (svgText) => {
-    JELLY_CACHE.tentacles = extractTentacles(svgText);
-    return stripTentacles(svgText);
+  const isTentacle = layer => Boolean(layer.data?.["jelly-limb"]);
+  JELLY_CACHE.tentacles = spriteLayers(JELLYFISH_ASSET).filter(isTentacle).map((layer, index) => {
+    const {start: pivot, end} = parseSvgPathEndpoints(layer.d);
+    const length = Math.hypot(end.x - pivot.x, end.y - pivot.y) || 1;
+    const forward = {x: (end.x - pivot.x) / length, y: (end.y - pivot.y) / length};
+    return {index, pivot, length, forward, normal: {x: -forward.y, y: forward.x},
+      secondaryPhase: unitSeed(entitySeed(index + 101)) * Math.PI * 2,
+      stroke: layer.stroke, strokeWidth: layer.lineWidth, opacity: layer.strokeOpacity ?? 1};
   });
+  JELLY_CACHE.body = spriteLayerTexture(JELLYFISH_ASSET, "jellyfish-body", layer => !isTentacle(layer));
   return JELLY_CACHE;
 }
 
@@ -94,40 +101,6 @@ function pointAlongTentacle(tentacle, forwardDistance, sidewaysDistance) {
     x: tentacle.pivot.x + tentacle.forward.x * forwardDistance + tentacle.normal.x * sidewaysDistance,
     y: tentacle.pivot.y + tentacle.forward.y * forwardDistance + tentacle.normal.y * sidewaysDistance,
   };
-}
-
-function extractTentacles(svgText) {
-  if (typeof DOMParser === "undefined") return [];
-  const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
-  const root = doc.documentElement;
-  if (!root || root.tagName.toLowerCase() !== "svg") return [];
-  return Array.from(root.querySelectorAll("[data-jelly-limb]"))
-    .map((node, index) => {
-      const d = node.getAttribute("d") || "";
-      const { start: pivot, end } = parseSvgPathEndpoints(d, { x: 55, y: 55 });
-      const length = Math.hypot(end.x - pivot.x, end.y - pivot.y) || 1;
-      const forward = { x: (end.x - pivot.x) / length, y: (end.y - pivot.y) / length };
-      return {
-        index,
-        pivot,
-        length,
-        forward,
-        normal: { x: -forward.y, y: forward.x },
-        secondaryPhase: unitSeed(entitySeed(index + 101, 0)) * Math.PI * 2,
-        stroke: node.getAttribute("stroke") || "#684080",
-        strokeWidth: Number.parseFloat(node.getAttribute("stroke-width") || "4.2"),
-        opacity: Math.max(0, Math.min(1, Number.parseFloat(node.getAttribute("stroke-opacity") || "1"))),
-      };
-    });
-}
-
-function stripTentacles(svgText) {
-  if (typeof DOMParser === "undefined" || typeof XMLSerializer === "undefined") return svgText;
-  const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
-  const root = doc.documentElement;
-  if (!root || root.tagName.toLowerCase() !== "svg") return svgText;
-  root.querySelectorAll("[data-jelly-limb]").forEach((node) => node.remove());
-  return new XMLSerializer().serializeToString(root);
 }
 
 function entitySeed(index, entityId = 0) {

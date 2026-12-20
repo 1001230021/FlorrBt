@@ -1,6 +1,6 @@
 // 验证等待房配置的三个控制面消息：客户端打包、服务端长度头解析、拒绝条件。
 import assert from 'node:assert/strict';
-import { packRoomConfigRequest, parseServerMessage, ServerType } from '../web/src/protocol.js';
+import { appendBytes, popFrame, packRoomConfigRequest, parseServerMessage, ServerType } from '../web/src/protocol.js';
 
 const request = packRoomConfigRequest({ v: 1, requestId: '7', changes: [{ path: 'room.min_players', value: '2' }] });
 assert.ok(request, 'request must pack');
@@ -40,5 +40,25 @@ assert.notEqual(parseServerMessage(truncated).type, ServerType.RoomConfigState, 
 
 // 未知类型仍安全忽略，老客户端不会因此断线。
 assert.equal(parseServerMessage(new Uint8Array([0x7f, 0, 0])).type, 0xff);
+
+const types = [ServerType.RoomConfigSchema, ServerType.RoomConfigState, ServerType.RoomConfigResult];
+const stream = Uint8Array.from(types.flatMap(type => {
+  const payload = frame(type,{v:1,label:'生物乱斗 · 设置'});
+  return [payload.length & 255, payload.length >> 8, ...payload];
+}));
+for (const size of [1,2,3,7,31,stream.length]) {
+  let buffer = new Uint8Array();
+  const decoded = [];
+  for(let offset=0;offset<stream.length;offset+=size) {
+    buffer=appendBytes(buffer,stream.subarray(offset,offset+size));
+    for(;;) {
+      const packet=popFrame(buffer); if(!packet) break;
+      buffer=packet.rest; decoded.push(parseServerMessage(packet.payload));
+    }
+  }
+  assert.deepEqual(decoded.map(message=>message.type),types);
+  assert.ok(decoded.every(message=>message.data.label==='生物乱斗 · 设置'));
+  assert.equal(buffer.length,0);
+}
 
 console.log('PASS room config packets: request framing, schema/state/result decode and rejection');

@@ -1,4 +1,5 @@
 #include "spawn_rules.h"
+#include "../../../Engine/number_parse.h"
 #include "../../../Engine/json_value.h"
 #include <algorithm>
 #include <cmath>

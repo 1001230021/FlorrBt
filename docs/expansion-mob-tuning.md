@@ -16,13 +16,13 @@
 | H | [entities/expansion_mobs.h](../src/Server/Game/entities/expansion_mobs.h) |
 | C | [controllers/expansion_controller.cpp](../src/Server/Game/controllers/expansion_controller.cpp) |
 | R | [controllers/expansion_rules.h](../src/Server/Game/controllers/expansion_rules.h) |
-| T | [controllers/termite_mound_controller.cpp](../src/Server/Game/controllers/termite_mound_controller.cpp) |
-| TH | [controllers/termite_mound_controller.h](../src/Server/Game/controllers/termite_mound_controller.h) |
+| T | [controllers/termite_mound_controller.cpp](../src/Server/Game/controllers/termite_mound/termite_mound_controller.cpp) |
+| TH | [controllers/termite_mound_controller.h](../src/Server/Game/controllers/termite_mound/termite_mound_controller.h) |
 | G | [Shared/game_config.h](../src/Shared/game_config.h) |
 
 - 时间均为模拟时间，单位秒；不是帧数。表中冷却的起算点按函数说明区分，不能直接当作两次命中的间隔。
 - `WU(x)` 表示 `game_config::WorldUnits(x)`；当前 `world_unit_scale = 2`，所以 `WU(220) = 440` 个世界坐标单位。没有经过 `WU` 的裸距离常数按原值使用，不额外乘二，也不等同于 tile 数。
-- `L = GetLevel(实际品质)`，`D = 3^(L−1)`；技能资格经 `SupportsMobSkillAtLeast`/实体 `IsExotic()` 判定，数值按实际品质。`R` 表示有关实体的实际半径，`Hmax` 表示其最大生命。
+- `L = GetLevel(实际品质)`，`D = 3^(L−1)`；技能资格经 `SupportsMobSkillAtLeast`/实体 `IsExpensive()` 判定，数值按实际品质。`R` 表示有关实体的实际半径，`Hmax` 表示其最大生命。
 - `V = default_max_velocity`，当前配置初值为 `WU(75) = 150` 世界坐标单位/秒。下列基础速度还可能受状态、地形和携带规则影响。
 
 **移动、体型与分节几何：实现默认值**
@@ -101,7 +101,7 @@
 | 水蛭抓取 | 接触时通过 attack／skill 自身黏附，不拉动或减速宿主。水蛭平滑靠近宿主表面，系数为 4/s、每次最多 0.225；挣脱余量为自身半径的 1.5 倍，脱离后不瞬移追随 | U：2026-11-15 用户改为水蛭自己黏上去；E：`TryLeechGrab`、`HoldLeechGrab`，具体跟随强度为实现初值 |
 | 水蛭吸血 | 基准接触 DPS 的 1/2，以固定 tick 脉冲造成普通伤害；回复实际扣除的生命量，受生命上限和反治疗影响 | U：2026-11-15；E：`TickLeech`、`HealAmount`；默认每 tick 三次接触、20 tick/s，Common 吸血基础 DPS 为 300，未扣目标护甲 |
 | 大蜘蛛网范围 | `max(6 × 蜘蛛半径, WU(350))`，下限当前为 700 世界坐标单位 | E：`FinishAbility` |
-| 大网冷却与资格 | 释放后 `12` 秒；当前最低资格为 Super，Exotic 标记解锁共享技能，数值按实际品质 | E：`FinishAbility`、`CanCastSkill`；具体周期与门槛是当前实现选择 |
+| 大网冷却与资格 | 释放后 `12` 秒；当前最低资格为 Super，Expensive 标记解锁共享技能，数值按实际品质 | E：`FinishAbility`、`CanCastSkill`；具体周期与门槛是当前实现选择 |
 | 路径小网首次延迟 | 有有效目标期间累计 `6` 秒 | H：`m_burrow_timer`；E：`OnTickActions`；这里复用了同一个计时字段的初值 |
 | 路径小网后续间隔、半径 | 间隔 `max(0.1 秒, mob_spider_web_interval)`，当前初值 1 秒；半径为蜘蛛自身半径 | E：`OnTickActions`；沿用普通蜘蛛配置 |
 | 网寿命与减速配置 | 寿命 `6` 秒；施加间隔 `0.1` 秒；减速状态时长 `0.35` 秒；期望速度倍率 `0.75` | E：`SpawnWeb`；G：`mob_spider_web_*`；沿用已有网实现，实际减速仍受既有质量规则影响 |
@@ -160,7 +160,7 @@
 
 **明确约束，不作为猜测参数调节**
 
-- 用户指定：Exotic 实例持有实际品质（默认 Common）与 Exotic 标记；标记解锁所有技能，属性按实际品质；Nazar 守护明确排除 Exotic 与 Ultra 及以下。
+- 用户指定：Expensive 实例持有实际品质（默认 Common）与 Expensive 标记；标记解锁所有技能，属性按实际品质；Nazar 守护明确排除 Expensive 与 Ultra 及以下。
 - 用户指定：Nazar 三次充能、守护期间锁定其他充能、98% 减伤；Super／Eternal／Unique／Primordial 守护时间分别为 0.5／1／1／3 秒。同品质冷却沿用邪眼护符实现曲线 `60 × 0.7^(L−1)` 秒，位于 R：`StartNazarGuard`，不是另造一张冷却表。
 - 用户指定：Tomb 仅有 10% 概率召唤同品质 BandageBeetle，服务端不留尸体；不要将该确定要求与垃圾袋的默认 10% 混淆。
 - 用户指定：Pharaoh 死亡锁定与同品质普通 Bandage 一致，并且只能触发一次。时长通过 `GetBandageUndeadDuration(实际品质)` 取得，不在扩展实现中另设持续时间。

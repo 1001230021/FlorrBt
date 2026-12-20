@@ -36,8 +36,13 @@ for (const fps of [30, 60, 120]) {
     assert.ok(view.layout.size >= lastSize && view.layout.size < 300);
     assert.ok(Math.abs(view.layout.x + view.layout.size - 900) < 1e-8);
     assert.ok(view.bounds.width >= 7000 && view.bounds.width < 131072);
-    assert.ok(api.isMinimapPoint({ x: view.layout.x + 1, y: 20 }));
-    assert.ok(!api.isMinimapPoint({ x: view.layout.x - 1, y: 20 }));
+    const { x, y, size } = view.layout;
+    const radius = size / 2;
+    assert.ok(api.isMinimapPoint({ x: x + radius, y: y + radius }));
+    assert.ok(api.isMinimapPoint({ x: x + 1, y: y + radius }));
+    assert.ok(!api.isMinimapPoint({ x: x - 1, y: y + radius }));
+    assert.ok(!api.isMinimapPoint({ x: x + 1, y: y + 1 }), "transparent corners cannot toggle the map");
+    assert.ok(!api.isMinimapPoint({ x: x + size - 1, y: y + size - 1 }));
     lastSize = view.layout.size;
   }
   const halfway = calls.at(-1);

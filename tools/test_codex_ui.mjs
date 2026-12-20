@@ -26,6 +26,7 @@ dom.codexGrid.appendChild(scrollbar);
 const state = { authenticated: true, codexOpen: true, codex: new Map(), codexLoot: new Map() };
 let language = "en";
 const scope = {
+  ui: { panelManager: { panels: new Map(), closeGroup() {}, noteOpen() {} } },
   mobInfo: { subscribe() {}, select() {}, clearSelection() {}, get() { return { status: 'loading' }; } },
   renderMobStats: (container, result, translate) => renderMobStats(container, result, translate, env.document),
   createVirtualRows: options => createVirtualRows({ ...env.options, ...options }),
@@ -63,9 +64,9 @@ assert.equal(cell.querySelector(".card-bg-layer"), image);
 assert.equal(dom.codexGrid.scrollTop, 90);
 assert.equal(cell.querySelector(".petal-count").textContent, "x4");
 assert.equal(scrollbar.parentElement, dom.codexGrid);
-state.codex.set(codex.codexKey(mob, ids.rarityExotic), 3);
-assert.equal(codex.codexKillCount(mob, common), 4, 'exotic kills are not merged into common');
-assert.equal(codex.codexKillCount(mob, ids.rarityExotic), 3, 'exotic remains queryable but is not a codex column');
+state.codex.set(codex.codexKey(mob, ids.rarityExpensive), 3);
+assert.equal(codex.codexKillCount(mob, common), 4, 'expensive kills are not merged into common');
+assert.equal(codex.codexKillCount(mob, ids.rarityExpensive), 3, 'expensive remains queryable but is not a codex column');
 // Add and remove a whole row, not only a count: reordering must preserve
 // both existing cards and the overlay scrollbar alongside the grid cells.
 const otherKey = codex.codexKey(ids.beeType, common);

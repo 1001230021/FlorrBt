@@ -2,7 +2,8 @@
 #include "expansion_mobs.h"
 #include "../../HotReload/snapshot_archive.h"
 #include "../../../Engine/logger.h"
-#include "../../../Shared/game_config.h"
+#include "../../../Shared/config/mob_config.h"
+#include "../../../Shared/config/world_config.h"
 #include "../../../Shared/circle_contact.h"
 #include "../controllers/melee_controller.h"
 #include "../gamecontext.h"
@@ -392,7 +393,7 @@ void CMob<TStats>::OnRarityChanged(ERarity, ERarity current)
     }
     // 非玩家控制的生物在品质变化后重建控制器，使技能档位与新品质一致。
     if (!IsPlayerControlled() && prototype->m_controller_factory)
-        SetController(prototype->m_controller_factory(IsExotic() ? ERarity::Exotic : current));
+        SetController(prototype->m_controller_factory(IsExpensive() ? ERarity::Expensive : current));
 }
 
 template class CMob<SMobStats>;
@@ -637,6 +638,7 @@ bool CMobBase::TickDropPickup(CPlayer* player)
 
     bool picked_any = false;
     world->GetSpatialGrid().ForEachInRange(Pos(), stats->max_absorb_range, [&](CEntity* candidate) {
+        if (!SharesPlane(*candidate)) return;
         auto* drop = dynamic_cast<CDrop*>(candidate);
         if (!drop || !drop->CanBePickedUpBy(*player)) return;
         picked_any = drop->PickUpTo(*player) || picked_any;
@@ -793,8 +795,11 @@ void CMobBase::MoveTowards(const florrbt::Vector2f& target_pos, float dt, float 
     float speed_multiplier = GetMobMovementSpeedMultiplier(this);
     if (!std::isfinite(speed_multiplier)) speed_multiplier = 0.f;
     float max_velocity = MultiplyFiniteNonNegative(stats->max_velocity, speed_multiplier);
-    // 移动修正只影响目标速度，保留原加速度，使减速不额外拖慢转向与制动。
-    const float acceleration = std::isfinite(stats->acceleration) ? std::max(0.f, stats->acceleration) : 0.f;
+    // Terrain changes voluntary movement, never the impulse already stored in m_vel.
+    const auto* map = IsPlayerControlled() && GameWorld() ? GameWorld()->GetMap() : nullptr;
+    const auto surface = map ? map->SurfaceAt(Pos().x, Pos().y) : FlorrBtMap::Sample{};
+    max_velocity *= surface.speed;
+    const float acceleration = MultiplyFiniteNonNegative(stats->acceleration, surface.acceleration);
 
     florrbt::Vector2f delta = effective_target_pos - Pos();
     float len = Length(delta);
@@ -887,9 +892,9 @@ std::unique_ptr<CMobBase> CreateMob(EMobType type, CGameWorld* world, florrbt::V
     if (!prototype || !prototype->m_factory) return nullptr;
     if (resolve_special_rarity && world && prototype->m_rarity_resolver)
         rarity = prototype->m_rarity_resolver(*world, pos, rarity);
-    // Exotic 在创建边界解析为实际品质：属性、控制器、掉落都不再看到 Exotic。
+    // Expensive 在创建边界解析为实际品质：属性、控制器、掉落都不再看到 Expensive。
     const SEntityRarity resolved = ResolveEntityRarity(rarity);
-    std::unique_ptr<CMobBase> mob = prototype->m_factory(world, pos, resolved.actual, resolved.exotic);
+    std::unique_ptr<CMobBase> mob = prototype->m_factory(world, pos, resolved.actual, resolved.expensive);
     if (mob) mob->SetNaturallySpawned(naturally_spawned);
     return mob;
 }
@@ -939,6 +944,13 @@ void CMobBase::ReleasePlayerControl(std::unique_ptr<IController> default_ai)
 {
     if (IsMarkedForDes()) return;
     if (IsDead()) { MarkForDestroy(EEntityRemovalReason::Defeated); return; }
+    if (GameWorld() && GameWorld()->GetController() && GameWorld()->GetController()->DestroysReleasedControlBody())
+    {
+        AddTag(EEntityTag::NoDefeatRewards);
+        MarkForDestroy(EEntityRemovalReason::Replaced);
+        SetController(nullptr);
+        return;
+    }
     const auto* body = dynamic_cast<const IMultiSegmentBodyMob*>(this);
     const auto* root = body ? ResolveMultiSegmentRoot(GameWorld(), body->RootHandle()) : nullptr;
     const auto* assembly = dynamic_cast<const IMultiSegmentRootMob*>(root);
@@ -1014,6 +1026,11 @@ void CMobBase::IntegrateMovement(float dt)
 {
     const auto start = Pos();
     Pos() += m_vel * dt;
+    if (IsPlayerControlled() && GameWorld() && GameWorld()->GetMap())
+    {
+        const auto flow = GameWorld()->GetMap()->SurfaceAt(start.x, start.y).current;
+        Pos() += florrbt::Vector2f{flow.x, flow.y} * dt;
+    }
     // 先处理实墙再判断密道接触，避免被墙拒绝的路径误清空已加载花瓣。
     if (IsPlayerControlled() && GameWorld() && GameWorld()->IsTicking())
         GameWorld()->ConstrainControlledMotion(*this, start);

@@ -10,11 +10,62 @@
 
 bool RegisterExpansionMobs(std::string& error);
 bool IsExpansionCentipede(EMobType type);
+class CPlayerFlower;
+
+struct SPallidEchoPetal
+{
+    EPetalType type;
+    ERarity rarity;
+    int slot;
+};
+
+class CPallidAggregateMob final : public CMob<SMobStats>
+{
+  public:
+    CPallidAggregateMob(CGameWorld* world, florrbt::Vector2f pos, float radius, EMobType type,
+                        ERarity rarity, const SMobStats& stats);
+    void OnTickIntent(float dt) override;
+    bool CanPhysicallyCollideWith(const CEntity* other) const override;
+    void OnTakeDamage(float damage, CEntity* attacker, EDamageType type) override;
+    void SetNetworkTarget(florrbt::Vector2f target, bool valid)
+    { m_network_target = target; m_has_network_target = valid; }
+    florrbt::Vector2f NetworkTarget() const { return m_network_target; }
+    bool HasNetworkTarget() const { return m_has_network_target; }
+    void Attract(florrbt::Vector2f direction, float impulse);
+    void RestoreAggregateIntegrity(float integrity);
+    void TransferTo(CEntity& receiver, float requested);
+    // Derived from the current forest every tick, never persisted.
+    std::uint64_t fusion_group = 0;
+    float fusion_progress = 0.f;
+    float attraction_budget = 0.f;
+    void CopyEchoFrom(const CPallidAggregateMob& source);
+    float& TargetRefresh() { return m_target_refresh; }
+    float AggregateIntegrity() const { return std::clamp(Detachment().value, 0.f, 1.f); }
+    void CaptureEcho(const CPlayerFlower& source);
+    const std::string& EchoName() const { return m_echo_name; }
+    std::span<const SPallidEchoPetal> EchoLoadout() const { return m_echo_loadout; }
+    void CaptureRuntimeSnapshot(CSnapshotWriter& writer) const override;
+    bool RestoreRuntimeSnapshot(const CSnapshotReader& reader, std::uint32_t version, std::string& error) override;
+
+  private:
+    std::string m_echo_name;
+    std::vector<SPallidEchoPetal> m_echo_loadout;
+    float m_wander_clock = 0.f;
+    florrbt::Vector2f m_network_target{};
+    bool m_has_network_target = false;
+    float m_target_refresh = 0.f;
+};
+
+std::unique_ptr<CMobBase> CreatePallidAggregate(CGameWorld& world, florrbt::Vector2f pos, ERarity rarity);
+void CapturePallidEcho(CMobBase& aggregate, const CPlayerFlower& source);
+void PopulatePallidTrial(CGameWorld& world, florrbt::Vector2f gate);
+
 using TTermiteMoundEntryCallback = bool (*)(CMobBase& mound, CMobBase& entrant);
 void SetTermiteMoundEntryCallback(TTermiteMoundEntryCallback callback);
 // 半径和范围均为世界单位；没有合法点时返回空值，调用者必须跳过召唤。
 std::optional<florrbt::Vector2f> FindEmergencePosition(CGameWorld& world, florrbt::Vector2f center,
-                                                     float radius, float range);
+                                                     float radius, float range,
+                                                     EWorldPlane plane = EWorldPlane::Material);
 void StartSummonEmergence(CMobBase& mob, float seconds = 1.f);
 // 复用潜地交互规则，附加原地等待和出土表现；快照须保留此派生类型。
 class CSummonEmergenceState final : public CDiggingState

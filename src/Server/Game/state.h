@@ -1,6 +1,6 @@
 #pragma once
 #include "entity.h"
-#include "../../Shared/shared.h"
+#include "../../Shared/gameplay_types.h"
 #include "../../Shared/math_types.h"
 #include <atomic>
 #include <limits>

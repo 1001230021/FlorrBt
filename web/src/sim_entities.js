@@ -1,4 +1,4 @@
-import { stepSnapshotPose, syncEntityRenderToSnapshot } from "./snapshot_pose.js";
+import { stepSnapshotPose, syncEntityRenderToSnapshot, sampleSnapshotRadius, stepSnapshotRadius } from "./snapshot_pose.js";
 export { syncEntityRenderToSnapshot } from "./snapshot_pose.js";
 import { slotHasItem, state } from "./app_context.js";
 import { worldToScreen } from "./camera.js";
@@ -53,6 +53,7 @@ export function updateRenderPositions(dt) {
   const dead = [];
   const now = performance.now() / 1000;
   for (const [id, entity] of state.entities) {
+    stepSnapshotRadius(entity, dt);
     const deadFlower = flowerFaceTypes.has(entity.snapshot?.entityType) && !!(entity.snapshot.flags & flagDead);
     if (deadFlower && id !== state.ownerEntityId && !entity.dying) {
       if (!entity.deathMotion) beginDeathMotion(entity, now, { resting: true });
@@ -102,6 +103,7 @@ export function hasPlayerSnapPetal(snap, petalType) {
 }
 
 export function updateEntitySnapshotVelocity(entity, snap, previousSnapshot) {
+  sampleSnapshotRadius(entity, snap, previousSnapshot);
   sampleEntityVelocity(entity,snap,previousSnapshot);
 }
 

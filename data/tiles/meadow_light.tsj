@@ -1,0 +1,468 @@
+{
+  "type": "tileset",
+  "version": "1.10",
+  "name": "meadow_light",
+  "tilewidth": 256,
+  "tileheight": 256,
+  "tilerendersize": "grid",
+  "columns": 0,
+  "margin": 0,
+  "spacing": 0,
+  "tilecount": 58,
+  "grid": {
+    "orientation": "orthogonal",
+    "width": 1,
+    "height": 1
+  },
+  "tiles": [
+    {
+      "id": 0,
+      "image": "meadow_light_spring_c_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 1,
+      "image": "meadow_light_spring_c_1.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 2,
+      "image": "meadow_light_spring_c_2.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 3,
+      "image": "meadow_light_spring_c_3.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 4,
+      "image": "meadow_light_mint_c_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 5,
+      "image": "meadow_light_mint_c_1.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 6,
+      "image": "meadow_light_mint_c_2.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 7,
+      "image": "meadow_light_mint_c_3.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 8,
+      "image": "meadow_light_hay_c_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 9,
+      "image": "meadow_light_hay_c_1.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 10,
+      "image": "meadow_light_hay_c_2.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 11,
+      "image": "meadow_light_hay_c_3.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 12,
+      "image": "meadow_light_hedge_tl_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 13,
+      "image": "meadow_light_hedge_tr_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 14,
+      "image": "meadow_light_hedge_t_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 15,
+      "image": "meadow_light_hedge_bl_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 16,
+      "image": "meadow_light_hedge_l_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 17,
+      "image": "meadow_light_hedge_diag1_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 18,
+      "image": "meadow_light_hedge_bri_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 19,
+      "image": "meadow_light_hedge_br_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 20,
+      "image": "meadow_light_hedge_diag2_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 21,
+      "image": "meadow_light_hedge_r_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 22,
+      "image": "meadow_light_hedge_bli_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 23,
+      "image": "meadow_light_hedge_b_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 24,
+      "image": "meadow_light_hedge_tri_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 25,
+      "image": "meadow_light_hedge_tli_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 26,
+      "image": "meadow_light_hedge_c_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 27,
+      "image": "meadow_light_bank_tl_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 28,
+      "image": "meadow_light_bank_tr_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 29,
+      "image": "meadow_light_bank_t_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 30,
+      "image": "meadow_light_bank_bl_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 31,
+      "image": "meadow_light_bank_l_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 32,
+      "image": "meadow_light_bank_diag1_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 33,
+      "image": "meadow_light_bank_bri_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 34,
+      "image": "meadow_light_bank_br_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 35,
+      "image": "meadow_light_bank_diag2_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 36,
+      "image": "meadow_light_bank_r_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 37,
+      "image": "meadow_light_bank_bli_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 38,
+      "image": "meadow_light_bank_b_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 39,
+      "image": "meadow_light_bank_tri_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 40,
+      "image": "meadow_light_bank_tli_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 41,
+      "image": "meadow_light_bank_c_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 42,
+      "image": "meadow_light_flint_tl_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 43,
+      "image": "meadow_light_flint_tr_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 44,
+      "image": "meadow_light_flint_t_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 45,
+      "image": "meadow_light_flint_bl_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 46,
+      "image": "meadow_light_flint_l_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 47,
+      "image": "meadow_light_flint_diag1_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 48,
+      "image": "meadow_light_flint_bri_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 49,
+      "image": "meadow_light_flint_br_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 50,
+      "image": "meadow_light_flint_diag2_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 51,
+      "image": "meadow_light_flint_r_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 52,
+      "image": "meadow_light_flint_bli_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 53,
+      "image": "meadow_light_flint_b_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 54,
+      "image": "meadow_light_flint_tri_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 55,
+      "image": "meadow_light_flint_tli_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 56,
+      "image": "meadow_light_flint_c_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 57,
+      "image": "meadow_light_cutleaf.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "objects": [
+          {
+            "id": 1,
+            "name": "leaf",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 17,
+                "y": 232
+              },
+              {
+                "x": 9,
+                "y": 222
+              },
+              {
+                "x": 18,
+                "y": 211
+              },
+              {
+                "x": 14,
+                "y": 173
+              },
+              {
+                "x": 27,
+                "y": 127
+              },
+              {
+                "x": 51,
+                "y": 134
+              },
+              {
+                "x": 68,
+                "y": 117
+              },
+              {
+                "x": 51,
+                "y": 89
+              },
+              {
+                "x": 99,
+                "y": 49
+              },
+              {
+                "x": 161,
+                "y": 24
+              },
+              {
+                "x": 234,
+                "y": 17
+              },
+              {
+                "x": 230,
+                "y": 83
+              },
+              {
+                "x": 212,
+                "y": 128
+              },
+              {
+                "x": 191,
+                "y": 119
+              },
+              {
+                "x": 174,
+                "y": 127
+              },
+              {
+                "x": 171,
+                "y": 146
+              },
+              {
+                "x": 188,
+                "y": 160
+              },
+              {
+                "x": 145,
+                "y": 200
+              },
+              {
+                "x": 100,
+                "y": 218
+              },
+              {
+                "x": 61,
+                "y": 223
+              },
+              {
+                "x": 32,
+                "y": 245
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

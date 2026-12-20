@@ -89,9 +89,12 @@ class IGameWorldResolver
     virtual ~IGameWorldResolver() = default;
     virtual CGameWorld* FindWorldById(std::uint32_t world_id) const = 0;
     virtual CGameWorld* GetMainWorld() const = 0;
+    // Durable character locations may only name explicitly registered public worlds.
+    virtual bool IsPersistentPublicWorld(const CGameWorld&) const { return false; }
     virtual std::vector<CGameWorld*> GetWorlds() const = 0;
     virtual std::vector<CGameWorld*> FindWorldsByMapName(const std::string&) const = 0;
     virtual CGameWorld* CreateRoomGameWorld(int room_code) = 0;
+    virtual bool FinishRoomGame(CGameWorld&) { return false; }
     virtual std::uint64_t GetTick() const = 0;
     virtual bool DeferWorldTransfer(const SDeferredWorldTransfer&) { return false; }
     virtual bool EnterMountedWorld(CPlayer&, const SEntityHandle&) { return false; }

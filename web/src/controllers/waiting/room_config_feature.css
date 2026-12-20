@@ -1,0 +1,9 @@
+@import url("../shared/room_config.css");
+
+.quick-action-room-config {
+  background-color: #8a8f94;
+  border-color: #63686d;
+  background-image: var(--texture-settings);
+  background-size: 40px 40px;
+}
+.florr-ui .quick-action-room-config { background-color: #aaa; border-color: #858887; }

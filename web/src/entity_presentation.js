@@ -1,15 +1,16 @@
 import { MOB_IDS, PETAL_IDS, RARITY_IDS, STATE_IDS } from './generated_ids.js';
 import { EXPANSION_MOBS, EXPANSION_PETALS } from './expansion_content.js';
-import { prepareSvgImage } from './visual_assets.js';
-import { centerPetalArtSvg, stripLivePetalLabel } from './petal_svg.js';
+import { createReferenceTexture, getReferenceTexture } from './reference_textures.js';
+import { getPetalTexture, layerBounds, squareViewBox } from './petal_svg.js';
 import { drawSpriteImage } from './sprite_raster_cache.js';
 import { NETWORK_MISSILE_ENTITY_TYPE } from './protocol.js';
 import { clientRuntimeConfig } from './client_config.js';
 import { getEntityAppearance } from './entity_motion.js';
 import { drawProceduralCactus } from './cactus_renderer.js';
-import { drawNativeMob, nativeMobRig, cleanNativeMobSvg } from './native_mob_renderer.js';
+import { drawNativeMob, nativeMobRig } from './native_mob_renderer.js';
 import { drawProceduralPetal } from './procedural_petal_renderer.js';
-import { petalAssetFor, petalAssetInfo, preparePetalAssetSvg, petalWorldRadiusScale } from './petal_asset_catalog.js';
+import { drawMechaMissile, MECHA_MISSILE_SOURCE_ANGLE } from './mecha_missile_renderer.js';
+import { petalAssetFor, petalAssetInfo, petalWorldRadiusScale, petalVisualSizeScale } from './petal_asset_catalog.js';
 import { LEGACY_PETAL_WORLD_SCALE } from './petal_geometry.js';
 import { drawBeetle } from './beetle_sprite.js';
 import { drawSandstorm } from './garden_mob_sprite.js';
@@ -104,36 +105,24 @@ export class PresentationScene {
 }
 export const presentationScene = new PresentationScene();
 
-export function prepareMobSvg(svg, entry = {}) {
-  const clean = cleanNativeMobSvg(svg);
-  if (typeof DOMParser === 'undefined') return clean;
-  const root = new DOMParser().parseFromString(clean, 'image/svg+xml').documentElement;
-  const paths = [...root.querySelectorAll('path')];
-  // 删去卡片标签，部件裁剪与定位由原生分件描述决定。
-  if (entry.key === 'ghost') paths.slice(0, 10).forEach(n => n.remove());
-  if (entry.key === 'mecha_wasp') paths.slice(0, 6).forEach(n => n.remove());
-  if (entry.key === 'hel_wasp') paths.slice(0, 10).forEach(n => n.remove());
-  if (entry.key === 'wasp') paths.slice(0, 2).forEach(n => n.remove());
-  if (entry.key === 'scorpion') paths.slice(22, 24).forEach(n => n.remove());
-  if (['centipede', 'evil_centipede', 'desert_centipede', 'hel_centipede'].includes(entry.key))
-    paths.slice(0, 4).forEach(n => n.remove());
-  return centerPetalArtSvg(new XMLSerializer().serializeToString(root));
-}
-export function prepareExpansionPetalSvg(svg, entry = {}, options = {}) {
-  return preparePetalAssetSvg(svg, entry.id ?? entry.key, options.rarity ?? 0, options);
-}
-export function expansionCardSvg(svg, src) {
-  const entry = EXPANSION_PETALS.find(e => e.asset === src);
-  if (!entry || typeof DOMParser === 'undefined') return stripLivePetalLabel(svg);
-  const centered = prepareExpansionPetalSvg(svg, entry, {single:true});
-  const root = new DOMParser().parseFromString(centered, 'image/svg+xml').documentElement;
-  root.setAttribute('x','26'); root.setAttribute('y','19');
-  root.setAttribute('width','58'); root.setAttribute('height','58');
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 110 110">${new XMLSerializer().serializeToString(root)}</svg>`;
-}
+// Portraits crop out independently spawned missiles and trailing body segments.
+const portraitOmissions = {
+  ghost:[0,10], mecha_wasp:[0,6], hel_wasp:[0,10], wasp:[0,2], scorpion:[22,24],
+  centipede:[0,4], evil_centipede:[0,4], desert_centipede:[0,4], hel_centipede:[0,4],
+};
+const portraits = new Map();
 export function presentationImage(entry, petal = false) {
-  return prepareSvgImage(entry.asset, petal ? 'expansion-petal-centered-v2' : 'expansion-mob-centered-v2',
-    petal ? svg => prepareExpansionPetalSvg(svg, entry) : svg => prepareMobSvg(svg, entry));
+  if (petal) return getPetalTexture(entry.asset, 'expansion-body', entry.key);
+  if (portraits.has(entry.asset)) return portraits.get(entry.asset);
+  const reference = getReferenceTexture(entry.asset);
+  if (!reference) return null;
+  const omit = portraitOmissions[entry.key];
+  const keep = layer => !layer.isLabel && !(omit &&
+    layer.cleanPathIndex >= omit[0] && layer.cleanPathIndex < omit[1]);
+  const viewBox = squareViewBox(layerBounds(reference.layers.filter(keep)));
+  const image = createReferenceTexture(entry.asset, {viewBox, width:128, filter:keep, ignoreCardClip:true, cacheKey:'mob-portrait'});
+  if (image) portraits.set(entry.asset, image);
+  return image;
 }
 
 // 按本体与体节身份缓存显式分件。
@@ -149,9 +138,7 @@ export function drawCutterGear(ctx, pos, radius, time) {
   if (!(radius > 0)) return;
   const entry = petalPresentations.get(PETAL_IDS.cutter);
   if (!entry) return;
-  // The original SVG's clip path cuts the circular hole out of its gear path.
-  // Keep that native geometry intact and only rotate the prepared source image.
-  const gear = prepareSvgImage(entry.asset, 'cutter-native-gear', text => prepareExpansionPetalSvg(text, entry));
+  const gear = getPetalTexture(entry.asset, 'expansion-body', entry.key);
   ctx.save(); ctx.translate(pos.x, pos.y); ctx.rotate(finite(time) * 2.8);
   sprite(ctx, gear, radius * 1.23); ctx.restore();
 }
@@ -185,7 +172,7 @@ function animatePetal(ctx, style, phase, amount, p) {
   }
 }
 
-export function drawRegisteredMob(ctx, entity, { pos, radius, time = 0, scene = presentationScene, inert = false, leechChain = null } = {}) {
+export function drawRegisteredMob(ctx, entity, { pos, radius, time = 0, scene = presentationScene, inert = false, leechChain = null, detachmentValue = null } = {}) {
   const snap = entity.snapshot;
   const entry = mobPresentations.get(snap.entityType) || mobRenderAliases.get(snap.entityType);
   if (!entry) return false;
@@ -198,9 +185,9 @@ export function drawRegisteredMob(ctx, entity, { pos, radius, time = 0, scene = 
   }
   if (entry.key === 'leech' && leechChain) {
     const rig=nativeMobRig(entry);
-    if (leechChain.representative === entity) {
+    if (leechChain.detached || leechChain.representative === entity) {
       const origin=entity.renderPos || snap.pos,scale=radius/snap.radius;
-      for (const head of leechChain.members) {
+      for (const head of leechChain.detached ? [entity] : leechChain.members) {
         if (head.snapshot.segment || ((head.snapshot.flags>>4)&7)) continue;
         const headPos=head.renderPos || head.snapshot.pos;
         const headActor=scene.observe(head,head.snapshot,finite(head.snapshotAt,time),{recordDeath:false});
@@ -231,6 +218,7 @@ export function drawRegisteredMob(ctx, entity, { pos, radius, time = 0, scene = 
   if (entry.key === 'cactus') drawProceduralCactus(ctx, pos, radius, snap.radius, snap.entityId);
   else drawNativeMob(ctx, entry, entity, actor, p, { pos, radius, time, inert, bodyPart: (snap.flags >> 4) & 7,
     hideBody: entry.key === 'leech' && !!leechChain,
+    detachmentValue,
     facingAngle:entry.key==='leech'?leechHeadFacing(entity,null,p.action===PresentationAction.Drain?p.aimAngle:null):null });
   ctx.restore(); return true;
 }
@@ -246,9 +234,9 @@ export function drawRegisteredPetal(ctx, type, rarity, { pos, radius, angle = 0,
   ctx.save(); ctx.translate(pos.x, pos.y); ctx.rotate(finite(angle));
   animatePetal(ctx, entry.animation, phase, 1, presentation || { action: 0 });
   const asset = petalAssetFor(type, rarity);
-  const single = prepareSvgImage(asset, `petal-native-single-v6-${rarity}`, text => preparePetalAssetSvg(text, type, rarity, {single:true}));
+  const single = getPetalTexture(asset, 'single', type, rarity);
   // Centered art replaces the old six-radius card frame and its empty margins.
-  sprite(ctx, single, radius * petalWorldRadiusScale(type,rarity));
+  sprite(ctx, single, radius * petalWorldRadiusScale(type,rarity) * (single?.petalFrameScale || 1));
   if (type === PETAL_IDS.card && presentation) {
     ctx.fillStyle='#fff';ctx.font=`bold ${Math.max(8,radius*.65)}px sans-serif`;
     ctx.textAlign='center';ctx.textBaseline='top';ctx.fillText(`×${(presentation.variant&3)+1}`,0,radius*1.25);
@@ -258,14 +246,14 @@ export function drawRegisteredPetal(ctx, type, rarity, { pos, radius, angle = 0,
 
 // The variant is EExpansionMissileKind from the authoritative snapshot. Legacy
 // missiles have no presentation trailer and keep their existing renderer.
-export function drawRegisteredProjectile(ctx, snap, pos, radius, angle) {
+export function drawRegisteredProjectile(ctx, snap, pos, radius, angle, time = 0) {
   if (snap.entityType !== NETWORK_MISSILE_ENTITY_TYPE || !snap.presentation) return false;
   const kind = snap.presentation.variant;
   if (!Number.isInteger(kind) || kind < 0 || kind > 9) return false;
   if (kind === 1 || kind === 3 || kind === 8 || kind === 9) {
     const mounts=WASP_MISSILE_GEOMETRY[kind===1?'scorpion':kind===9?'hel_wasp':kind===3?'wasp':'mecha_wasp'];
     const mount=mounts[Math.max(0,Math.min(mounts.length-1,Math.round(finite(snap.runtimeValue))))];
-    const art=prepareSvgImage(mount.asset,'native-wasp-missile-v1',text=>text);
+    const art = createReferenceTexture(mount.asset);
     if(!ready(art))return true;
     const scale=radius/mount.radius,box=mount.box;
     ctx.save();ctx.translate(pos.x,pos.y);ctx.rotate(finite(angle)-mount.sourceAngle);
@@ -280,10 +268,12 @@ export function drawRegisteredProjectile(ctx, snap, pos, radius, angle) {
       if (!i) ctx.moveTo(Math.cos(a) * radius, Math.sin(a) * radius); else ctx.lineTo(Math.cos(a) * radius, Math.sin(a) * radius); }
     ctx.stroke(); ctx.restore(); return true;
   }
+  if (kind === 4) return drawMechaMissile(ctx, {pos,radius:radius*1.2,
+    angle:finite(angle)-MECHA_MISSILE_SOURCE_ANGLE,time,normalizedRadius:true});
   const type = kind === 2 ? PETAL_IDS.peas : kind === 4 ? PETAL_IDS.mecha_missile : kind === 5 ? PETAL_IDS.pearl : kind === 6 ? PETAL_IDS.basic : PETAL_IDS.missile;
   const info = petalAssetInfo(type, snap.rarity);
   const asset = kind === 2 ? './assets/petals/pea_missile.svg' : petalAssetFor(type, snap.rarity);
-  const art = prepareSvgImage(asset, `native-projectile-v5-${kind}`, text => preparePetalAssetSvg(text, type, snap.rarity, { single: true }));
+  const art = getPetalTexture(asset, 'single', type, snap.rarity);
   ctx.save(); ctx.translate(pos.x, pos.y);
   if (kind <= 4 && kind !== 2) ctx.rotate(finite(angle) - (info?.sourceAngle ?? -Math.PI * .75));
   sprite(ctx, art, radius * (kind === 6 ? petalWorldRadiusScale(type, snap.rarity) * LEGACY_PETAL_WORLD_SCALE : 1.2));
@@ -305,8 +295,8 @@ export function drawExpansionEquipment(ctx, snap, pos, radius, time, layer = 'ov
     if (!info) continue;
     const layout = info.equipment;
     ctx.save(); ctx.translate(pos.x, pos.y + radius * (layout?.offsetY ?? -.05));
-    const equipment = prepareSvgImage(info.asset, 'native-equipment-v6', text => preparePetalAssetSvg(text, slot.petalType, slot.rarity, {equipment:true}));
-    sprite(ctx, equipment, radius * (layout?.radiusScale ?? .85)); ctx.restore();
+    const equipment = getPetalTexture(info.asset, 'equipment', slot.petalType, slot.rarity);
+    sprite(ctx, equipment, radius * (layout?.radiusScale ?? .85) * petalVisualSizeScale(slot.petalType)); ctx.restore();
   }
 }
 

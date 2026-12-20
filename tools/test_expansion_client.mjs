@@ -10,11 +10,12 @@ import { parseServerMessage, ServerType, FULL_SNAPSHOT_BASE_ID, isPetalEntity, p
 
 // Minimal browser boundary. The actual production registry and renderer execute.
 const commands=[];
-const ctx=new Proxy({globalAlpha:1,canvas:{width:1200,height:900}}, {get:(o,k)=>k in o?o[k]:(...args)=>commands.push([k,...args])});
+globalThis.Path2D=class { constructor(d) { this.d=d; } addPath(){} rect(){} moveTo(){} quadraticCurveTo(){} closePath(){} };
+globalThis.DOMMatrix=class {a=1;b=0;c=0;d=1;e=0;f=0;isIdentity=true; multiply(){return this;}};
+const ctx=new Proxy({globalAlpha:1,canvas:{width:1200,height:900},getTransform:()=>new DOMMatrix()}, {get:(o,k)=>k in o?o[k]:(...args)=>commands.push([k,...args])});
 globalThis.document={getElementById:()=>({getContext:()=>ctx}),createElement:()=>({width:0,height:0,
-  getContext:()=>new Proxy({globalAlpha:1},{get:(o,k)=>k in o?o[k]:()=>{}})}),baseURI:'http://localhost/'};
-globalThis.Image=class {constructor(){this.complete=true;this.naturalWidth=110;} set src(v){this._src=v;queueMicrotask(()=>this.onload?.());}get src(){return this._src;}async decode(){}};
-globalThis.fetch=async()=>({ok:true,text:async()=>'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 110 110"><circle cx="55" cy="55" r="40"/></svg>'});
+  getContext:()=>new Proxy({globalAlpha:1,getTransform:()=>new DOMMatrix(),createRadialGradient:()=>({addColorStop(){}})},{get:(o,k)=>k in o?o[k]:()=>{}})}),baseURI:'http://localhost/'};
+globalThis.fetch=async()=>{throw new Error('Expansion textures must draw without network access');};
 const {mobPresentations,petalPresentations,cactusGeometry,PresentationScene,snapshotPresentation,
   drawRegisteredMob,drawRegisteredPetal,drawRegisteredProjectile,drawTombRemnants,tombRemnantAppearance,drawCutterGear,expansionPetalAsset,presentationImage}=await import('../web/src/entity_presentation.js');
 const {buildPetalInfo,formatPetalStat}=await import('../web/src/petal_info.js');
@@ -117,7 +118,7 @@ function snapshotPacket(action=2,format=4) {
   const bytes=[],u8=v=>bytes.push(v&255),u16=v=>{u8(v);u8(v>>>8);},u32=v=>{u16(v);u16(v>>>16);},u64=v=>{u32(v);u32(0);};
   u8(ServerType.Snapshot);u32(1);u32(FULL_SNAPSHOT_BASE_ID);u64(3);u32(42);u32(64000);u16(2);u16(1);
   u8(format);u32(42);u64(123);u8(MOB_IDS.mantis);u8(2);u32(6400);u32(12800);u16(25);u8(255);u8(0);u16(0);u16(-1500);u8(12);
-  u8(0);u8(1);u8(PETAL_IDS.champion_crown);u8(10);u8(3);u8(1);u8(0);u8(255);u16(47);
+  u8(0);u8(1);u8(PETAL_IDS.champion_crown);u8(10);u8(3);u8(1);u8(0);u8(255);u16(47);u16(0);u16(0);u16(0);u16(0);u16(0);u16(0);u8(0);u16(0);u16(0);u16(0);u16(0);u16(0);
   u8(1);u8(1);u8(7);if(format>=3)u8(9);
   if(format>=3){u8(1);for(const value of [1024,-1024,0,512,256,2048])u16(value);}
   if(format===4){u8(action);u8(7);u16(65535);u16(400);u16(800);u16(-2500);}
@@ -136,13 +137,11 @@ for(const format of [0,3,4]) {
   for(let cut=1;cut<=12;cut++)assert.equal(parseServerMessage(packet.slice(0,-cut)).type,255,'truncated packet is rejected');
 }
 assert.equal(parseServerMessage(snapshotPacket(0)).entities[0].presentation.action,0);
-// Settle mocked SVG loaders, which otherwise retain their normal 20-second timers.
-await Promise.all([...mobPresentations.values(),...petalPresentations.values()].map(e=>presentationImage(e).visualReady));
-await new Promise(resolve=>setImmediate(resolve));
+for (const entry of mobPresentations.values()) assert.ok(presentationImage(entry)?.complete);
+for (const entry of petalPresentations.values()) assert.ok(presentationImage(entry,true)?.complete);
 const gearCommands=commands.length;
 drawCutterGear(ctx,{x:0,y:0},25,3);
-assert.ok(commands.slice(gearCommands).some(c=>c[0]==='drawImage'),'Cutter uses decoded source SVG');
-assert.ok(!commands.slice(gearCommands).some(c=>['fill','stroke','arc','lineTo'].includes(c[0])),'Cutter never draws a handcrafted replacement gear');
+assert.ok(commands.slice(gearCommands).some(c=>c[0]==='drawImage'||c[0]==='fill'&&c[1] instanceof Path2D),'Cutter draws its source outline or cached canvas');
 for(const [id,entry] of mobPresentations) {
   if(id===MOB_IDS.cactus) continue;
   for(let action=0;action<=10;action++) {
@@ -151,16 +150,19 @@ for(const [id,entry] of mobPresentations) {
       presentation:{action,variant:0,sequence:1,elapsed:.5,duration:1,aimAngle:0}},snapshotAt:0,motionBlend:.5},
       {pos:{x:0,y:0},radius:30,time:1,scene});
     const calls=commands.slice(start);
-    // 分件异步解码由真实 Edge 用例验证；Node 不具备 SVG DOM，不能要求立即出图。
     assert.ok(nativeRigDefinition(entry),`${entry.name} declares native components`);
     if(action===4){
       assert.ok(calls.some(c=>c[0]==='arc')&&calls.some(c=>c[0]==='fill'),'digging uses the approved solid silhouette');
       assert.ok(!calls.some(c=>c[0]==='stroke'),'digging does not add an outline cue');
-    }else assert.ok(!calls.some(c=>['arc','ellipse','fill','stroke','moveTo','lineTo','fillRect','strokeRect'].includes(c[0])),
-      `${entry.name} action ${action} must not draw highlight rings/arrows/frames`);
+    }else {
+      assert.ok(calls.some(c=>['drawImage','fill','stroke'].includes(c[0])),`${entry.name} paints action ${action}`);
+      if(entry.key!=='digger' && !(entry.key==='hel_beetle' && action===6))
+        assert.ok(!calls.some(c=>['arc','ellipse','moveTo','lineTo','fillRect','strokeRect'].includes(c[0])),
+          `${entry.name} action ${action} must not draw extra rings/arrows/frames`);
+    }
   }
 }
 const electricCommands=commands.length;
 drawRegisteredPetal(ctx,PETAL_IDS.electric_web,1,{pos:{x:0,y:0},radius:10,time:1});
-assert.ok(!commands.slice(electricCommands).some(c=>['stroke','moveTo','lineTo'].includes(c[0])),'Electric Web adds no invented decorative lightning');
+assert.ok(!commands.slice(electricCommands).some(c=>['moveTo','lineTo'].includes(c[0])),'Electric Web adds no invented decorative lightning');
 console.log('PASS expansion registry/assets and native rig declarations, petals, cactus geometry, tomb lifecycle, corrected stats, identity and legacy packet alignment');

@@ -1,0 +1,57 @@
+{
+  "compressionlevel": -1,
+  "height": 16,
+  "infinite": false,
+  "layers": [
+    {
+      "draworder": "topdown",
+      "id": 1,
+      "name": "warps",
+      "objects": [
+        {
+          "class": "warp",
+          "height": 0,
+          "id": 1,
+          "name": "pallid_gate",
+          "point": true,
+          "properties": [
+            { "name": "radius", "type": "float", "value": 80 },
+            { "name": "world", "type": "string", "value": "pallid" }
+          ],
+          "rotation": 0,
+          "visible": true,
+          "width": 0,
+          "x": 2048,
+          "y": 2048
+        },
+        {
+          "class": "new_players",
+          "height": 48,
+          "id": 2,
+          "name": "trial_start",
+          "rotation": 0,
+          "visible": true,
+          "width": 48,
+          "x": 2024,
+          "y": 2024
+        }
+      ],
+      "opacity": 1,
+      "type": "objectgroup",
+      "visible": true,
+      "x": 0,
+      "y": 0
+    }
+  ],
+  "nextlayerid": 2,
+  "nextobjectid": 3,
+  "orientation": "orthogonal",
+  "renderorder": "right-down",
+  "tiledversion": "1.11.0",
+  "tileheight": 256,
+  "tilesets": [],
+  "tilewidth": 256,
+  "type": "map",
+  "version": "1.10",
+  "width": 16
+}

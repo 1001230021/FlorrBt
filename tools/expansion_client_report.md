@@ -30,7 +30,7 @@ Card/Domino use original native illustrations, with authoritative variant labels
 
 ## Card/native stats alignment
 
-Pharaoh Crown now uses `max(1, GetLevel(crownRarity) - 3)`, matching the implemented summon rule: Unique → Mythic, Primordial → Ultra, Exotic → Common. The tooltip names the actual summon rarity and retains the one-second interval.
+Pharaoh Crown now uses `max(1, GetLevel(crownRarity) - 3)`, matching the implemented summon rule: Unique → Mythic, Primordial → Ultra, Expensive → Common. The tooltip names the actual summon rarity and retains the one-second interval.
 
 `tools/test_expansion_card_stats.mjs` differentially checks all 576 expansion type/rarity profiles against the scalar stats functions read from the current C++ source and configuration defaults. It also verifies production tooltip output and the separation of base-copy normalization from talent-added copies. Example: Common Peas with six observed copies still shows damage 15 and durability 5 per copy; Mythic Blood Stinger with four copies shows damage 8100 and durability 1 per copy, with self-damage 303.75 per copy before display rounding.
 

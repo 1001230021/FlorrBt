@@ -1,4 +1,4 @@
-import { stepSnapshotPose } from "../web/src/snapshot_pose.js";
+import { stepSnapshotPose, stepSnapshotRadius } from "../web/src/snapshot_pose.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
@@ -76,6 +76,7 @@ const simUpdate = simSource.slice(simSource.indexOf("export function updateRende
 const update = vm.runInNewContext(`${simUpdate.replace(/^export /, "")};updateRenderPositions`, {
   ...ids, state: simState, performance: { now: () => 1000 }, flowerFaceTypes: new Set(),
   stepDeathViewFactor: value => value,
+  stepSnapshotRadius,
   stepEntityAppearance: () => false, stepEntityGait() {}, hurtFlashDuration: 0.1, serverFixedDt: 0.05,
   stepSnapshotPose(_, dt, isOwner) {
     if (isOwner) { ownerCalls++; ownerElapsed += dt; }

@@ -5,7 +5,12 @@
     "name": "English"
   },
   "ui": {
-    "loadingStages": { "map": "Loading map", "tiles": "Loading nearby terrain", "scene": "Preparing view", "ready": "Ready" },
+    "loadingStages": {
+      "map": "Loading map",
+      "tiles": "Loading nearby terrain",
+      "scene": "Preparing view",
+      "ready": "Ready"
+    },
     "slotCounter": {
       "live": "Live value: {value}",
       "inactive": "Inactive petal: no live charges",
@@ -51,6 +56,8 @@
       "logout": "Log out",
       "loggedOut": "Logged out",
       "startGame": "Start game",
+      "ready": "Ready",
+      "map": "Map",
       "signedInAs": "Signed in as",
       "close": "Close account",
       "socket": "Socket",
@@ -58,6 +65,7 @@
       "password": "Password",
       "email": "Email",
       "code": "Verification code",
+      "invitationCode": "Invitation code (required when enabled by the server)",
       "sendCode": "Send code",
       "bindingNotice": "Bind and verify an email address to finish signing in.",
       "emailBindingTitle": "Email binding",
@@ -92,6 +100,7 @@
       "talentsWithPointsTitle": "Talents [X] - {count} TP",
       "craft": "Craft",
       "craftTitle": "Craft [C]",
+      "phantomBandage": "Phantom Bandage lock status",
       "roomConfig": "Room settings",
       "roomConfigTitle": "Room settings",
       "settings": "Settings",
@@ -161,7 +170,11 @@
       }
     },
     "settings": {
-      "tabs": { "game": "Game", "graphics": "Graphics", "controls": "Controls" },
+      "tabs": {
+        "game": "Game",
+        "graphics": "Graphics",
+        "controls": "Controls"
+      },
       "damageNumbers": "Show damage numbers",
       "screenShake": "Screen shake",
       "liveIcons": "Live slot icons",
@@ -195,7 +208,7 @@
       "npcTitle": "NPC temporary inventory",
       "temporaryTitle": "Temporary inventory",
       "close": "Close inventory",
-      "stacking": "Stacking",
+      "stacking": "Stack",
       "search": "Search"
     },
     "craft": {
@@ -227,7 +240,7 @@
       "close": "Close talents",
       "points": "{count} TP",
       "center": "Center",
-      "panHint": "Drag or scroll to rotate · Ctrl+scroll to zoom · Hold a node",
+      "panHint": "Drag or scroll to rotate · Hold a node",
       "reset": "Reset",
       "resetConfirm": "Confirm reset",
       "pending": "Waiting for server confirmation…",
@@ -253,6 +266,9 @@
         "attackRange": "Attack range",
         "reloadCut": "Reload cut",
         "undead": "Undead",
+        "lockDuration": "Lock duration",
+        "detachmentCost": "Detachment cost",
+        "overloadMultiplier": "Overload multiplier",
         "summonHp": "Summon HP",
         "summonDmg": "Summon DMG",
         "linkedHp": "Linked HP",
@@ -337,6 +353,8 @@
       "attack": "Attack",
       "defendLabel": "B",
       "defend": "Defend",
+      "phaseLabel": "Auto",
+      "phase": "Phantom Bandage activates when equipped",
       "swapLabel": "X",
       "swap": "Swap all primary and reserve petals",
       "menu": "Menu",
@@ -350,8 +368,6 @@
       "send": "Send",
       "slotActions": "Petal slot actions",
       "slotSwap": "Swap this slot",
-      "zoomIn": "Zoom in on talents",
-      "zoomOut": "Zoom out on talents",
       "close": "Close",
       "viewMore": "Wider view",
       "viewLess": "Closer view",
@@ -360,7 +376,28 @@
     },
     "codex": {
       "title": "Mob Gallery",
-      "close": "Close bestiary"
+      "close": "Close bestiary",
+      "expensiveExcluded": "Expensive kills do not unlock gallery entries or count toward Common kills."
+    },
+    "dev": {
+      "rarity": "Rarity / modifier",
+      "applySelection": "Apply to selected entities"
+    },
+    "pallid": {
+      "detachment": "Detachment",
+      "detachmentPercent": "Detachment percentage",
+      "materialPlane": "Material plane",
+      "pallidPlane": "Pallid plane",
+      "locked": "Detachment locked · {seconds}s remaining",
+      "lockAction": "Phantom Bandage locks detachment when equipped",
+      "reloading": "Phantom Bandage lock pending",
+      "settling": "Phantom Bandage lock is settling",
+      "actionStatus": "{action} · Detachment {detachment}%",
+      "petals": {
+        "phantomBandage": "Locks detachment when equipped and stores attempted changes. On expiry, settles the stored amount and returns to your backpack. Overflow and underflow release multiple information chains.",
+        "phantomFang": "Transfers the detachment spent on spawning to an enemy. Each target rarity level above the fang halves the transfer. Unused transfer is refunded; non-contact destruction refunds twice the spawn cost.",
+        "phantomGlass": "Damage scales with max(your detachment − target detachment, 0). Incoming damage uses the same difference against the attacker. No hit cooldown."
+      }
     }
   },
   "status": {
@@ -382,6 +419,7 @@
     "menuInventoryLoading": "Loading inventory…",
     "accountEmpty": "Account is empty",
     "passwordEmpty": "Password is empty",
+    "invitationCodeInvalid": "Invitation codes must contain 6 ASCII letters or digits",
     "emailEmpty": "Email is empty",
     "verificationCodeEmpty": "Verification code is empty",
     "bindingSessionExpired": "Sign in again before binding an email address",
@@ -397,7 +435,44 @@
     "authenticated": "Authenticated",
     "authFailed": "Authentication failed",
     "renderScaleLowered": "Render resolution lowered to {scale}x to hold the frame budget",
-    "renderScaleRaised": "Render resolution raised back to {scale}x"
+    "renderScaleRaised": "Render resolution raised back to {scale}x",
+    "authMessages": {
+      "loggedIn": "Signed in.",
+      "registered": "Account registered.",
+      "reconnected": "Reconnected.",
+      "loggedOut": "Signed out.",
+      "accountOnline": "This account is already signed in elsewhere.",
+      "registrationSaving": "Your registration is still being saved. Try signing in again shortly.",
+      "authFailed": "Sign-in failed. Check your account details and try again.",
+      "invitationUnavailable": "Invitation code is invalid or already used. Check the code or ask the server owner for a new one.",
+      "accountEmpty": "Enter an account name.",
+      "passwordEmpty": "Enter a password.",
+      "accountExists": "This account name is already registered.",
+      "accountMissing": "This account does not exist.",
+      "incorrectPassword": "Incorrect password.",
+      "passwordRequired": "Enter your password to sign in.",
+      "recoveryExpired": "The saved sign-in credential has expired or was revoked. Enter your password.",
+      "loginRateLimited": "Too many sign-in attempts. Try again later.",
+      "registrationRateLimited": "Too many registration attempts. Try again later.",
+      "authPending": "An account request is already in progress. Please wait.",
+      "authBusy": "The sign-in service is busy. Try again shortly.",
+      "registrationInvalid": "Registration could not be completed. Check your account details and invitation code.",
+      "emailInvalid": "Enter a valid email address.",
+      "emailInUse": "This email address is already in use.",
+      "emailDisabled": "Email binding is disabled on this server.",
+      "emailUnavailable": "The email verification service is unavailable. Try again later.",
+      "emailBindingRequired": "Bind and verify an email address to finish signing in.",
+      "emailVerificationRequired": "Verify your bound email address to finish signing in.",
+      "bindingSessionExpired": "Sign in again before binding an email address.",
+      "codeSending": "Sending verification code…",
+      "codeSent": "Verification code sent. Check your inbox.",
+      "codeFailed": "Email verification failed. Check the code and try again.",
+      "codeRequired": "Request a verification code first.",
+      "codeExpired": "The verification code has expired. Request a new one.",
+      "codeIncorrect": "Incorrect verification code. Check the code and try again.",
+      "emailBound": "Email address bound.",
+      "enteredGame": "Entered game."
+    }
   },
   "commands": {
     "language": {
@@ -520,7 +595,7 @@
       "eternal": "Eternal",
       "unique": "Unique",
       "primordial": "Primordial",
-      "exotic": "Exotic"
+      "expensive": "Expensive"
     },
     "petals": {
       "none": "None",
@@ -550,6 +625,9 @@
       "blood_sacrifice": "Blood Sacrifice",
       "corruption": "Corruption",
       "bandage": "Bandage",
+      "phantom_bandage": "Phantom Bandage",
+      "phantom_fang": "Phantom Fang",
+      "phantom_glass": "Phantom Glass",
       "heavy": "Heavy",
       "faster": "Faster",
       "yggdrasil": "Yggdrasil",
@@ -652,8 +730,12 @@
       "bubble": "Bubble",
       "crab": "Crab",
       "jellyfish": "Jellyfish",
-      "magic_firefly": "Magic Firefly"
-      ,"firefly_larva": "Firefly Larva"
+      "magic_firefly": "Magic Firefly",
+      "firefly_larva": "Firefly Larva"
+    },
+    "expensive": {
+      "modifier": "Modifier",
+      "description": "Expensive is a modifier that unlocks rarity-gated abilities. Stats use the entity’s actual rarity (Common by default)."
     }
   },
   "talents": {
@@ -791,7 +873,9 @@
       "firefly": "Chases attackers when provoked. Below Super, lightning retaliation requires a direct hit from a mob other than a player flower. Super retaliates against other attack sources too; higher rarities also discharge proactively. Eternal, Unique and Primordial individuals can summon creatures in combat.",
       "magic_firefly": "Uses magic chain lightning with the same retaliation and active-discharge conditions as ordinary fireflies. Eternal, Unique and Primordial individuals can summon magic fireflies of their own rarity in combat.",
       "firefly_larva": "Its head leads a chain of body segments. It latches onto enemies and repeatedly applies poison; its head and segments can also strengthen magic lightning passing through them."
-    }
+    },
+    "nazarGuard": "Guard: {seconds}s. Super: 0.5s; Eternal/Unique: 1s; Primordial: 3s. Unavailable at Ultra and below, and for Expensive.",
+    "tombRemnant": "Leaves a decorative tomb after death. The tomb has no collision."
   },
   "maps": {
     "garden": "Garden",
@@ -800,6 +884,8 @@
     "training_grounds": "Training Grounds",
     "waiting_room": "Waiting Room",
     "garden_walltest": "Garden (Wall Test)",
-    "test": "Test"
+    "test": "Test",
+    "pallid_trial": "Pallid Trial",
+    "ctf_verge": "CTF Verge"
   }
 }

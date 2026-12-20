@@ -1,0 +1,12 @@
+{
+  "client": ["maps/training_grounds.tmj", "tiles/tileset.tsj"],
+  "shared": [
+    "maps/garden_delta.tmj", "maps/garden_edges.tmj", "maps/garden_terraces.tmj", "maps/river_demo.tmj",
+    "tiles/meadow.tsj", "tiles/meadow_giant.tsj", "tiles/meadow_grove.tsj", "tiles/meadow_light.tsj",
+    "tiles/meadow_trail.tsj", "tiles/stone_bridge_rect_tileset.tsj",
+    "tiles/stone_bridge_body.svg", "tiles/stone_bridge_head.svg",
+    "tiles/stone_bridge_rect_b.svg", "tiles/stone_bridge_rect_bl.svg", "tiles/stone_bridge_rect_br.svg",
+    "tiles/stone_bridge_rect_c.svg", "tiles/stone_bridge_rect_l.svg", "tiles/stone_bridge_rect_r.svg",
+    "tiles/stone_bridge_rect_t.svg", "tiles/stone_bridge_rect_tl.svg", "tiles/stone_bridge_rect_tr.svg"
+  ]
+}

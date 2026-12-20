@@ -159,6 +159,15 @@ json_t* SerializeEntityJson(const CEntity& entity, const CSnapshotService& snaps
     Set(out, "shieldPercent", Num(snap.shield_percent)); Set(out, "rarity", json_integer(snap.rarity));
     Set(out, "flags", json_integer(snap.flags & ~static_cast<std::uint16_t>(ServerEntityFlag::Owner)));
     Set(out, "name", Str(snap.name)); Set(out, "team", json_integer(entity.Team()));
+    if (snap.pallid)
+    {
+        auto* pallid = json_object();
+        Set(pallid, "plane", json_integer(snap.pallid->plane));
+        Set(pallid, "phase", json_integer(snap.pallid->phase));
+        Set(pallid, "detachment", Num(snap.pallid->detachment / 255.0));
+        Set(pallid, "lockSeconds", Num(snap.pallid->lock_deciseconds / 10.0));
+        Set(out, "pallid", pallid);
+    }
     Set(out,"renderTeam",json_integer(snap.team));
     Set(out,"renderRadius",Num(snap.radius));
     if(snap.presentation.HasState() || snap.runtime_value || snap.segment){
@@ -620,7 +629,8 @@ void CDevDebugService::Impl::EntityAction(Session& session, json_t* request)
 {
     CGameWorld& world = RequestWorld(session, request);
     const auto action = ReadDebugText(request, "action", 32);
-    if (action != "despawn" && action != "kill" && action != "heal" && action != "team" && action != "teleport")
+    if (action != "despawn" && action != "kill" && action != "heal" && action != "team" &&
+        action != "teleport" && action != "detachment")
         throw std::runtime_error("Unknown entity action");
     json_t* refs = json_object_get(request, "targets");
     if (!json_is_array(refs) || !json_array_size(refs) || json_array_size(refs) > dev_debug::selection_limit)
@@ -640,6 +650,11 @@ void CDevDebugService::Impl::EntityAction(Session& session, json_t* request)
         audit_targets += std::to_string(handle.id) + "@" + std::to_string(handle.generation);
     }
     const int team = action == "team" ? static_cast<int>(Int(request, "team", 0, 255)) : 0;
+    const float detachment = action == "detachment" ? static_cast<float>(Int(request, "value", 0, 100) / 100.0) : 0.f;
+    if (action == "detachment" && std::any_of(targets.begin(), targets.end(), [](const CEntity* entity) {
+            return entity->IsDead() || entity->Detachment().phase == EDetachmentPhase::Aggregate;
+        }))
+        throw std::runtime_error("Detachment can only be set on living non-aggregate entities; nothing was changed");
     florrbt::Vector2f shift{};
     if (action == "teleport")
     {
@@ -670,6 +685,7 @@ void CDevDebugService::Impl::EntityAction(Session& session, json_t* request)
             entity->SetTeam(team);
         }
         else if (action == "heal") HealDebugEntity(*entity);
+        else if (action == "detachment") entity->SetDetachmentValue(detachment);
         else if (action == "teleport")
         {
             entity->Pos() += shift; entity->PrevPos() = entity->Pos();
@@ -781,6 +797,25 @@ void CDevDebugService::Impl::Handle(Session& session, json_t* request)
     else if (op == "player") Reply(session, request, true, "Player", PlayerJson(RequestPlayer(request), true));
     else if (op == "entity_action") EntityAction(session, request);
     else if (op == "player_action") PlayerAction(session, request);
+    else if (op == "field_cell")
+    {
+        CGameWorld& world = RequestWorld(session, request);
+        const auto plane_value = static_cast<std::uint8_t>(Int(request, "plane", 0, 1));
+        const auto plane = static_cast<EWorldPlane>(plane_value);
+        const auto position = RequestPosition(request, world);
+        const auto value = static_cast<float>(Int(request, "value", 0, 100)) / 100.f;
+        if (!world.DetachmentField().SetCellConcentration(plane, position, value))
+            throw std::runtime_error("Could not set detachment tile at this position");
+
+        const int cell_size = world.GetCellSize();
+        const int cell_x = static_cast<int>(std::floor(position.x / cell_size));
+        const int cell_y = static_cast<int>(std::floor(position.y / cell_size));
+        LOG_INFO("dev", session.grant.account + " detachment tile world=" + std::to_string(world.GetId()) +
+                       " plane=" + std::to_string(plane_value) + " cell=" + std::to_string(cell_x) + "," +
+                       std::to_string(cell_y) + " value=" + std::to_string(static_cast<int>(value * 100.f)));
+        Reply(session, request, true, "Detachment tile set to " +
+              std::to_string(static_cast<int>(value * 100.f)) + "%");
+    }
     else if (op == "spawn")
     {
         auto& world = RequestWorld(session, request);

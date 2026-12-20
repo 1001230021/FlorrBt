@@ -18,14 +18,16 @@ assert(debug.indexOf("mapRenderer.drawShortcutSurface?.(now)") < debug.indexOf("
 for (const path of ["web/ui_theme.css", "web/styles.css", "web/dev_debug.css"]) {
   const css = read(path).replace(/\/\*[\s\S]*?\*\//g, "");
   for (const block of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    if (!block[1].includes(":focus")) continue;
+    // Keyboard focus must remain visible. Pointer focus should not add a halo.
+    if (!/:focus(?![-\w])/.test(block[1])) continue;
     const outline = /outline\s*:\s*([^;]+)/.exec(block[2])?.[1].trim();
     const shadow = /box-shadow\s*:\s*([^;]+)/.exec(block[2])?.[1].trim();
     assert(!outline || /^(none|0(?:px)?)(\s|$)/.test(outline), `${path}: focus outline must be removed`);
     assert(!shadow || shadow === "none", `${path}: focus halo must be removed`);
   }
 }
-console.log("PASS entity/shortcut/owner/cover ordering, debug parity, no duplicate shortcut pass and removed focus rings");
+assert.match(read("web/ui_theme.css"), /:focus-visible\s*\{[^}]*outline:\s*2px solid/);
+console.log("PASS entity/shortcut/owner/cover ordering, debug parity, no duplicate shortcut pass and visible keyboard focus");
 if (process.argv.includes("--browser")) {
   const { runSceneLayersBrowserCheck } = await import("./scene_layers_browser.mjs");
   await runSceneLayersBrowserCheck();

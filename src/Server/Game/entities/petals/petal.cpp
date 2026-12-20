@@ -11,6 +11,8 @@
 
 namespace
 {
+constexpr auto phantom_fang_type = ToPetalType(EModPetalType::PhantomFang);
+
 bool IsActiveSlotPetal(const CPetal* petal, const CFlower* flower)
 {
     if (!petal || !flower) return false;
@@ -170,6 +172,15 @@ CEntity* CPetal::GetOrbitAnchor() const
 
 void CPetal::OnBeforeRemoved(EEntityRemovalReason)
 {
+    if (m_petal_type == phantom_fang_type && m_phantom_fang_cost_recorded && !m_phantom_fang_refund_resolved)
+    {
+        m_phantom_fang_refund_resolved = true;
+        const float refund = m_phantom_fang_contact_resolved
+                                 ? std::max(0.f, m_phantom_fang_detachment_intended_transfer -
+                                                   m_phantom_fang_detachment_transferred)
+                                 : m_phantom_fang_detachment_cost * 2.f;
+        if (auto* flower = dynamic_cast<CFlower*>(GetOwner())) flower->RefundDetachment(refund);
+    }
     // 睡眠宿主也会进入清理；先解绑，再调用可能重建槽位的回调。
     if (auto* flower = dynamic_cast<CFlower*>(GetOwner()))
     {
@@ -189,6 +200,9 @@ void CPetal::OnBeforeRemoved(EEntityRemovalReason)
 
 void CPetal::OnTickActions(float dt)
 {
+    if (std::isfinite(dt) && dt > 0.f)
+        m_slot_hurt_flash_remaining = std::max(0.f, m_slot_hurt_flash_remaining - dt);
+
     if (m_target_release_timer > 0.f)
     {
         const float elapsed = std::isfinite(dt) ? std::max(0.f, dt) : 0.f;
@@ -250,7 +264,13 @@ void CPetal::OnTakeDamage(float dmg, CEntity*, EDamageType damage_type)
     if (damage_type == EDamageType::Normal) dmg = std::max(0.f, dmg - m_final_petal_stats.armor);
     if (dmg <= 0.f) return;
 
+    const float previous_health = Health();
     Health() -= dmg;
+    if (Health() < previous_health)
+    {
+        m_slot_hurt_flash_remaining = 0.14f;
+        ++m_slot_hurt_flash_sequence;
+    }
     if (Health() <= 0.f)
     {
         Health() = 0.f;
@@ -338,6 +358,21 @@ void CLinkerPetal::ResetMissingChain()
 void CGlassPetal::OnTakeDamage(float, CEntity*, EDamageType)
 {
     Health() = std::max(Health(), std::max(1.f, m_final_petal_stats.health));
+}
+
+void CPhantomGlassPetal::OnTakeDamage(float damage, CEntity* attacker, EDamageType damage_type)
+{
+    const auto* flower = dynamic_cast<const CFlower*>(GetOwner());
+    const auto* world = flower ? flower->GameWorld() : nullptr;
+    if (world && world->PallidEnabled())
+    {
+        const CEntity* source = attacker;
+        if (const auto* projectile = dynamic_cast<const CProjectile*>(attacker))
+            if (const auto* owner = projectile->GetOwner()) source = owner;
+        const float source_detachment = source ? source->Detachment().value : 0.f;
+        damage *= std::max(0.f, flower->Detachment().value - source_detachment);
+    }
+    CPetal::OnTakeDamage(damage, attacker, damage_type);
 }
 
 void CMissilePetal::OnTickActions(float dt)
@@ -439,6 +474,12 @@ void CPetalSlot::SpawnCopy(int copy_index, CFlower* flower)
     if (copy_index < 0 || copy_index >= static_cast<int>(m_p_petals.size())) return;
     if (m_p_petals[copy_index] != nullptr || IsBanned()) return;
 
+    const bool is_phantom_fang = runtime_proto->m_type == phantom_fang_type;
+    const float phantom_fang_cost = is_phantom_fang ? PhantomFangDetachmentCost(m_stored_rarity) : 0.f;
+    CGameWorld* world = flower->GameWorld();
+    if (is_phantom_fang && (!world || !world->PallidEnabled() ||
+                            (phantom_fang_cost > 0.f && !flower->CanSpendDetachment(phantom_fang_cost)))) return;
+
     std::unique_ptr<CPetal> petal = runtime_proto->m_factory(flower, m_slot_index, m_stored_rarity);
     if (!petal) return;
 
@@ -454,6 +495,16 @@ void CPetalSlot::SpawnCopy(int copy_index, CFlower* flower)
 
     CPetal* p_petal = static_cast<CPetal*>(flower->GameWorld()->InsertEntity(std::move(petal)));
     if (!p_petal) return;
+    if (is_phantom_fang && phantom_fang_cost > 0.f && !flower->TrySpendDetachment(phantom_fang_cost))
+    {
+        p_petal->MarkForDestroy(EEntityRemovalReason::Despawned);
+        return;
+    }
+    if (is_phantom_fang)
+    {
+        p_petal->m_phantom_fang_detachment_cost = phantom_fang_cost;
+        p_petal->m_phantom_fang_cost_recorded = true;
+    }
 
     m_p_petals[copy_index] = p_petal;
     m_bonus_active[copy_index] = true;
@@ -702,6 +753,8 @@ void CPetalSlot::Tick(float dt, CFlower* flower, bool state_refreshed)
 
         petal->Tick(dt);
         if (IsActiveSlotPetal(petal, flower)) active_behavior->OnTick(petal, m_stored_rarity, flower, dt);
+        if (!petal->m_detach_from_slot && !petal->m_hidden)
+            active_behavior->StepSlotMotionPrediction(petal, flower, dt);
 
         if (petal->m_detach_from_slot)
         {
@@ -806,4 +859,38 @@ void CPetalSlot::ApplyStatsTo(SFlowerStats& target, const CFlower* flower) const
 const CPetalPrototype* FindPetalPrototype(EPetalType type)
 {
     return GetPetalRegistry().Find(type);
+}
+
+bool ResolvePhantomFangContact(CPetal& fang, CEntity& target)
+{
+    if (fang.GetPetalType() != phantom_fang_type || fang.IsMarkedForDes() || fang.IsDead() ||
+        !fang.GameWorld() || !fang.GameWorld()->PallidEnabled() || target.GameWorld() != fang.GameWorld() ||
+        target.Plane() != fang.Plane() || !target.IsEntityType(EEntityType::Mob) || target.IsDead() ||
+        target.IsMarkedForDes() || CheckTeam(fang.Team(), target.Team())) return false;
+
+    const float cost = fang.m_phantom_fang_cost_recorded
+                           ? fang.m_phantom_fang_detachment_cost : PhantomFangDetachmentCost(fang.GetRarity());
+    const int rarity_gap = std::max(0, GetLevel(target.GetRarity()) - GetLevel(fang.GetRarity()));
+    const float intended_transfer = std::ldexp(cost, -rarity_gap);
+    const double accepted = target.TransferDetachment(intended_transfer);
+    fang.m_phantom_fang_detachment_cost = cost;
+    fang.m_phantom_fang_detachment_intended_transfer = intended_transfer;
+    fang.m_phantom_fang_cost_recorded = true;
+    fang.m_phantom_fang_contact_resolved = true;
+    fang.m_phantom_fang_detachment_transferred =
+        static_cast<float>(std::clamp(accepted, 0.0, static_cast<double>(intended_transfer)));
+    fang.Health() = 0.f;
+    fang.MarkForDestroy(EEntityRemovalReason::Expired);
+    return true;
+}
+
+float PhantomFangDetachmentCost(ERarity rarity)
+{
+    if (rarity == ERarity::Expensive) rarity = ERarity::Common;
+    const int tier = std::clamp(static_cast<int>(rarity) - static_cast<int>(ERarity::Common), 0,
+                                static_cast<int>(ERarity::Primordial) - static_cast<int>(ERarity::Common));
+    const float maximum = std::isfinite(game_config::phantom_fang_max_detachment)
+                              ? std::max(0.f, game_config::phantom_fang_max_detachment) : 0.f;
+    return maximum * static_cast<float>(tier) /
+           static_cast<float>(static_cast<int>(ERarity::Primordial) - static_cast<int>(ERarity::Common));
 }

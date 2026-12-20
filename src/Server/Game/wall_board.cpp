@@ -1,9 +1,9 @@
 ﻿#include "wall_board.h"
-#include "../../Engine/map_tools.h"
+#include "../../Engine/map_types.h"
 #include "../HotReload/snapshot_archive.h"
 #include "gamecontext.h"
 #include "gameworld.h"
-#include "entities/eou_mob.h"
+#include "controllers/ant_kingdom/entities/eou_mob.h"
 #include <algorithm>
 #include <cmath>
 

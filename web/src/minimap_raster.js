@@ -3,6 +3,7 @@ import { RarityColors } from "./protocol.js";
 import { RARITY_IDS } from "./generated_ids.js";
 import { sceneRasterBudget } from "./raster_budget.js";
 import { enqueuePreparation } from "./preparation_queue.js";
+import { createCanvasSurface } from './canvas_memory.js';
 
 const {
   minimapTileSubdivisions,
@@ -149,6 +150,7 @@ function requestFor(map, options) {
     map,
     revision: map.terrainRevision || 0,
     colorful: options.colorful ?? true,
+    includeDifficulty: options.difficulty ?? true,
     subdivisions,
     cellWidth: options.cellWidth ?? map.tileWidth / subdivisions,
     cellHeight: options.cellHeight ?? map.tileHeight / subdivisions,
@@ -243,7 +245,7 @@ export function createMinimapRasterCache({
     const bytes = width * height * 4;
     for (const canvas of job.canvases) budget.touch(canvas);
     if (budget.makeRoom && !budget.makeRoom(bytes)) return null;
-    const canvas = createCanvas(width, height);
+    const canvas = createCanvasSurface(width, height, {factory:createCanvas,software:true});
     if (!canvas) return null;
     job.canvases.add(canvas);
     if (!budget.store(canvas, bytes, () => {
@@ -266,15 +268,15 @@ export function createMinimapRasterCache({
       if (!valid(job)) return;
       const request = job.request;
       const { map, columns, rows } = request;
-      const bytes = columns * rows * 8;
+      const bytes = columns * rows * (request.includeDifficulty ? 8 : 4);
       if (!Number.isSafeInteger(bytes) || bytes <= 0 || bytes > budget.limitBytes) return;
       const canvas = allocate(job, columns, rows);
       const target = canvas?.getContext("2d");
       if (!target) return;
       yield;
-      const difficultyCanvas = allocate(job, columns, rows);
+      const difficultyCanvas = request.includeDifficulty ? allocate(job, columns, rows) : null;
       const difficultyTarget = difficultyCanvas?.getContext("2d");
-      if (!difficultyTarget || !valid(job)) return;
+      if ((request.includeDifficulty && !difficultyTarget) || !valid(job)) return;
       yield;
       // Only one full ImageData is alive at a time, in addition to the canvases.
       let pixels = target.createImageData(columns, rows);
@@ -288,10 +290,12 @@ export function createMinimapRasterCache({
       yield* uploadPixels(target, pixels, columns, rows);
       pixels = null;
       yield;
-      pixels = difficultyTarget.createImageData(columns, rows);
-      yield;
-      yield* rasterizeMinimapDifficulty(pixels.data, columns, rows, map);
-      yield* uploadPixels(difficultyTarget, pixels, columns, rows);
+      if (difficultyTarget) {
+        pixels = difficultyTarget.createImageData(columns, rows);
+        yield;
+        yield* rasterizeMinimapDifficulty(pixels.data, columns, rows, map);
+        yield* uploadPixels(difficultyTarget, pixels, columns, rows);
+      }
       if (!valid(job)) return;
       job.value = {
         map, canvas, difficultyCanvas,
@@ -318,7 +322,7 @@ export function createMinimapRasterCache({
       requested = next;
     }
     if (complete) {
-      if (budget.touch(complete.value.canvas) && budget.touch(complete.value.difficultyCanvas))
+      if (budget.touch(complete.value.canvas) && (!complete.value.difficultyCanvas || budget.touch(complete.value.difficultyCanvas)))
         return complete.value;
       release(complete);
     }

@@ -1,3 +1,6 @@
+import { DETACHMENT_DARK_COLOR } from "./detachment_style.js";
+import { drawRasterImage } from './map_raster_geometry.js';
+
 // 世界花朵和头像共用 25 单位几何；身体/脸使用画布路径，装备使用缓存 SVG。
 export const flowerGeometry = Object.freeze({
   radius: 25, outline: 2.4, eyeX: 7, eyeY: -5, eyeRX: 3, eyeRY: 6,
@@ -47,7 +50,7 @@ export function mixFlowerColor(a, b, fraction) {
 
 export function getFlowerPalette({ poisoned = false, undead = false, corrupted = false,
   antiHeal = false, psionic = false, portrait = false, hit = 0, dummy = false,
-  titan = false, mechanical = false } = {}) {
+  titan = false, mechanical = false, hitColor = "#ff0000" } = {}) {
   let fill = mechanical ? "#999999" : titan ? "#666666" : dummy ? "#99918f" : portrait ? "#edD35f" : "#ffe763";
   let border = mechanical ? "#7c7c7c" : titan ? "#535353" : dummy ? "#7b7472" : portrait ? "#c8b24f" : "#cfbc50";
   // Relic 暗花状态优先于普通灵能浅色，并在存在其他辅助修正时保留。
@@ -60,7 +63,7 @@ export function getFlowerPalette({ poisoned = false, undead = false, corrupted =
     fill = pale;
     border = mechanical ? "#9f9f9f" : titan ? "#747474" : dummy ? "#9f9b9a" : "#ccc181";
   }
-  return { fill: mixFlowerColor(fill, "#ff7046", hit * 0.65), border: mixFlowerColor(border, "#ce533a", hit * 0.65) };
+  return { fill: mixFlowerColor(fill, hitColor, hit), border: mixFlowerColor(border, hitColor, hit) };
 }
 
 export function drawFlowerDisc(ctx, radius, palette, heavyRim = false, outlinePoints = null) {
@@ -120,15 +123,18 @@ export function drawTitanBody(ctx, radius, palette, heavyRim = false) {
   }
 }
 
-export function drawFlowerFace(ctx, radius, face, palette, { dummy = false, magicEye = false } = {}) {
+export function drawFlowerFace(ctx, radius, face, palette, { dummy = false, magicEye = false, detachment = null } = {}) {
   if (!(radius > 0)) return;
   const g = flowerGeometry;
   ctx.save();
   ctx.scale(radius / 25, radius / 25);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-  ctx.fillStyle = "#222222";
-  ctx.strokeStyle = "#222222";
+  const separation=Number.isFinite(detachment)?Math.abs(detachment-.5)*2:0;
+  const ink=Number.isFinite(detachment)&&detachment>.5?mixFlowerColor("#222222","#ffffff",separation):"#222222";
+  const highlight=Number.isFinite(detachment)&&detachment>.5?mixFlowerColor("#ffffff",DETACHMENT_DARK_COLOR,separation):"#ffffff";
+  ctx.fillStyle = ink;
+  ctx.strokeStyle = ink;
   if (face.dead) {
     const traceDeadEyes = () => {
       ctx.beginPath();
@@ -143,7 +149,7 @@ export function drawFlowerFace(ctx, radius, face, palette, { dummy = false, magi
       traceDeadEyes();
       ctx.stroke();
     }
-    ctx.strokeStyle = "#222222";
+    ctx.strokeStyle = ink;
     ctx.lineWidth = 3;
     traceDeadEyes();
     ctx.stroke();
@@ -159,11 +165,11 @@ export function drawFlowerFace(ctx, radius, face, palette, { dummy = false, magi
       ctx.lineWidth = magicEyeOutline.width;
       ctx.stroke();
     }
-    ctx.fillStyle = "#222222";
-    ctx.strokeStyle = "#222222";
+    ctx.fillStyle = ink;
+    ctx.strokeStyle = ink;
     ctx.lineWidth = 1;
     ctx.fill(); ctx.stroke(); ctx.clip();
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = highlight;
     ctx.beginPath();
     for (const x of [-g.eyeX, g.eyeX]) {
       if (dummy) ctx.rect(x - 2, g.eyeY - 1.5, 4, 4);
@@ -206,7 +212,7 @@ export function drawFlowerFace(ctx, radius, face, palette, { dummy = false, magi
       ctx.restore();
     }
   }
-  ctx.strokeStyle = "#222222";
+  ctx.strokeStyle = ink;
   ctx.lineWidth = g.mouthWidth;
   ctx.beginPath();
   ctx.moveTo(-g.mouthX, g.mouthY);
@@ -226,7 +232,7 @@ export const flowerAttachmentLayout = Object.freeze({
 });
 
 function drawAttachmentImage(ctx, image, x, y, width, height) {
-  ctx.drawImage(image, x, y, width, height);
+  drawRasterImage(ctx,image, x, y, width, height);
 }
 
 function drawFlowerAttachment(ctx, radius, image, layout, drawImage) {
@@ -251,17 +257,31 @@ export function drawFlowerAntennae(ctx, radius, image, drawImage = drawAttachmen
   return drawFlowerAttachment(ctx, radius, image, flowerAttachmentLayout.antennae, drawImage);
 }
 
-export function getFlowerFrameLayout(radius, uiScale = 1, isOwner = false) {
+export function detachmentBarEndpoint(value) {
+  if (!Number.isFinite(value)) return 0;
+  if (value < 0) return -Math.log1p(-value * 4) / 4;
+  if (value > 1) return 1 + Math.log1p((value - 1) * 4) / 4;
+  return value;
+}
+
+export function getFlowerFrameLayout(radius, uiScale = 1, isOwner = false,
+                                     { hasMana = true, hasDetachment = true } = {}) {
   const s = Math.max(0.5, Math.min(1.5, uiScale || 1));
   const r = Math.max(0, radius);
   const nameSize = Math.max(8 * s, Math.min(12 * s, r * 0.6));
   const gap = 3 * s;
   const nameBaseline = r + gap + nameSize;
-  const barY = isOwner ? r + 5 * s : nameBaseline + gap;
-  const barHeight = Math.max(3 * s, Math.min(5 * s, r * 0.17));
+  const top = isOwner ? r + 5 * s : nameBaseline + gap;
+  const barHeight = Math.max(5, 7 * s, Math.min(10 * s, r * 0.34));
+  const manaHeight = hasMana ? Math.max(4, barHeight * 0.8) : 0;
+  const detachmentHeight = hasDetachment ? Math.max(3.5, barHeight * 0.68) : 0;
+  const width = Math.max(36 * s, Math.min(80 * s, r * 3.2));
+  const barGap = Math.max(1.5, 2 * s);
+  const detachmentY = top + (hasMana ? manaHeight + barGap : 0);
+  const barY = detachmentY + (hasDetachment ? detachmentHeight + barGap : 0);
   return {
-    width: Math.max(36 * s, Math.min(80 * s, r * 3.2)),
-    barY, barHeight, nameSize, nameBaseline,
+    width, manaWidth: width * .82, detachmentWidth: width * .66,
+    barY, barHeight, nameSize, nameBaseline, top, manaHeight, detachmentHeight, detachmentY,
     levelY: barY + barHeight + 2 * s,
     levelSize: nameSize * 0.82,
   };

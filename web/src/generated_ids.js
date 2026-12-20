@@ -14,7 +14,7 @@ export const RARITY_IDS = {
   eternal: 9,
   unique: 10,
   primordial: 11,
-  exotic: 12,
+  expensive: 12,
 };
 
 export const RARITY_NAMES = [
@@ -30,7 +30,7 @@ export const RARITY_NAMES = [
   "Eternal",
   "Unique",
   "Primordial",
-  "Exotic",
+  "Expensive",
 ];
 
 export const PETAL_IDS = {
@@ -163,6 +163,9 @@ export const PETAL_IDS = {
   paranormal_goggles: 126,
   bean: 127,
   champion_crown: 128,
+  phantom_bandage: 129,
+  phantom_fang: 130,
+  phantom_glass: 131,
 };
 
 export const PETAL_ICON_IDS = [
@@ -295,6 +298,9 @@ export const PETAL_ICON_IDS = [
   "paranormal_goggles",
   "bean",
   "champion_crown",
+  "phantom_bandage",
+  "phantom_fang",
+  "phantom_glass",
 ];
 
 export const PETAL_NAMES = [
@@ -427,6 +433,9 @@ export const PETAL_NAMES = [
   "ParanormalGoggles",
   "Bean",
   "ChampionCrown",
+  "PhantomBandage",
+  "PhantomFang",
+  "PhantomGlass",
 ];
 
 export const MOB_IDS = {

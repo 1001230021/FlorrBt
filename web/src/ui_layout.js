@@ -14,9 +14,9 @@ export function calculateUiLayout({ width = 1910, height = 884, mobile = false,
     ? clamp(Math.min(usableW, usableH) / 600, 0.55, 0.85)
     : clamp(Math.min(usableH / 884, usableW / 1280), 0.65, 1.6);
   const s = scale;
-  const top = { x: safe.left + 8 * s, y: safe.top + 8 * s,
+  const top = { x: safe.left + 6 * s, y: safe.top + 6 * s,
     size: mobile ? Math.max(44, 48 * s) : 48 * s, gap: 7 * s };
-  const quick = { x: safe.left + 8 * s, bottom: safe.bottom + 10 * s,
+  const quick = { x: safe.left, bottom: safe.bottom,
     size: mobile ? Math.max(44, 64 * s) : 64 * s, gap: 10 * s };
   const pCount = clamp(Math.floor(number(primaryCount, 10)), 1, 32);
   const rCount = clamp(Math.floor(number(secondaryCount, pCount)), 1, 32);
@@ -41,7 +41,7 @@ export function calculateUiLayout({ width = 1910, height = 884, mobile = false,
   const rowGap = 6 * s, keyHeight = mobile ? 0 : 14 * s;
   const loadoutHeight = primary + (mobile && collapsed ? 0 : rowGap + secondary + keyHeight);
   const loadout = { x: mobile ? slotLeft : safe.left + (usableW - loadoutWidth) / 2,
-    bottom: safe.bottom + 7 * s, width: loadoutWidth, height: loadoutHeight,
+    bottom: safe.bottom, width: loadoutWidth, height: loadoutHeight,
     primary, secondary, primaryGap, secondaryGap, primaryWidth, secondaryWidth, rowGap, keyHeight,
     primaryCount: pCount, secondaryCount: rCount,
     scroll: primaryWidth > loadoutWidth + 0.5 || secondaryWidth > loadoutWidth + 0.5 };
@@ -51,16 +51,16 @@ export function calculateUiLayout({ width = 1910, height = 884, mobile = false,
   const chatRaised = mobile || chatBeside < 255 * s;
   const chat = { x: mobile ? loadout.x : chatX,
     width: Math.max(120, Math.min(420 * s, chatRaised ? width - safe.right - (mobile ? loadout.x : chatX) - 12 * s : chatBeside)),
-    bottom: chatRaised ? loadout.bottom + loadout.height + 10 * s : safe.bottom + 20 * s };
-  const panelLeft = mobile ? safe.left : quick.x + quick.size + 20 * s;
-  const panelBottom = safe.bottom + 18 * s;
+    bottom: chatRaised ? loadout.bottom + loadout.height + 10 * s : safe.bottom };
+  const panelLeft = safe.left;
+  const panelBottom = safe.bottom;
   const panelMaxHeight = Math.max(160, usableH - 76 * s);
   const panelWidth = value => Math.min(value * s, width - safe.right - panelLeft - 10 * s);
   const minimapSize = Math.min(100 * s, usableW * 0.24, usableH * 0.25);
-  const minimap = { x: width - safe.right - 20 * s - minimapSize,
-    y: safe.top + 18 * s, size: minimapSize };
+  const minimap = { x: width - safe.right - 3 * s - minimapSize,
+    y: safe.top + 3 * s, size: minimapSize };
   const fullSize = Math.min(272 * s, usableW * 0.38, usableH * 0.48);
-  const fullMinimap = { x: width - safe.right - 20 * s - fullSize, y: minimap.y, size: fullSize };
+  const fullMinimap = { x: width - safe.right - 3 * s - fullSize, y: minimap.y, size: fullSize };
   const contentWidth = width - mobilePadding.left - mobilePadding.right;
   const contentHeight = height - mobilePadding.top - mobilePadding.bottom;
   // Inventory exposes both real rows even when the gameplay secondary row is collapsed.
@@ -73,7 +73,7 @@ export function calculateUiLayout({ width = 1910, height = 884, mobile = false,
   const craftStageHeight = splitCraft ? clamp(contentHeight - 135, 140, 190) : compactCraft ? 190 : 218;
 
   return { width, height, mobile, scale, safe, top, quick, loadout, chat, minimap, fullMinimap, action, inventoryDock,
-    portraitOrigin: { x: safe.left, y: top.y + top.size + 20 * s },
+    portraitOrigin: { x: safe.left, y: top.y + top.size },
     panel: { left: panelLeft, bottom: panelBottom, maxHeight: panelMaxHeight,
       fullWidth: width, fullHeight: height, mobilePadding, contentWidth, contentHeight,
       splitCraft, craftStageHeight, craftCardSize: compactCraft ? 44 : 48,
@@ -81,12 +81,12 @@ export function calculateUiLayout({ width = 1910, height = 884, mobile = false,
       craftWidth: panelWidth(536), craftHeight: Math.min(596 * s, panelMaxHeight),
       talentWidth: panelWidth(576), talentHeight: Math.min(576 * s, panelMaxHeight),
       inventoryWidth: panelWidth(360), inventoryHeight: Math.min(520 * s, panelMaxHeight),
-      top: top.y + top.size + 6 * s,
+      top: top.y + top.size,
       settingsWidth: Math.min(400 * s, usableW - 16 * s),
       settingsHeight: Math.min(520 * s, usableH - top.size - 32 * s),
       codexWidth: Math.min(528 * s, usableW - 16 * s),
       codexHeight: Math.min(520 * s, usableH - top.size - 32 * s) },
-    actionBottom: mobile && !actionsBeside ? loadout.bottom + loadout.height + 64 : safe.bottom + 10,
+    actionBottom: mobile && !actionsBeside ? loadout.bottom + loadout.height + 64 : mobile ? mobilePadding.bottom : safe.bottom,
   };
 }
 
@@ -95,11 +95,11 @@ export function getHudPortraitLayout(layout, memberIndex = -1) {
   const centerY = layout.portraitOrigin.y + (member ? 132 + memberIndex * 62 : 32) * s;
   const x = layout.portraitOrigin.x;
   return { scale: s, flower: { x: x + 60 * s, y: centerY }, radius: (member ? 25 : 32) * s,
-    health: { x: x + (member ? 91 : 100) * s, y: centerY - (member ? 14 : 18) * s,
-      width: (member ? 156 : 195) * s, height: (member ? 28 : 36) * s },
+    health: { x: x + (member ? 91 : 100) * s, y: centerY - (member ? 16 : 21) * s,
+      width: (member ? 164 : 210) * s, height: (member ? 32 : 42) * s },
     backX: x + 60 * s,
-    experience: { x: x + 114 * s, y: centerY + 21 * s, width: 166 * s, height: 20 * s },
-    levelY: centerY + 16 * s };
+    experience: { x: x + 114 * s, y: centerY + 25 * s, width: 150 * s, height: 24 * s },
+    levelY: centerY + 18 * s };
 }
 
 export function writeUiLayoutVariables(root, layout) {

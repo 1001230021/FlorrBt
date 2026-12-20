@@ -238,7 +238,7 @@ export const nonStackPetalTypes = new Set([
   petalMagicEyeType,
 ]);
 
-export const rarityExotic = RARITY_IDS.exotic;
+export const rarityExpensive = RARITY_IDS.expensive;
 export const raritySuper = RARITY_IDS.super;
 export const rarityEternal = RARITY_IDS.eternal;
 export const rarityUnique = RARITY_IDS.unique;
@@ -251,7 +251,7 @@ export const rarityDisplayOrder = [
   RARITY_IDS.legendary,
   RARITY_IDS.mythic,
   RARITY_IDS.ultra,
-  rarityExotic,
+  rarityExpensive,
   RARITY_IDS.super,
   rarityEternal,
   rarityUnique,

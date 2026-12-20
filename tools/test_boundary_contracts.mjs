@@ -27,7 +27,7 @@ assert.match(player, /GetProgressAccountName/);
 assert.match(player, /MatchesSession/);
 assert.match(read('src/Server/Game/entities/mob.cpp'), /GetProgressAccountName\(\) == m_progress_account/);
 assert.match(read('src/Server/Game/entities/drop.cpp'), /m_owner_inventory_account == player\.GetInventoryAccountName\(\)/);
-const sandbox = read('src/Server/Game/gamecontrollers/sandbox_controller.cpp');
+const sandbox = read('src/Server/Game/controllers/sandbox/sandbox_controller.cpp');
 assert.doesNotMatch(sandbox, /m_original_accounts|m_admin_ids/);
 assert.match(sandbox, /!IsAdmin\(player\)/);
 assert.match(sandbox, /!IsMember\(world, \*player\)/);

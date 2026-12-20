@@ -1,4 +1,6 @@
 #include "expansion_petals.h"
+#include "../../../../Shared/config/config_registry.h"
+#include "../../gameworld.h"
 #include "petals_behavior.h"
 #include "../expansion_mobs.h"
 #include "../../../HotReload/snapshot_archive.h"
@@ -173,6 +175,38 @@ class CExpansionBehavior final : public CPetalBehavior
     bool CountsForPetalLayout(const CPetal* p) const override
     {
         return !Attachment(type) && (!p || !p->m_hidden);
+    }
+    std::optional<florrbt::Vector2f> GetSlotMotionTarget(CPetal* raw, CFlower* flower,
+                                                          float time_offset) const override
+    {
+        auto* petal = dynamic_cast<CExpansionPetal*>(raw);
+        if (!petal || !flower) return std::nullopt;
+        if (Attachment(type)) return flower->Pos() + flower->m_vel * time_offset;
+        if (type == P::Lotus)
+            return GetProjectedOrbitPosition(petal, flower, GetNeutralOrbitDistance(petal, flower), true, time_offset);
+        const float reach = GetOrbitDistance(petal, flower);
+        auto target = GetProjectedOrbitPosition(petal, flower, reach, IsOpen(), time_offset);
+        if (target && type == P::Coral && petal->generation > 0)
+        {
+            const float angle = 2.f * game_config::pi * static_cast<float>(petal->roll_a) /
+                                static_cast<float>(1 << petal->generation);
+            *target += florrbt::Vector2f{std::cos(angle), std::sin(angle)} * petal->Radius() * 2.f;
+        }
+        return target;
+    }
+    void StepSlotMotionPrediction(CPetal* petal, CFlower* flower, float dt) const override
+    {
+        if (Attachment(type) && petal && flower)
+        {
+            petal->m_slot_motion_prediction_position = flower->Pos();
+            petal->m_slot_motion_prediction_velocity = flower->m_vel;
+            petal->m_slot_motion_prediction_acceleration = {};
+            petal->m_slot_motion_prediction_relative_velocity = {};
+            petal->m_slot_motion_prediction_relative_acceleration = {};
+            petal->m_slot_motion_prediction_initialized = true;
+            return;
+        }
+        CPetalBehavior::StepSlotMotionPrediction(petal, flower, dt);
     }
     float GetSpawnManaCost(ERarity r) const override
     {
@@ -466,6 +500,7 @@ void CExpansionBehavior::OnPetalSpawned(CPetal* raw, ERarity r, CFlower* f)
     {
         bool friends = false;
         f->GameWorld()->ForEachEntityInEdgeRange(f->Pos(), TileSize * 8, [&](CEntity* e) {
+            if (!f->SharesPlane(*e)) return;
             if (e != f && dynamic_cast<CPlayerFlower*>(e) && !e->IsDead() && !e->IsMarkedForDes() &&
                 CheckTeam(f->Team(), e->Team()) && DistanceSq(e->Pos(),f->Pos()) <= TileSize*TileSize*64.f) friends = true;
         });
@@ -575,6 +610,7 @@ void TickChampion(CExpansionPetal* p, CFlower* f)
     const float range = std::max(TileSize * 2.f, f->GetFinalStats()->horizon);
     std::vector<CFlower*> recipients;
     world->ForEachEntityInEdgeRange(f->Pos(), range, [&](CEntity* entity) {
+        if (!f->SharesPlane(*entity)) return;
         auto* friend_flower = dynamic_cast<CPlayerFlower*>(entity);
         if (friend_flower && !entity->IsDead() && !entity->IsMarkedForDes() && (entity==f || CheckTeam(entity->Team(),f->Team())) &&
             DistanceSq(entity->Pos(),f->Pos()) <= range*range) recipients.push_back(friend_flower);
@@ -603,7 +639,7 @@ void TickChampion(CExpansionPetal* p, CFlower* f)
         if (has) continue;
         auto stats = basic->m_p_behavior->GetPetalStats(ERarity::Super);
         NormalizePetalStatsPerCopy(stats); stats.radius *= game_config::default_petal_collision_radius_multiplier;
-        const auto position = FindEmergencePosition(*world, recipient->Pos(), stats.radius, TileSize);
+        const auto position = FindEmergencePosition(*world, recipient->Pos(), stats.radius, TileSize, recipient->Plane());
         if (!position) continue;
         auto extra = std::make_unique<CExpansionPetal>(stats.radius,recipient,-1,stats,P::Basic);
         extra->InitializeRarity(ERarity::Super); extra->damage_owner_ref = f->GetHandle(); extra->lease_owner_ref = p->GetHandle();
@@ -652,6 +688,7 @@ void CExpansionBehavior::OnTick(CPetal* raw, ERarity r, CFlower* f, float dt)
     {
         bool threat = false;
         f->GameWorld()->ForEachEntityInEdgeRange(f->Pos(),TileSize*expansion_petal_config::powder_threat_radius_tiles,[&](CEntity* e){
+            if (!f->SharesPlane(*e)) return;
             auto* mob=dynamic_cast<CMobBase*>(e);
             if(mob && !dynamic_cast<CFlower*>(mob) && !mob->IsDead() && !mob->IsMarkedForDes() &&
                 !CheckTeam(f->Team(),mob->Team()) && GetLevel(mob->GetRarity())>std::max(1,level-2)) threat=true;
@@ -687,7 +724,7 @@ void CExpansionBehavior::OnTick(CPetal* raw, ERarity r, CFlower* f, float dt)
             p->action_timer-=1.f;
             const auto summon_rarity=static_cast<ERarity>(expansion_logic::PharaohSummonLevel(level));
             const auto* prototype=FindMobPrototype(EMobType::SummonedMummy);
-            const auto position=prototype ? FindEmergencePosition(*f->GameWorld(),f->Pos(),prototype->BuildStats(summon_rarity).radius,TileSize) : std::nullopt;
+            const auto position=prototype ? FindEmergencePosition(*f->GameWorld(),f->Pos(),prototype->BuildStats(summon_rarity).radius,TileSize,f->Plane()) : std::nullopt;
             auto beetle=position ? CreateDyingBandageBeetle(*f->GameWorld(),*position,summon_rarity,f->GetHandle(),true) : nullptr;
             if(beetle) f->GameWorld()->InsertEntity(std::move(beetle));
             p->BeginPresentation(EEntityAnimation::Summon,.3f);
@@ -860,6 +897,7 @@ void CExpansionBehavior::OnTick(CPetal* raw, ERarity r, CFlower* f, float dt)
                 p->pulse_timer-=.25f;
                 const float range=type==P::Monstera ? TileSize*expansion_petal_config::monstera_radius_tiles : WebRadius(r);
                 f->GameWorld()->ForEachEntityInEdgeRange(p->Pos(),range,[&](CEntity* e){
+                    if(!p->SharesPlane(*e))return;
                     auto* mob=dynamic_cast<CMobBase*>(e);
                     if(!mob || e->IsDead() || e->IsMarkedForDes()) return;
                     if(type==P::Monstera)
@@ -869,6 +907,7 @@ void CExpansionBehavior::OnTick(CPetal* raw, ERarity r, CFlower* f, float dt)
                         const float strength=MonsteraStrength(*p,*f,e->Pos());
                         bool strongest=true;
                         f->GameWorld()->ForEachEntityInEdgeRange(e->Pos(),range,[&](CEntity* other){
+                            if(!e->SharesPlane(*other))return;
                             auto* plant=dynamic_cast<CExpansionPetal*>(other);
                             if(!plant || plant==p || plant->GetPetalType()!=P::Monstera || plant->IsDead() || plant->IsMarkedForDes() ||
                                 (plant->GetOwner()!=e && !CheckTeam(plant->Team(),e->Team()))) return;
@@ -903,10 +942,12 @@ void CExpansionBehavior::OnTick(CPetal* raw, ERarity r, CFlower* f, float dt)
         const float length=LaserLength(p->GameWorld());
         p->FacingAngle()=std::atan2(direction.y,direction.x); p->HasFacing()=true;
         f->GameWorld()->ForEachEntityInEdgeRange(p->Pos(),length,[&](CEntity* e){
+            if(!p->SharesPlane(*e))return;
             if(!IsValidPetalEnemyTarget(p,f,e)) return;
             const auto offset=e->Pos()-p->Pos(); const float t=std::clamp(offset.x*direction.x+offset.y*direction.y,0.f,length);
             const auto nearest=p->Pos()+direction*t;
-            if(DistanceSq(e->Pos(),nearest)<=std::pow(e->Radius()+game_config::WorldUnits(3.f),2.f) && !f->GameWorld()->SegmentBlockedByWall(p->Pos(),nearest))
+            if(DistanceSq(e->Pos(),nearest)<=std::pow(e->Radius()+game_config::WorldUnits(3.f),2.f) &&
+               (p->Plane() == EWorldPlane::Pallid || !f->GameWorld()->SegmentBlockedByWall(p->Pos(),nearest)))
                 Deal(p,e,50.f*Scale(r)*dt*f->GetFinalStats()->petal_dmg_multiplier,EDamageType::Lighting);
         });
     }
@@ -1053,7 +1094,7 @@ void CExpansionPetal::OnTakeDamage(float damage, CEntity* attacker, EDamageType 
             {
                 auto stats=m_base_petal_stats; stats.radius*=.72f;
                 auto child=std::make_unique<CExpansionPetal>(stats.radius,f,m_slot_index,stats,P::Coral);
-                child->InitializeRarity(GetRarity()); child->MarkExotic(IsExotic()); child->m_copy_index=m_copy_index;
+                child->InitializeRarity(GetRarity()); child->MarkExpensive(IsExpensive()); child->m_copy_index=m_copy_index;
                 child->generation=generation+1; child->runtime_damage_multiplier=runtime_damage_multiplier*.5f;
                 child->roll_a=roll_a*2+(side>0?1:0);
                 child->slot_epoch=slot_epoch;

@@ -95,17 +95,20 @@ for (const forgeMode of [false, true]) for (const sent of [false, true]) {
   assert.equal(resolved, 1); assert.equal(state.craftPhase, "returned");
 }
 {
-  let renders = 0;
-  const getCache = vm.runInNewContext(`let minimapCache = null; ${method("getMinimapCache")}; getMinimapCache`, {
-    minimapGridMetrics: () => ({ subdivisions: 1, cellWidth: 1, cellHeight: 1 }), colorfulMinimapEnabled: () => true,
-    minimapBackgroundColor: "#000", minimapMonochromeBackgroundColor: "#000",
-    createMinimapColorResolver: () => () => [0, 0, 0, 255], fillMinimapPixels() {},
-    rasterizeMinimapTerrain: () => renders++, rasterizeMinimapDifficulty() {},
-    document: { createElement: () => ({ getContext: () => ({ createImageData: () => ({ data: [] }), putImageData() {} }) }) },
+  // The asynchronous terrain revision and pixel checks live in test_minimap_raster.
+  // Here verify the live adapter passes map identity and both presentation flags.
+  const adapter = game.match(/function getMinimapCache\(map\) \{[^\n]+/);
+  assert.ok(adapter);
+  const calls = [];
+  const state = { altFeaturesEnabled: true };
+  const getCache = vm.runInNewContext(adapter[0] + "; getMinimapCache", {
+    minimapRasters: { get(map, options) { calls.push([map, {...options}]); return map; } },
+    colorfulMinimapEnabled: () => false, state,
   });
-  const map = { path: "test", width: 2, height: 2, layers: [{ tiles: [1, 1, 1, 1] }], terrainRevision: 0 };
-  const first = getCache(map); assert.equal(getCache(map), first); assert.equal(renders, 1);
-  map.layers[0].tiles[0] = 2; map.terrainRevision++;
-  assert.notEqual(getCache(map), first); assert.equal(renders, 2, "same-size terrain edits invalidate the minimap");
+  const map = { terrainRevision: 0 };
+  assert.equal(getCache(map), map);
+  state.altFeaturesEnabled = false;
+  assert.equal(getCache(map), map);
+  assert.deepEqual(calls, [[map, {colorful:false, difficulty:true}], [map, {colorful:false, difficulty:false}]]);
 }
-console.log("PASS transport failure, 9 inventory paths, craft/forge rejection and send gates, late recipe replies, minimap revisions");
+console.log("PASS transport failure, 9 inventory paths, craft/forge rejection and send gates, late recipe replies, minimap adapter");

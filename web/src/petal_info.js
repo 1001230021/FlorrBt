@@ -1,9 +1,10 @@
 import { UI_FONT_FAMILY } from "./ui_typography.js";
+import { PETAL_IDS, RARITY_IDS } from "./generated_ids.js";
 import { proceduralPetalImage } from './procedural_petal_icons.js';
-import { expansionPetalAsset, expansionCardSvg } from './entity_presentation.js';
+import { expansionPetalAsset } from './entity_presentation.js';
 import { expansionBaseCopies, addExpansionPetalInfo } from './expansion_petal_info.js';
 import { ASSET_MANIFEST } from "./asset_manifest.js";
-import { loadVisualImage, prepareSvgImage, whenVisualReady, assignVisualImage } from "./visual_assets.js";
+import { loadVisualImage, whenVisualReady, assignVisualImage } from "./visual_assets.js";
 import { getPetalLabelFontSize, getPetalLabelContainerSize } from "./petal_card_layout.js";
 import { PETAL_COPY_DISTANCES } from "./generated_petal_copy_metadata.js";
 import { state } from "./app_context.js";
@@ -91,16 +92,12 @@ import {
   petalYinYangType,
   petalYuccaType,
   rarityDisplayOrder,
-  rarityExotic,
+  rarityExpensive,
   raritySortRanks,
   stingerSplitIconMinRarity,
 } from "./game_ids.js";
-import {
-  extractMimicLabelSvg,
-  extractPetalLabelSvg,
-  stripLivePetalLabel,
-} from "./petal_svg.js";
-import { requestRedraw } from "./render_invalidate.js";
+import { getPetalTexture } from "./petal_svg.js";
+import { petalVisualSizeScale } from './petal_asset_catalog.js';
 import { getClientConfigValue } from "./client_config.js";
 import { t } from "./i18n.js";
 import {
@@ -109,6 +106,7 @@ import {
   petalTypeFromEntity,
   petalTypeName,
   rarityColor,
+  rarityDescription,
   rarityName,
 } from "./protocol.js";
 import { TalentId } from "./talent_data.js";
@@ -118,10 +116,6 @@ import { MAGIC_PETAL_DATA } from "./generated_magic_petal_data.js";
 export const PetalNameToType = new Map(
   PetalNames.map((name, index) => [normalizePetalName(name), index]),
 );
-export const assetImages = new Map();
-export const livePetalImages = new Map();
-export const bandageOverlayImages = new Map();
-export const transformedPetalImages = new Map();
 const magicPetalIconIds = Object.freeze({
   [petalOrbType]: "orb",
   [petalMagicLeafType]: "leaf_cyan",
@@ -167,7 +161,7 @@ export function getPetalDisplayName(petalType, rarity = 0) {
   if (petalType === petalFragmentType && rarity === 10) return full;
   const en = PETAL_DISPLAY_EN[full] || lastCamelWord(full);
   if (state.locale === "en") return en;
-  const slug = displayNameSlug(petalType);
+  const slug = displayNameSlug(petalType).replace(/^phantom_/, "");
   const localized = t(`entities.petals.${slug}`, {}, { defaultValue: "" });
   if (localized && localized !== full) return localized;
   return en;
@@ -386,8 +380,11 @@ export function renderPetalInfoTooltip(info) {
   rarityLine.className = "petal-info-subtitle";
   rarityLine.style.color = rarityColor(info.rarity, 1);
   rarityLine.textContent = rarityName(info.rarity);
+  rarityLine.title = rarityDescription(info.rarity);
   petalInfoTooltip.appendChild(rarityLine);
 
+  const stats = document.createElement("div");
+  stats.className = "petal-info-stats";
   for (const item of info.rows) {
     const row = document.createElement("div");
     row.className = "petal-info-row";
@@ -410,8 +407,9 @@ export function renderPetalInfoTooltip(info) {
     }
     row.appendChild(value);
 
-    petalInfoTooltip.appendChild(row);
+    stats.appendChild(row);
   }
+  petalInfoTooltip.appendChild(stats);
 }
 
 const petalInfoStatKeys = Object.freeze({
@@ -481,6 +479,9 @@ const petalInfoStatKeys = Object.freeze({
   "Damage / mana": "damagePerMana",
   "Boost chains": "boostChains",
   "Attack chains": "attackChains",
+  "Lock duration": "lockDuration",
+  "Detachment cost": "detachmentCost",
+  "Overload multiplier": "overloadMultiplier",
 });
 
 const petalInfoValueKeys = Object.freeze({
@@ -542,7 +543,28 @@ export function buildPetalInfo(petalType, rarity) {
       addSeconds("Preload", options.preload);
   };
 
+  if (rarity === rarityExpensive) {
+    addRow(t("entities.expensive.modifier"), rarityDescription(rarity));
+  }
+
   switch (petalType) {
+    case PETAL_IDS.phantom_bandage:
+      addSeconds("Lock duration", bandageUndeadDuration(rarity));
+      addNumber("Overload multiplier", 8, "×");
+      addRow("Effect", t("ui.pallid.petals.phantomBandage"));
+      break;
+    case PETAL_IDS.phantom_fang: {
+      addCombat(0, 1, 4, { preload: 2.5 });
+      const tier = rarity === RARITY_IDS.expensive ? 0
+        : clamp(rarity - RARITY_IDS.common, 0, RARITY_IDS.primordial - RARITY_IDS.common);
+      addRow("Detachment cost", `${formatPetalStat(2.5 * tier / (RARITY_IDS.primordial - RARITY_IDS.common))}%`);
+      addRow("Effect", t("ui.pallid.petals.phantomFang"));
+      break;
+    }
+    case PETAL_IDS.phantom_glass:
+      addCombat(330 * scale, 12 * scale, 2.5);
+      addRow("Effect", t("ui.pallid.petals.phantomGlass"));
+      break;
     case petalAntennaeType:
       addPercent("Vision", antennaeVisionBonus(rarity), { sign: true });
       break;
@@ -887,7 +909,7 @@ export function buildPetalInfo(petalType, rarity) {
 
 export function rarityLevel(rarity) {
   const value = Math.max(1, Math.floor(Number(rarity) || 1));
-  if (value === rarityExotic) return 1;
+  if (value === rarityExpensive) return 1;
   if (value === 10) return 9;
   if (value >= 11) return 10;
   return clamp(value, 1, 9);
@@ -920,7 +942,7 @@ export function magicEyeDamagePerMana(rarity) {
     127.3,
   ];
   const value = Number(rarity);
-  if (value === rarityExotic) return values[1];
+  if (value === rarityExpensive) return values[1];
   return values[value] || values[1];
 }
 
@@ -958,7 +980,7 @@ export function roseMedicineScale(rarity) {
       return 243;
     case 7:
       return 243 * sqrt3;
-    case rarityExotic:
+    case rarityExpensive:
       return 1;
     case 8:
       return 243 * 3;
@@ -1068,7 +1090,7 @@ export function webRadiusValue(rarity) {
 }
 
 export function yggdrasilChannelTime(rarity) {
-  if (Math.floor(Number(rarity) || 1) === rarityExotic) return 600;
+  if (Math.floor(Number(rarity) || 1) === rarityExpensive) return 600;
   if (rarity >= 11) return 0.016;
   if (rarity >= 9) return 0.33;
   if (rarity === 8) return 1;
@@ -1084,7 +1106,7 @@ export function fragmentValue(rarity) {
   switch (Math.floor(Number(rarity) || 1)) {
     case 7:
       return 364.5;
-    case rarityExotic:
+    case rarityExpensive:
       return petalRarityScale(1);
     case 8:
       return 729;
@@ -1101,7 +1123,7 @@ export function fragmentValue(rarity) {
 
 export function previousDisplayRarity(rarity) {
   const value = Math.floor(Number(rarity) || 1);
-  if (value === rarityExotic) return 1;
+  if (value === rarityExpensive) return 1;
   const index = rarityDisplayOrder.indexOf(value);
   if (index > 0) return rarityDisplayOrder[index - 1];
   return Math.max(1, value - 1);
@@ -1116,7 +1138,7 @@ export function bySpecialRarity(rarity, values) {
 }
 
 export function byRarityWeighted(rarity, values) {
-  if (Math.floor(Number(rarity) || 1) === rarityExotic) {
+  if (Math.floor(Number(rarity) || 1) === rarityExpensive) {
     return values[1] ?? 0;
   }
   const index = clamp(Math.floor(Number(rarity) || 1), 1, values.length - 1);
@@ -1254,6 +1276,8 @@ export function makePetalStack(
       stripped: true,
     });
     if (!icon) continue;
+    const visualScale = petalVisualSizeScale(iconPetalType);
+    icon.style.setProperty('--petal-visual-scale', visualScale);
     if (liveVisual) {
       icon.classList.add("petal-live-visual");
       icon.dataset.petalCopyIndex = String(copyIndex);
@@ -1261,10 +1285,18 @@ export function makePetalStack(
     }
     if (layout.length > 1) {
       icon.classList.add("petal-icon-copy");
-      icon.style.setProperty("--copy-x", `${part.x}cqw`);
-      icon.style.setProperty("--copy-y", `${part.y}cqw`);
+      icon.style.setProperty("--copy-x", `${part.x * visualScale}cqw`);
+      icon.style.setProperty("--copy-y", `${part.y * visualScale}cqw`);
       icon.style.setProperty("--copy-angle", `${part.angle}rad`);
       icon.style.setProperty("--copy-size", `${Math.round(part.scale * 100)}%`);
+    }
+    if (liveVisual) {
+      const flash = icon.cloneNode(false);
+      flash.classList.remove("petal-live-visual");
+      flash.classList.add("petal-live-hit-flash");
+      flash.alt = "";
+      flash.draggable = false;
+      stack.appendChild(flash);
     }
     stack.appendChild(icon);
   }
@@ -1342,7 +1374,7 @@ export function makePetalLabelIcon(petalType, rarity = 0) {
 }
 
 export function setPetalLabelIconSource(image, src) {
-  assignVisualImage(image, prepareSvgImage(src, "card-label", extractPetalLabelSvg));
+  assignVisualImage(image, getPetalTexture(src, "card-label"));
 }
 
 export function formatShortCount(value) {
@@ -1368,11 +1400,12 @@ export function makePetalIcon(petalType, rarity = 0, options = {}) {
   if (!src) return null;
   const image = document.createElement("img");
   image.className = "petal-icon";
+  image.style.setProperty('--petal-visual-scale', petalVisualSizeScale(petalType));
   if (petalType === petalLinkerType) image.classList.add("petal-linker-card");
   image.alt = "";
   image.draggable = false;
   const generated = proceduralPetalImage(petalType, rarity);
-  if (generated) image.src = generated.src;
+  if (generated) assignVisualImage(image, generated);
   else if (options.stripped) setStrippedPetalIconSource(image, src);
   else assignVisualImage(image, assetImage(src));
   image.addEventListener("error", () => image.remove(), { once: true });
@@ -1380,7 +1413,7 @@ export function makePetalIcon(petalType, rarity = 0, options = {}) {
 }
 
 export function setStrippedPetalIconSource(image, src) {
-  assignVisualImage(image, prepareSvgImage(src, "card-stripped", svg => expansionCardSvg(svg, src)));
+  assignVisualImage(image, getPetalTexture(src, "card-stripped"));
 }
 
 export function makeMimicLabelIcon() {
@@ -1396,7 +1429,7 @@ export function makeMimicLabelIcon() {
 }
 
 export function setMimicLabelIconSource(image, src) {
-  assignVisualImage(image, prepareSvgImage(src, "mimic-label", extractMimicLabelSvg));
+  assignVisualImage(image, getPetalTexture(src, "mimic-label"));
 }
 
 export function rarityBaseIndex(rarity) {
@@ -1448,15 +1481,7 @@ export function petalBaseImage(rarity) {
   return assetImage(getPetalBasePath(rarity));
 }
 
-export function assetImage(src) {
-  if (!src) return null;
-  let image = assetImages.get(src);
-  if (!image) {
-    image = loadVisualImage(src);
-    assetImages.set(src, image);
-  }
-  return image;
-}
+export const assetImage = loadVisualImage;
 
 export function imageReady(image) {
   return image && !image.failed && image.complete && image.naturalWidth > 0;

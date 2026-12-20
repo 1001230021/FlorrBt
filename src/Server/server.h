@@ -4,6 +4,7 @@
 #include "../Shared/petal_type.h"
 #include "../Shared/rarity.h"
 #include "Game/game_services.h"
+#include "Game/systems/frame_time.h"
 #include "Game/extensions/extension_runtime.h"
 #include "Game/extensions/extension_services.h"
 #include "Module/module.h"
@@ -33,6 +34,7 @@ class CServer : public IGameEventSink, public IGameWorldResolver, public IUnique
 {
   public:
     using TTitanForgeCooldowns = std::array<float, static_cast<std::size_t>(kPetalIdCapacity)>;
+    using TTitanForgeDeadlines = std::array<std::int64_t, static_cast<std::size_t>(kPetalIdCapacity)>;
 
     static constexpr int hot_reload_exit_code = 42;
     static constexpr int restore_failed_exit_code = 43;
@@ -45,6 +47,8 @@ class CServer : public IGameEventSink, public IGameWorldResolver, public IUnique
         double last_tick_ms = 0.0;
         double average_tick_ms = 0.0;
         double max_tick_ms = 0.0;
+        double p95_tick_ms = 0.0;
+        double p99_tick_ms = 0.0;
         double max_schedule_lag_ms = 0.0;
         std::uint64_t ticks_in_sample = 0;
         std::uint64_t overruns_in_sample = 0;
@@ -76,10 +80,13 @@ class CServer : public IGameEventSink, public IGameWorldResolver, public IUnique
     std::uint64_t GetTick() const override { return m_tick; }
     const std::string& RuntimeIdentity() const { return m_runtime_identity; }
     float GetFixedDtSeconds() const { return m_fixed_dt_seconds; }
+    const SFrameTime& GetFrameTime() const { return m_frame_time; }
+    bool HasFrameTime() const { return m_frame_time.valid; }
     const SPerformanceTelemetry& GetPerformanceTelemetry() const { return m_performance_telemetry; }
     void SetTickForRestore(std::uint64_t tick) { m_tick = tick; }
     CConsole& GetConsole() { return m_console; }
     CGameWorld* GetMainWorld() const override;
+    bool IsPersistentPublicWorld(const CGameWorld&) const override;
     CGameWorld* FindWorldById(std::uint32_t world_id) const override;
     bool DeferWorldTransfer(const SDeferredWorldTransfer&) override;
     bool EnterMountedWorld(CPlayer&, const SEntityHandle&) override;
@@ -88,6 +95,7 @@ class CServer : public IGameEventSink, public IGameWorldResolver, public IUnique
     CGameWorld* AffiliationWorld(CGameWorld&) const override;
     std::vector<CGameWorld*> GetWorlds() const override;
     CGameWorld* CreateRoomGameWorld(int room_code) override;
+    bool FinishRoomGame(CGameWorld&) override;
     IWorldModule* GetWorldModule() const { return m_p_world_module; }
     std::vector<CGameWorld*> FindWorldsByMapName(const std::string& map_name) const override;
     CGameWorld* FindRandomWorldByMapName(const std::string& map_name) const;
@@ -102,7 +110,9 @@ class CServer : public IGameEventSink, public IGameWorldResolver, public IUnique
     bool CanTitanForgePetal(EPetalType type) const;
     void StartTitanForgeCooldown(EPetalType type);
     const TTitanForgeCooldowns& GetTitanForgeCooldowns() const { return m_titan_forge_cooldowns; }
+    const TTitanForgeDeadlines& GetTitanForgeDeadlines() const { return m_titan_forge_deadlines; }
     void RestoreTitanForgeCooldowns(TTitanForgeCooldowns cooldowns);
+    void RestoreTitanForgeDeadlines(TTitanForgeDeadlines deadlines);
     void MergeLegacyTitanForgeCooldownForRestore(float cooldown);
     CGameContext* GameContext() const { return m_p_game_context.get(); }
     static bool MeetsPetalReportRarity(ERarity rarity, int min_rarity);
@@ -129,8 +139,9 @@ class CServer : public IGameEventSink, public IGameWorldResolver, public IUnique
     bool RestoreConfiguredSnapshot();
     bool PublishReadyFile();
     void ProcessHotReloadRequest();
-    void TickTitanForgeCooldowns(float dt);
+    void TickTitanForgeCooldowns(const SFrameTime& frame);
     void TickModules(float dt);
+    void TickModules(const SFrameTime& frame);
     bool InitializeModules();
     bool Fail(std::string_view stage, const std::string& message, int exit_code = 1);
     static CServer* s_p_instance;
@@ -147,6 +158,8 @@ class CServer : public IGameEventSink, public IGameWorldResolver, public IUnique
     std::shared_ptr<std::ofstream> m_log_file;
     std::shared_ptr<std::mutex> m_log_mutex;
     SPerformanceTelemetry m_performance_telemetry;
+    SFrameTime m_frame_time;
+    CFrameClock m_frame_clock;
     bool m_running = true;
     bool m_shutdown = false;
     bool m_hot_reload_requested = false;
@@ -154,6 +167,7 @@ class CServer : public IGameEventSink, public IGameWorldResolver, public IUnique
     std::uint64_t m_tick = 0;
     float m_fixed_dt_seconds = 0.05f;
     TTitanForgeCooldowns m_titan_forge_cooldowns{};
+    TTitanForgeDeadlines m_titan_forge_deadlines{};
     std::string m_hot_reload_candidate;
     std::filesystem::path m_restore_snapshot_path;
     std::filesystem::path m_ready_file_path;

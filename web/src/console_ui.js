@@ -92,6 +92,7 @@ export function createConsoleUi({
   };
 
   return {
+    back: () => gameConsole.back(),
     addLine: (text, kind = "") => gameConsole.addLine(text, kind),
     clear: () => gameConsole.clear(),
     setStatus,

@@ -51,7 +51,8 @@ export async function runSceneLayersBrowserCheck() {
     }));
     assert(focus.every(item => item.visible), "exercise keyboard-style focus, not only mouse focus");
     for (const item of focus) {
-      assert(item.outline === "none" || item.width === "0px", item.id);
+      if (item.id !== "link")
+        assert(item.outline !== "none" && parseFloat(item.width) > 0, item.id + " keyboard focus");
       assert.equal(item.shadow, "none", item.id);
       assert.equal(item.parentShadow, "none", item.id);
     }
@@ -87,6 +88,6 @@ export async function runSceneLayersBrowserCheck() {
     assert.deepEqual(errors, []);
     const out = resolve(root, "artifacts/shortcut-layers"); await mkdir(out,{recursive:true});
     await writeFile(resolve(out,"browser-results.json"),JSON.stringify({focus,pixels},null,2));
-    console.log(`PASS Chromium: ${focus.length} focused controls without outer rings; actual foliage/cover pixels preserve layer and reveal ordering`);
+    console.log(`PASS Chromium: ${focus.length} focused controls; actual foliage/cover pixels preserve layer and reveal ordering`);
   } finally { await browser.close(); }
 }

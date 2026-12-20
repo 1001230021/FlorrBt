@@ -125,7 +125,8 @@ const petal = readFileSync(new URL("../web/src/petal_info.js", import.meta.url),
 const css = readFileSync(new URL("../web/styles.css", import.meta.url), "utf8");
 const game = readFileSync(new URL("../web/src/game.js", import.meta.url), "utf8");
 assert.match(petal, /stripped: true/);
-assert.match(petal, /--copy-x", `\$\{part.x\}cqw`/);
+for (const axis of ["x", "y"])
+  assert.ok(petal.includes('--copy-' + axis + '", `${part.' + axis + ' * visualScale}cqw`'));
 assert.doesNotMatch(petal, /span\.style\.fontSize/);
 assert.match(css, /font-size: calc\(var\(--petal-label-font-cqw, 25\) \* 1cqw\)/);
 assert.match(css, /\.slot\.slot-swap-hidden \.slot-durability-overlays/);

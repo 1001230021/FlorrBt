@@ -46,6 +46,9 @@ class IGameController
     virtual void OnActivate(CGameWorld&) {}
     virtual void OnDeactivate(CGameWorld&) {}
     virtual void OnTick(CGameWorld& world, float dt) = 0;
+    // Opt in only after spawn/rule state has a passive deadline implementation.
+    // A live entity or affiliated player still prevents world sleep.
+    virtual bool AllowsEmptyWorldSleep() const { return false; }
     // 世界 tick 结束且模拟屏障解除后调用；允许执行附身等必须在非 ticking 状态提交的玩家事务。
     virtual void OnTickCompleted(CGameWorld&) {}
     virtual std::optional<florrbt::Vector2f> SelectPlayerSpawn(CGameWorld&, CPlayer&, EPlayerSpawnReason)
@@ -87,6 +90,13 @@ class IGameController
     virtual std::vector<SControllerParamInfo> ParamSchema() const { return {}; }
     // 谁可以修改等待房配置和开局；由玩法自己决定，默认仅房主。
     virtual ERoomAccessPolicy RoomAccessPolicy() const { return ERoomAccessPolicy::OwnerOnly; }
+    // 空列表表示允许服务器地图目录中的任意地图。
+    virtual std::vector<std::string_view> SelectableRoomMaps() const { return {}; }
+    virtual bool AllowsMapPortals() const { return true; }
+    virtual bool RetainsWaitingRoom() const { return false; }
+    virtual bool DestroysReleasedControlBody() const { return false; }
+    virtual CControllerParams RoomRestartParams() const { return {}; }
+    virtual bool ForcesPrimordialNullificationFor(const CEntity&) const { return ForcesPrimordialNullification(); }
     virtual void ModifyTalentContext(CGameWorld& world, CPlayer* player, ETalentEvent event, STalentContext& ctx)
     {
         (void)world;

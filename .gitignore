@@ -367,6 +367,12 @@ FodyWeavers.xsd
 
 build/
 
+# Standalone CMake tests, local presets and CI staging
+/build-tests/
+/CMakeUserPresets.json
+/package/FlorrBt_Server/
+*.dmp
+
 # FlorrBt runtime and recovery data
 FlorrBt.Dependencies.local.props
 /dependencies/

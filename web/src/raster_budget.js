@@ -1,4 +1,5 @@
 import { renderProfile } from "./render_profile.js";
+import { onCanvasMemoryPressure } from "./canvas_memory.js";
 
 // 地图合成与实体栅格共用按字节计量的 LRU；当帧可见项固定，空间不足时拒绝分配。
 export class RasterBudget {
@@ -42,6 +43,13 @@ export class RasterBudget {
     this.bytes += bytes;
     return true;
   }
+  transfer(from, to, release) {
+    const entry = this.entries.get(from);
+    if (!entry || this.entries.has(to)) return false;
+    this.entries.delete(from);
+    this.entries.set(to, {...entry, release});
+    return true;
+  }
   // Synchronous producers call this before allocating/drawing their canvas.
   // store still checks capacity; makeRoom is not a reservation across async yields.
   makeRoom(bytes) {
@@ -59,6 +67,16 @@ export class RasterBudget {
     this.bytes -= entry.bytes;
     entry.release();
   }
+  clear() {
+    for (const key of [...this.entries.keys()]) this.remove(key);
+  }
 }
 
 export const sceneRasterBudget = new RasterBudget(renderProfile.rasterBudgetBytes);
+onCanvasMemoryPressure(increased => {
+  sceneRasterBudget.clear();
+  if (increased) sceneRasterBudget.setLimit(Math.max(8 * 1024 * 1024, Math.floor(sceneRasterBudget.limitBytes * .75)));
+});
+globalThis.document?.addEventListener?.('visibilitychange', () => {
+  if (document.hidden) sceneRasterBudget.clear();
+});

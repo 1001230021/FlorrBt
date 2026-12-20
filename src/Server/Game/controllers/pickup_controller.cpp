@@ -31,7 +31,7 @@ bool CPickupController::TryPickup(CMobBase* mob, CEntity* candidate)
     if (!mob || !candidate || m_carry_pickup_timer > 0.f) return false;
     if (GetCarried(mob)) return false;
     if (!CanCarry(mob, candidate)) return false;
-    if (candidate->GameWorld() != mob->GameWorld()) return false;
+    if (!mob->SharesPlane(*candidate)) return false;
 
     const float contact_radius = std::max(0.f, mob->Radius()) + std::max(0.f, candidate->Radius()) +
                                  std::max(0.f, game_config::entity_collision_epsilon);

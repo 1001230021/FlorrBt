@@ -14,6 +14,52 @@ const aliases = Object.freeze({
   brush: 'basic', eraser: 'basic',
 });
 const names = new Map(Object.entries(PETAL_IDS).map(([key, id]) => [id, key]));
+// 逐项看同尺度总览后手工校准：Basic (34.17) 是偏小参考，Cutter (52)
+// 是偏大参考。实心、饱满轮廓留更多空隙，细长/镂空轮廓允许略大；
+// 不是把所有大图统一压到 Cutter 的外接框。只缩放绘制，不改变实体半径。
+export const PETAL_VISUAL_SIZE_SCALE = Object.freeze({
+  douli: .58,
+  hallucinogenic_mushroom: .62,
+  magnet: .74,
+  plank: .74,
+  bone: .80,
+  paranormal_goggles: .78,
+  root: .80,
+  white_fungus: .78,
+  black_fungus: .78,
+  sawblade: .82,
+  coral: .82,
+  carrot: .86,
+  starfish: .88,
+  tomato: .82,
+  pharaoh_crown: .90,
+  totem: .88,
+  basil: .92,
+  cotton: .88,
+  magic_cotton: .88,
+  domino: .96,
+  champion_crown: .94,
+  shovel: .94,
+  claw: .94,
+  monstera: .90,
+  corn: .92,
+  mecha_antennae: .96,
+  heavy: .90,
+  pearl: .90,
+  sponge: .92,
+  corruption: .92,
+  ankh: .94,
+  beetle_egg: .96,
+  linker: .74,
+  trapper: .86,
+  poo: .90,
+});
+
+export function petalVisualSizeScale(type) {
+  const key = typeof type === 'string' ? type : names.get(type);
+  return PETAL_VISUAL_SIZE_SCALE[key] ?? 1;
+}
+
 export function petalKey(type) {
   if (typeof type === 'number') return names.get(type) || '';
   const key = String(type || '').replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
@@ -53,35 +99,7 @@ export function petalAssetInfo(type, rarity = 0) {
 
 export function petalWorldRadiusScale(type, rarity = 0) {
   const box=petalAssetInfo(type,rarity)?.viewBox?.split(/\s+/).map(Number);
-  return box?.length===4 && box.every(Number.isFinite)?Math.max(box[2],box[3])*PETAL_WORLD_CANVAS_SCALE/(2*PETAL_SOURCE_CANVAS_SIZE):1;
-}
-
-// 纯字符串适配：不访问 DOM，不测量布局，不加载图片。保留 Cutter 的孔洞 clipPath。
-export function preparePetalAssetSvg(svg, type, rarity = 0, { equipment: worn = false, single = false, part = 'body' } = {}) {
-  const info = petalAssetInfo(type, rarity);
-  if (!info || typeof svg !== 'string') return svg;
-  let text = svg.replace(/<text\b[^>]*>[\s\S]*?<\/text>/gi, '');
-  text = text.replace(/<path\b[^>]*>/g, (node, offset, all) => {
-    // 原图文字是一对相同 d 的黑色描边与白色填充路径。
-    if (/stroke=["']#000(?:000)?["']/.test(node) && /fill=["']none["']/.test(node)) {
-      const next = all.slice(offset + node.length).match(/^\s*(<path\b[^>]*>)/)?.[1];
-      if (next && /fill=["']#fff(?:fff)?["']/.test(next) &&
-          next.match(/\bd="([^"]*)"/)?.[1] === node.match(/\bd="([^"]*)"/)?.[1]) return '';
-    }
-    if (/fill=["']#fff(?:fff)?["']/.test(node)) {
-      const before = all.slice(0, offset), previous = before.match(/<path\b[^>]*>\s*$/)?.[0];
-      if (previous && /stroke=["']#000(?:000)?["']/.test(previous) &&
-        previous.match(/\bd="([^"]*)"/)?.[1] === node.match(/\bd="([^"]*)"/)?.[1]) return '';
-    }
-    if (worn && /fill-opacity=["']\.?0?2["']/.test(node)) return '';
-    if (info.key === 'laser' && part === 'body' && /fill=["']red["']/.test(node) && /fill-opacity=/.test(node)) return '';
-    return node;
-  });
-  if (single && ['grapes', 'sand', 'peas', 'blueberries'].includes(info.key)) {
-    let count = 0;
-    text = text.replace(/<path\b[^>]*>/g, node => ++count > 2 ? '' : node);
-  }
-  const box = worn ? info.equipmentViewBox : info.viewBox;
-  if (box) text = text.replace(/(<svg\b[^>]*\bviewBox=)["'][^"']*["']/, `$1"${box}"`);
-  return text;
+  const scale = box?.length===4 && box.every(Number.isFinite)
+    ? Math.max(box[2],box[3])*PETAL_WORLD_CANVAS_SCALE/(2*PETAL_SOURCE_CANVAS_SIZE) : 1;
+  return scale * petalVisualSizeScale(type);
 }

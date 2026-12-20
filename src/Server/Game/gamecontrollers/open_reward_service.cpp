@@ -2,7 +2,10 @@
 #include "../../../Shared/drop_stack.h"
 #include "../../../Engine/logger.h"
 #include "../../../Shared/drop_rate.h"
-#include "../../../Shared/game_config.h"
+#include "../../../Shared/config/mob_config.h"
+#include "../../../Shared/config/petal_config.h"
+#include "../../../Shared/config/server_config.h"
+#include "../../../Shared/config/world_config.h"
 #include "../controllers/melee_controller.h"
 #include "../entities/drop.h"
 #include "../entities/flower.h"
@@ -480,10 +483,10 @@ void COpenRewardService::OnMobDefeated(CGameWorld& world, CMobBase& mob)
             continue;
         }
 
-        // 参与掉落抽取即计入图鉴击杀，不要求最终拾取；Exotic 实体完全不计入图鉴。
+        // 参与掉落抽取即计入图鉴击杀，不要求最终拾取；Expensive 实体完全不计入图鉴。
         const uint8_t mob_type = static_cast<uint8_t>(mob.GetMobType());
         const uint8_t mob_rarity = static_cast<uint8_t>(mob.GetRarity());
-        if (!mob.IsExotic())
+        if (!mob.IsExpensive())
         {
             lootable.player->RecordCodexKill(mob_type, mob_rarity);
             if (CGameContext* context = world.GameContext())
@@ -506,6 +509,7 @@ void COpenRewardService::OnMobDefeated(CGameWorld& world, CMobBase& mob)
             auto entity = std::make_unique<CDrop>(&world, mob.Pos() + DropSpreadOffset(i, stacks.size()), drop.type,
                                                   drop.rarity, lootable.player->GetId(),
                                                   game_config::default_drop_lifetime, drop.count);
+            entity->RestorePlaneState(mob.Plane(), {});
             // 掉落物从死亡位置继承速度并逐步滑向最终落点。
             entity->BeginInertiaDrop(mob.Pos(), velocity, game_config::default_drop_inertia_delay);
             world.InsertEntity(std::move(entity));

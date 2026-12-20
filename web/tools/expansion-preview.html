@@ -2,5 +2,5 @@
 <html lang="en"><head><meta charset="utf-8"><base href="/"><title>Florr expansion visual QA</title>
 <style>body{margin:0;background:#24372d;color:#eef5e5;font:15px system-ui}header{position:sticky;top:0;z-index:1;background:#14291f;padding:16px;display:flex;gap:20px;align-items:center}button,select,input{font:inherit}main{padding:20px}canvas{width:100%;height:auto;display:block}#status{margin-left:auto}.hint{padding:0 20px;color:#bacab7}</style></head>
 <body><header><strong>Florr · expansion renderer</strong><label>Gallery <select id="kind"><option>Mobs</option><option>Petals</option><option>Corrections</option></select></label><label>Rarity <select id="rarity"></select></label><label>Action <select id="action"></select></label><button id="pause">Pause</button><span id="status">Loading art…</span></header>
-<p class="hint">Production SVGs and presentation code. Action pose is a fixed authoritative snapshot at 50% progress; only cosmetic animation advances.</p><main><canvas id="canvas"></canvas></main>
+<p class="hint">Game textures and animations. The action pose uses a snapshot at 50% progress.</p><main><canvas id="canvas"></canvas></main>
 <canvas id="game" hidden style="display:none"></canvas><script type="module" src="./src/expansion_preview.js"></script></body></html>

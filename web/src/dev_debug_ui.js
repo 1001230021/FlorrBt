@@ -8,6 +8,10 @@ import { stepFlowerFace } from "./flower_renderer.js";
 import { flagAttacking, flagDefending, flagDead, playerFlowerType, normalFlowerType, mechaFlowerType, dummyType, titanType } from "./game_ids.js";
 import { createBurrowParticles } from "./burrow_particles.js";
 import { stepRenderZoom } from "./render_timing.js";
+import { rarityDescription, rarityName } from "./protocol.js";
+import { t } from "./i18n.js";
+import { transitionPanel } from "./panel_motion.js";
+import { resizeCanvasSurface, releaseCanvas } from "./canvas_memory.js";
 
 const make = (tag, className = "", text = "") => {
   const node = document.createElement(tag); node.className = className; node.textContent = text; return node;
@@ -23,6 +27,7 @@ export function createDevDebugUi({ renderEntities, getTypeIcon, getTypeName, onO
   let root = null, ws = null, ready = false, decoder = null, requestId = 0;
   let ctx, viewport, canvas, worldSelect, playersPanel, inspector, logs, commandInput, statusLabel, selectionLabel, positionLabel;
   let filterSelect, hiddenToggle, idToggle, playerSearch, mapRenderer, mapState, resizeObserver, picker;
+  let detachmentInput, detachmentValue, detachmentApply, fieldPlaneSelect;
   let contextMenu = null, form = null, drag = null, lastPoint = null, followPlayer = null;
   let catalogue = { types: [], rarities: [], commands: [] }, worlds = [], players = [];
   let world = null, camera = { x: 0, y: 0, scale: 0.65 }, size = { width: 1, height: 1 }, dpr = 1;
@@ -85,8 +90,15 @@ export function createDevDebugUi({ renderEntities, getTypeIcon, getTypeName, onO
     for (const pending of pendingRequests.values()) { clearTimeout(pending.timer); pending.reject(new Error(reason)); }
     pendingRequests.clear();
   }
-  function closeMenu() { contextMenu?.remove(); contextMenu = null; }
-  function closeForm() { picker?.close(); form?.remove(); form = null; }
+  function closeMenu() {
+    const menu = contextMenu; contextMenu = null;
+    if (menu) transitionPanel(menu, false, () => menu.setAttribute('aria-hidden', 'true'), { onFinish: () => menu.remove() });
+  }
+  function closeForm() {
+    picker?.close();
+    const overlay = form; form = null;
+    if (overlay) transitionPanel(overlay, false, () => overlay.setAttribute('aria-hidden', 'true'), { onFinish: () => overlay.remove() });
+  }
   function showMenu(title, actions, x, y) {
     closeMenu(); contextMenu = make("div", "dev-menu"); contextMenu.setAttribute("role", "menu");
     contextMenu.append(make("strong", "", title));
@@ -98,6 +110,8 @@ export function createDevDebugUi({ renderEntities, getTypeIcon, getTypeName, onO
     const rect = contextMenu.getBoundingClientRect();
     contextMenu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - rect.width - 8))}px`;
     contextMenu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - rect.height - 8))}px`;
+    contextMenu.dataset.uiMotion = 'center';
+    transitionPanel(contextMenu, true, () => contextMenu.setAttribute('aria-hidden', 'false'));
   }
   function copy(text) {
     if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).catch(() => appendLog(text));
@@ -156,6 +170,14 @@ export function createDevDebugUi({ renderEntities, getTypeIcon, getTypeName, onO
   }
   function selectionChanged() {
     selectionLabel.textContent = `已选 ${selection.size} / ${DEBUG_SELECTION_LIMIT}`;
+    if (detachmentApply) detachmentApply.disabled = selection.size === 0;
+    if (selection.size === 1 && detachmentInput && detachmentValue) {
+      const record = records.get(selection.keys().next().value);
+      const detachment = record?.raw.pallid?.detachment;
+      const value = Math.round(Math.max(0, Math.min(1, Number.isFinite(detachment) ? detachment : 0)) * 100);
+      detachmentInput.value = String(value);
+      detachmentValue.textContent = `${value}%`;
+    }
     if (selection.size === 1) {
       const record = records.get(selection.keys().next().value); if (record) void inspectEntity(record.raw);
     } else {
@@ -199,6 +221,10 @@ export function createDevDebugUi({ renderEntities, getTypeIcon, getTypeName, onO
     lastPoint = { ...point }; positionLabel.textContent = `坐标标记 ${coord(point)}`;
     showMenu(`坐标 ${coord(point)}`, [
       { label: "复制坐标", run: () => copy(`${point.x.toFixed(2)},${point.y.toFixed(2)}`) },
+      { label: `设置此处砖瓦为 ${detachmentInput.value}%`, run: () => act("field_cell", {
+        ...worldRef(), plane: Number(fieldPlaneSelect.value), x: point.x, y: point.y,
+        value: Number(detachmentInput.value),
+      }) },
       { label: "在此生成生物…", run: () => typeForm("spawn", { kind: "mob", point }) },
       { label: "在此生成花瓣掉落…", run: () => typeForm("spawn", { kind: "petal", point }) },
       { label: `将待操作组移至此处（${selection.size}）`, disabled: !selection.size, run: () => act("entity_action", {
@@ -245,7 +271,10 @@ export function createDevDebugUi({ renderEntities, getTypeIcon, getTypeName, onO
       if (chosen && shade.isConnected) { type = chosen; pick.textContent = `${getTypeName?.(type) || type.name} · #${type.id}`; }
     });
     const rarity = make("select");
-    for (const item of catalogue.rarities) { const option = make("option", "", `${item.name} · ${item.id}`); option.value = String(item.id); rarity.append(option); }
+    for (const item of catalogue.rarities) {
+      const option = make("option", "", `${rarityName(item.id)} · ${item.id}`);
+      option.value = String(item.id); option.title = rarityDescription(item.id); rarity.append(option);
+    }
     const count = make("input"); count.type = "number"; count.min = mode === "spawn" ? "1" : "0";
     count.max = mode === "spawn" ? "64" : "1000000000"; count.step = "1"; count.value = "1";
     const operation = make("select");
@@ -253,12 +282,17 @@ export function createDevDebugUi({ renderEntities, getTypeIcon, getTypeName, onO
       const option = make("option", "", label); option.value = value; operation.append(option);
     }
     const field = (label, input) => { const row = make("label", "dev-form-field"); row.append(make("span", "", label), input); panel.append(row); };
-    field("类型", pick); field("稀有度（独立选择）", rarity);
+    field("类型", pick); field(t("ui.dev.rarity"), rarity);
+    const rarityHelp = make("p", "dev-muted");
+    const updateRarityHelp = () => { rarityHelp.textContent = rarityDescription(Number(rarity.value)); rarityHelp.hidden = !rarityHelp.textContent; };
+    rarity.addEventListener("change", updateRarityHelp); updateRarityHelp(); panel.append(rarityHelp);
     if (mode === "inventory") field("背包操作", operation);
     field("数量", count);
     panel.append(make("p", "dev-muted", mode === "spawn" ? `世界 ${ref.world} · ${coord(options.point)}` : "仅修改背包可用数量，不清空已装备主副槽。"));
     const error = make("p", "error"), controls = make("div", "dev-actions"), submit = make("button", "primary", "执行"); submit.type = "submit";
     controls.append(button("取消", closeForm), submit); panel.append(error, controls); shade.append(panel); root.append(shade);
+    shade.dataset.uiMotion = 'center';
+    transitionPanel(shade, true, () => shade.setAttribute('aria-hidden', 'false'));
     shade.addEventListener("pointerdown", event => { if (event.target === shade) closeForm(); });
     panel.addEventListener("submit", async event => {
       event.preventDefault();
@@ -407,6 +441,32 @@ export function createDevDebugUi({ renderEntities, getTypeIcon, getTypeName, onO
       control.append(input, document.createTextNode(label)); toolbar.append(control); return input;
     };
     toolbar.append(filterSelect); hiddenToggle = checkbox("显示隐藏"); idToggle = checkbox("ID");
+    const detachmentControl = make("label", "dev-detachment-control");
+    detachmentControl.append(make("span", "", t("ui.pallid.detachment")));
+    detachmentInput = make("input"); detachmentInput.type = "range";
+    detachmentInput.min = "0"; detachmentInput.max = "100"; detachmentInput.step = "1"; detachmentInput.value = "0";
+    detachmentInput.setAttribute("aria-label", t("ui.pallid.detachmentPercent"));
+    detachmentValue = make("output", "", "0%");
+    detachmentInput.addEventListener("input", () => { detachmentValue.textContent = `${detachmentInput.value}%`; });
+    detachmentApply = button(t("ui.dev.applySelection"), () => {
+      if (!selection.size) return;
+      void act("entity_action", { ...worldRef(), targets: [...selection.values()], action: "detachment",
+        value: Number(detachmentInput.value) });
+    });
+    detachmentApply.disabled = true;
+    detachmentControl.append(detachmentInput, detachmentValue);
+    toolbar.append(detachmentControl, detachmentApply);
+    const fieldPlaneControl = make("label", "dev-check");
+    fieldPlaneControl.append(document.createTextNode("环境"));
+    fieldPlaneSelect = make("select");
+    for (const [value, label] of [["0", "当前世界"]]) {
+      const option = make("option", "", label); option.value = value; fieldPlaneSelect.append(option);
+    }
+    fieldPlaneSelect.value = "0";
+    fieldPlaneSelect.disabled = true;
+    fieldPlaneSelect.setAttribute("aria-label", "设置当前世界的剥离度砖瓦");
+    fieldPlaneControl.append(fieldPlaneSelect);
+    toolbar.append(fieldPlaneControl);
     toolbar.append(button("生物 type", () => picker.open("mob", catalogue.types).then(entry => { if (entry) appendLog(`mob type ${entry.id}: ${entry.name}`); })),
       button("花瓣 type", () => picker.open("petal", catalogue.types).then(entry => { if (entry) appendLog(`petal type ${entry.id}: ${entry.name}`); })));
     viewport = make("div", "dev-viewport"); canvas = make("canvas", "dev-canvas"); canvas.tabIndex = 0;
@@ -448,7 +508,7 @@ export function createDevDebugUi({ renderEntities, getTypeIcon, getTypeName, onO
       if (event.key === "Escape") {
         event.preventDefault(); event.stopPropagation();
         if (picker.isOpen()) picker.close(); else if (form) closeForm(); else if (contextMenu) closeMenu();
-        else { selection.clear(); selectionChanged(); }
+        else close();
       }
     });
     ctx = canvas.getContext("2d");
@@ -462,9 +522,9 @@ export function createDevDebugUi({ renderEntities, getTypeIcon, getTypeName, onO
   function resize() {
     if (!root) return;
     const rect = viewport.getBoundingClientRect(); size = { width: Math.max(1, rect.width), height: Math.max(1, rect.height) };
-    dpr = Math.max(.75, Math.min(4, Number(getRenderDpr()) || 1));
-    const width = Math.round(size.width * dpr), height = Math.round(size.height * dpr);
-    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+    dpr = Math.max(.1, Math.min(4, Number(getRenderDpr()) || 1));
+    const width = Math.max(1,Math.floor(size.width * dpr)), height = Math.max(1,Math.floor(size.height * dpr));
+    if (!resizeCanvasSurface(canvas,width,height)) return;
     mapState.canvasWidth = size.width; mapState.canvasHeight = size.height; mapState.dpr = dpr; viewDirty = true;
   }
   function localPoint(event) { const rect = canvas.getBoundingClientRect(); return { x: event.clientX - rect.left, y: event.clientY - rect.top }; }
@@ -525,8 +585,8 @@ export function createDevDebugUi({ renderEntities, getTypeIcon, getTypeName, onO
   }
 
   function render(now = performance.now()) {
-    if (!root || !ctx) return;
-    if(dpr!==Math.max(.75,Math.min(4,Number(getRenderDpr())||1)))resize();
+    if (!root || !ctx || ctx.isContextLost?.()) return;
+    if(dpr!==Math.max(.1,Math.min(4,Number(getRenderDpr())||1)))resize();
     const dt = Math.max(0, Math.min(0.1, (now - (lastFrame || now)) / 1000)); lastFrame = now;
     if (zoomTarget) {
       const scale = stepRenderZoom(camera.scale, zoomTarget.scale, dt);
@@ -615,7 +675,12 @@ export function createDevDebugUi({ renderEntities, getTypeIcon, getTypeName, onO
     if (mapState) mapState.mapLoadToken++;
     mapRenderer?.dispose?.();
     for (const record of records.values()) releaseVisual(record.snapshot.entityId);
-    records.clear(); renderEntitiesById.clear(); selection.clear(); root.remove(); root = null; ctx = null;
+    records.clear(); renderEntitiesById.clear(); selection.clear();
+    const closingRoot = root;
+    releaseCanvas(canvas);
+    root = null; ctx = null;
+    transitionPanel(closingRoot, false, () => closingRoot.setAttribute('aria-hidden', 'true'),
+      { onFinish: () => closingRoot.remove() });
     for (const [child, inert] of backgroundUi) child.inert = inert;
     backgroundUi = [];
     world = null; worlds = []; players = []; pendingTerrain = []; lastWorldOptions = ""; lastFrame = lastView = 0;
@@ -626,7 +691,10 @@ export function createDevDebugUi({ renderEntities, getTypeIcon, getTypeName, onO
   }
   function open(url, ticket) {
     close(); if (!/^[a-f0-9]{64}$/.test(ticket)) throw new Error("无效的调试票据");
-    onOpen(); build(); decoder = new DebugFrameDecoder();
+    onOpen(); build();
+    root.dataset.uiMotion = 'center';
+    transitionPanel(root, true, () => root.setAttribute('aria-hidden', 'false'));
+    decoder = new DebugFrameDecoder();
     try { ws = new WebSocket(url); }
     catch (error) { appendLog(error.message, "error"); setStatus("连接失败", true); return; }
     ws.binaryType = "arraybuffer";
@@ -639,5 +707,11 @@ export function createDevDebugUi({ renderEntities, getTypeIcon, getTypeName, onO
     ws.onclose = () => { ready = false; cancelRequests("调试连接断开"); setStatus("调试已断开 / 授权失效；返回游戏后重新输入 dev_debug", true); };
     appendLog("正在兑换一次性 RCON 票据；本连接不创建玩家。", "success");
   }
-  return { open, close, render, isOpen: () => !!root, focusConsole: () => commandInput?.focus() };
+  function dismiss() {
+    if (picker?.isOpen()) picker.close();
+    else if (form) closeForm();
+    else if (contextMenu) closeMenu();
+    else close();
+  }
+  return { open, close, dismiss, render, isOpen: () => !!root, focusConsole: () => commandInput?.focus() };
 }

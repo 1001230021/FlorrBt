@@ -77,6 +77,7 @@ if (process.argv.includes("--browser")) {
         document.body.classList.toggle("loadout-overflow", qa.layout.loadout.scroll);
         document.body.classList.toggle("slots-collapsed", qa.collapsed);
       };
+      document.getElementById("slotsPanel").classList.remove("hidden");
       for (const id of ["primarySlots", "secondarySlots"]) {
         const row = document.getElementById(id); row.style.setProperty("--slot-count", "10");
         for (let i = 0; i < 10; i++) {
@@ -130,12 +131,19 @@ if (process.argv.includes("--browser")) {
       assert.ok(card.width >= 44 && card.height >= 44);
       await swipe(`#${rowId}`, -150, 0);
       assert.ok(await page.locator(`#${rowId}`).evaluate(el => el.scrollLeft > 40), `${rowId}: native horizontal scroll`);
+      // Wait for native momentum scrolling to settle before revealing a slot.
+      await page.waitForFunction(id => {
+        const row = document.getElementById(id);
+        const stable = row.dataset.previousScroll === String(row.scrollLeft);
+        row.dataset.previousScroll = String(row.scrollLeft);
+        return stable;
+      }, rowId, {polling:80, timeout:3000});
       await page.locator(`#${rowId}`).evaluate(row => qa.revealMobileSlot(row.lastElementChild));
-      const visible = await page.locator(`#${rowId}`).evaluate(row => {
+      await page.waitForFunction(id => {
+        const row = document.getElementById(id);
         const r = row.getBoundingClientRect(), last = row.lastElementChild.getBoundingClientRect();
         return last.left >= r.left - 1 && last.right <= r.right + 1;
-      });
-      assert.ok(visible, "last slot reachable without reducing count");
+      }, rowId, {timeout:3000});
       assert.equal(await page.locator(`#${rowId} .slot`).count(), 10);
       assert.equal(await page.locator(`#${rowId} .selected`).count(), 1);
     }
@@ -303,7 +311,7 @@ if (process.argv.includes("--browser")) {
     await touch("touchStart", nodePoint.x, nodePoint.y); await delay(100);
     assert.equal(await page.locator(".talent-node.holding").count(), 1);
     assert.match(await page.locator(".talent-help").textContent(), /Hold.*learn/);
-    assert.equal(await page.locator(".talent-node.holding .talent-hold-ring").evaluate(el => getComputedStyle(el).display), "none");
+    assert.equal(await page.locator(".talent-node.holding .talent-hold-ring").evaluate(el => getComputedStyle(el).animationName), "talent-hold-ring");
     await touch("touchCancel"); await delay(600);
     assert.equal(await page.evaluate(() => qa.talentRequests.length), 0, "cancelling touch cannot learn a talent");
     await touch("touchStart", nodePoint.x, nodePoint.y); await delay(600); await touch("touchEnd");

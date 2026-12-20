@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const source = readFileSync(path.join(root, "src/Server/Game/entities/petals/petals_behavior.h"), "utf8");
+const source = ["summon.cpp", "bubble.h"].map(file => readFileSync(path.join(root, "src/Server/Game/entities/petals/behaviors", file), "utf8")).join("\n");
 function definition(marker, suffix = "") {
   const start = source.indexOf(marker);
   assert.ok(start >= 0, `missing ${marker}`);
@@ -61,7 +61,7 @@ struct CPetalBehavior {
 float Length(florrbt::Vector2f v) { return std::hypot(v.x,v.y); }
 float GetNeutralOrbitDistance(CPetal*,CFlower*) { return 100; }
 void MovePetalToOrbit(CPetal*,CFlower*,float,float,bool) {}
-${definition("inline float BubbleReload(")}
+${definition("float BubbleReload(")}
 ${definition("class CBubbleBehavior :", ";")}
 void check(bool condition, const char* message) {
     if (!condition) { std::fprintf(stderr,"FAIL %s\\n",message); std::exit(1); }
@@ -102,7 +102,7 @@ int main() {
 writeFileSync(path.join(directory, "CMakeLists.txt"), `cmake_minimum_required(VERSION 3.20)
 project(BubbleBehaviorCheck LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
-add_executable(BubbleBehaviorCheck bubble_check.cpp)
+add_executable(BubbleBehaviorCheck bubble_check.cpp "${root.replaceAll("\\", "/")}/src/Shared/config/config_defaults.cpp")
 if(MSVC)
   target_compile_options(BubbleBehaviorCheck PRIVATE /utf-8)
 endif()

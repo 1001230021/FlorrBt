@@ -1,5 +1,5 @@
-import { prepareSvgImage, readSvgSource, whenVisualReady } from './visual_assets.js';
-import { measureSvgContentBox, stripLivePetalLabel } from './petal_svg.js';
+import { createReferenceTexture, getReferenceTexture } from './reference_textures.js';
+import { layerBounds } from './petal_svg.js';
 import { drawSpriteImage } from './sprite_raster_cache.js';
 import { nativeRigDefinition } from './native_mob_rigs.js';
 import { prepareNativeFace, nativeFaceState, drawNativeFace } from './native_mob_face.js';
@@ -8,25 +8,6 @@ import { drawGhostComposite } from './native_ghost_renderer.js';
 const rigs = new Map();
 const finite = (n, fallback = 0) => Number.isFinite(n) ? n : fallback;
 const clamp = (n, a = 0, b = 1) => Math.max(a, Math.min(b, finite(n)));
-const serializer = () => new XMLSerializer();
-
-export function cleanNativeMobSvg(svg) {
-  if (typeof DOMParser === 'undefined') return svg;
-  const root = new DOMParser().parseFromString(stripLivePetalLabel(svg), 'image/svg+xml').documentElement;
-  root.querySelectorAll('text').forEach(n => n.remove());
-  // 仅识别 Wiki 卡片的 9.167/91.667 圆角矩形。眼睛、镂空和实际光束裁剪保留。
-  for (const clip of [...root.querySelectorAll('clipPath')]) {
-    const rect = clip.querySelector(':scope > rect');
-    if (!rect || Math.abs(Number(rect.getAttribute('x')) - 9.167) > .01 ||
-      Math.abs(Number(rect.getAttribute('width')) - 91.667) > .01 ||
-      Math.abs(Number(rect.getAttribute('height')) - 91.667) > .01) continue;
-    const ref = `url(#${clip.id})`;
-    root.querySelectorAll('[clip-path]').forEach(n => { if (n.getAttribute('clip-path') === ref) n.removeAttribute('clip-path'); });
-    clip.remove();
-  }
-  root.setAttribute('overflow', 'visible');
-  return serializer().serializeToString(root);
-}
 
 // 由原 SVG 的二次曲线取子曲线；不读取错误的独立 LeechBody 文件。
 export function leechCurveSlice(t0, t1) {
@@ -37,9 +18,8 @@ export function leechCurveSlice(t0, t1) {
   return { d: `M${a.join(' ')}Q${q.join(' ')} ${b.join(' ')}`, start: a, control: q, end: b,
     anchor: at((t0 + t1) / 2) };
 }
-function jointSegments(node) {
+function jointSegments(d) {
   // MechaCrab 八条腿均为 M/相对 m 后的两条折线，保留各自源坐标和原描边。
-  const d = node.getAttribute('d');
   const values = (d.match(/[-+]?(?:\d*\.\d+|\d+\.?\d*)/g) || []).map(Number);
   if (values.length !== 6) throw new Error(`机械蟹关节路径不符合已核验拓扑: ${d}`);
   const [x, y, a, b, c, e] = values;
@@ -48,77 +28,71 @@ function jointSegments(node) {
   const foot = [knee[0] + c, knee[1] + e];
   return { hip: [x, y], knee, upper: `M${x} ${y}L${knee.join(' ')}`, lower: `M${knee.join(' ')}L${foot.join(' ')}` };
 }
-function nativeLayer(root, entry, name, indices, replacements = {}) {
-  const clone = root.cloneNode(true), keep = new Set(indices);
-  [...clone.querySelectorAll('path')].forEach((node, i) => {
-    if (node.closest('clipPath, defs')) return;
-    if (!keep.has(i)) node.remove();
-    else if (replacements[i]) node.setAttribute('d', replacements[i]);
+function nativeLayer(reference, entry, name, indices, replacements) {
+  const keep = new Set(indices);
+  const filter = layer => !layer.isLabel && keep.has(layer.cleanPathIndex);
+  const raw = layerBounds(reference.layers.filter(filter));
+  if (!raw) throw new Error(`Missing geometry for ${entry.key}/${name}`);
+  // Padding keeps strokes and caps inside the rotated part surface.
+  const box = {x: raw[0] - 12, y: raw[1] - 12, w: raw[2] + 24, h: raw[3] + 24};
+  const rasterScale = Math.min(4, 1024 / Math.max(box.w, box.h));
+  const image = createReferenceTexture(entry.asset, {
+    filter, viewBox: [box.x, box.y, box.w, box.h], ignoreCardClip: true,
+    width: Math.ceil(box.w * rasterScale), height: Math.ceil(box.h * rasterScale),
+    pathOverride: replacements && (layer => replacements[layer.cleanPathIndex]),
+    cacheKey: `rig/${entry.key}/${name}`,
   });
-  const markup = serializer().serializeToString(clone);
-  const raw = measureSvgContentBox(markup);
-  if (!raw) throw new Error(`原生部件为空: ${entry.key}/${name}`);
-  // bbox 包含各路径原有 transform；额外留描边边距，运动发生在画布中不会再被卡片裁角。
-  const padding = 12;
-  const box = { x: raw.x - padding, y: raw.y - padding, w: raw.w + padding * 2, h: raw.h + padding * 2 };
-  clone.setAttribute('viewBox', `${box.x} ${box.y} ${box.w} ${box.h}`);
-  const rasterScale = Math.min(4, 1024 / Math.max(box.w,box.h));
-  clone.setAttribute('width', String(Math.ceil(box.w * rasterScale))); clone.setAttribute('height', String(Math.ceil(box.h * rasterScale)));
-  const source = serializer().serializeToString(clone);
-  return { name, paths: [...indices], box, source, image: prepareSvgImage(entry.asset, `native-rig-v5/${entry.key}/${name}`, () => source) };
+  if (!image) throw new Error(`Cannot draw ${entry.key}/${name}`);
+  return {name, paths: indices, box, image};
 }
 
 export function nativeMobRig(entry, bodyPart = 0) {
   const key = `${entry.key}/${bodyPart > 0 ? 'body' : 'head'}`;
   if (rigs.has(key)) return rigs.get(key);
   const definition = nativeRigDefinition(entry, bodyPart);
-  const result = { definition, ready: false, parts: [], limbs: [], body: null, error: null };
+  const result = {definition, ready: false, parts: [], limbs: [], layers: [], body: null, error: null};
+  result.promise = Promise.resolve(result);
   rigs.set(key, result);
-  if (definition?.procedural === 'ghost') {
-    result.ready = true; result.promise = Promise.resolve(result);
-    return result;
-  }
-  if (!definition || typeof DOMParser === 'undefined' || definition.procedural === 'cactus') return result;
-  result.promise = readSvgSource(entry.asset).then(async text => {
-    const root = new DOMParser().parseFromString(cleanNativeMobSvg(text), 'image/svg+xml').documentElement;
-    const paths = [...root.querySelectorAll('path')];
-    result.face = prepareNativeFace(root, definition.face);
-    let replacements = {};
+  if (!definition) return result;
+  if (definition.procedural) { result.ready = true; return result; }
+  if (typeof Path2D === 'undefined') return result;
+  try {
+    const reference = getReferenceTexture(entry.asset);
+    if (!reference) throw new Error(`Missing geometry for ${entry.key}`);
+    const paths = new Map(reference.layers.filter(p => p.cleanPathIndex != null)
+      .map(p => [p.cleanPathIndex, p]));
+    const layer = (name, indices, replacements) => {
+      const part = nativeLayer(reference, entry, name, indices, replacements);
+      result.layers.push(part); return part;
+    };
+    result.face = prepareNativeFace(reference, paths, definition.face);
+    let replacements;
     if (definition.leech) {
-      const anchor=leechCurveSlice(0,0).anchor;
-      const tip=leechCurveSlice(0,.0001).d;
-      replacements = { 2: tip, 3: tip };
-      result.leechStrokes=[2,3].map(i=>({color:paths[i].getAttribute('stroke'),width:Number(paths[i].getAttribute('stroke-width'))/8.3335}));
-      result.definition = { ...definition, anchor, bodyRadius: 8.3335 };
+      const tip = leechCurveSlice(0, .0001);
+      replacements = {2: tip.d, 3: tip.d};
+      result.leechStrokes = [2,3].map(i => ({color: paths.get(i).stroke, width: paths.get(i).lineWidth / 8.3335}));
+      result.definition = {...definition, anchor: tip.start, bodyRadius: 8.3335};
     }
-    const layers = [];
-    if (definition.underBody?.length) {
-      result.underBodyLayer = nativeLayer(root, entry, 'under-body', definition.underBody);
-      layers.push(result.underBodyLayer);
-    }
+    if (definition.underBody?.length) result.underBodyLayer = layer('under-body', definition.underBody);
+    const segment = bodyPart > 0 ? 'body' : 'head';
     if (definition.body.length) {
-      result.bodyLayer = nativeLayer(root, entry, `${bodyPart ? 'body' : 'head'}-core`, definition.body, replacements);
-      layers.push(result.bodyLayer); result.body = result.bodyLayer.image;
+      result.bodyLayer = layer(`${segment}-core`, definition.body, replacements);
+      result.body = result.bodyLayer.image;
     }
     for (const part of definition.parts) {
-      const item = { ...part };
-      if(definition.leech){item.vector=part.paths.map(i=>sourceVector(paths[i]));}
+      const item = {...part};
+      if (definition.leech) item.vector = part.paths.map(i => sourceVector(paths.get(i)));
       else if (part.joint) {
-        const split = jointSegments(paths[part.paths[0]]);
+        const i = part.paths[0], split = jointSegments(paths.get(i).d);
         item.pivot = split.hip; item.knee = split.knee;
-        item.layer = nativeLayer(root, entry, `${part.name}-upper`, part.paths, { [part.paths[0]]: split.upper });
-        item.lower = nativeLayer(root, entry, `${part.name}-lower`, part.paths, { [part.paths[0]]: split.lower });
-        layers.push(item.layer, item.lower);
-      } else { item.layer = nativeLayer(root, entry, `${bodyPart ? 'body' : 'head'}-${part.name}`, part.paths); layers.push(item.layer); }
+        item.layer = layer(`${part.name}-upper`, part.paths, {[i]:split.upper});
+        item.lower = layer(`${part.name}-lower`, part.paths, {[i]:split.lower});
+      } else item.layer = layer(`${segment}-${part.name}`, part.paths);
       result.parts.push(item);
     }
     result.limbs = result.parts;
-    result.layers = layers;
-    const decoded = await Promise.all(layers.map(layer => whenVisualReady(layer.image)));
-    if (!decoded.every(Boolean)) throw new Error(`原生部件图像解码失败: ${entry.key}`);
     result.ready = true;
-    return result;
-  }).catch(error => { result.error = String(error); return result; });
+  } catch (error) { result.error = String(error); }
   return result;
 }
 
@@ -166,10 +140,9 @@ function drawLayer(ctx, layer) {
   if (image?.complete && image.naturalWidth > 0 && !image.failed)
     drawSpriteImage(ctx, image, box.x, box.y, box.w, box.h);
 }
-function sourceVector(node) {
-  const attr=(key,fallback)=>node.getAttribute(key)||node.closest(`[${key}]`)?.getAttribute(key)||fallback;
-  return {path:new Path2D(node.getAttribute('d')),fill:attr('fill','#000'),stroke:attr('stroke','none'),
-    width:Number(attr('stroke-width',1)),cap:attr('stroke-linecap','butt'),join:attr('stroke-linejoin','miter')};
+function sourceVector(layer) {
+  return {path: new Path2D(layer.d), fill: layer.fill, stroke: layer.stroke,
+    width: layer.lineWidth, cap: layer.lineCap, join: layer.lineJoin};
 }
 function drawVector(ctx,shapes) {
   for(const shape of shapes){
@@ -207,7 +180,7 @@ function drawTeleportCircle(ctx, radius, p) {
   ctx.stroke(); ctx.restore();
 }
 
-export function drawNativeMob(ctx, entry, entity, actor, p, { pos, radius, time, inert = false, bodyPart = 0, hideBody = false, facingAngle = null }) {
+export function drawNativeMob(ctx, entry, entity, actor, p, { pos, radius, time, inert = false, bodyPart = 0, hideBody = false, facingAngle = null, detachmentValue = null }) {
   const loaded = nativeMobRig(entry, bodyPart), definition = loaded.definition;
   if (!definition || !loaded.ready) return true;
   const pose = nativeMobPose(definition, entity, actor, p, time, inert);
@@ -221,7 +194,9 @@ export function drawNativeMob(ctx, entry, entity, actor, p, { pos, radius, time,
   }
   const face = definition.face && nativeFaceState(actor, p, pose.angle, time, inert);
   if (definition.procedural === 'ghost') {
-    drawGhostComposite(ctx, pos, radius, entity.snapshot.radius, inert ? 0 : time, entity.snapshot.entityId, actor, face);
+    drawGhostComposite(ctx, pos, radius, entity.snapshot.radius, inert ? 0 : time,
+      entity.snapshot.entityId, actor, face, Number.isFinite(detachmentValue)
+        ? detachmentValue : entity.snapshot.pallid?.detachment);
     return true;
   }
   ctx.save(); ctx.translate(pos.x, pos.y);

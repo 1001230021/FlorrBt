@@ -4,7 +4,8 @@
 
 #include "json_value.h"
 #include "logger.h"
-#include "../Shared/terrain_rules.h"
+#include "map_geometry.h"
+#include "number_parse.h"
 
 #define template tmpl
 #define class clazz
@@ -30,34 +31,6 @@
 #include <unordered_map>
 #include <vector>
 
-inline bool ParseFiniteFloatText(std::string_view text, float& out)
-{
-    std::string value(text);
-    if (value.empty()) return false;
-
-    char* end = nullptr;
-    errno = 0;
-    const float parsed = std::strtof(value.c_str(), &end);
-    if (end != value.c_str() + value.size() || errno == ERANGE || !std::isfinite(parsed)) return false;
-    out = parsed;
-    return true;
-}
-
-inline bool ParseStrictIntText(std::string_view text, int& out)
-{
-    std::string value(text);
-    if (value.empty()) return false;
-
-    char* end = nullptr;
-    errno = 0;
-    const long parsed = std::strtol(value.c_str(), &end, 10);
-    if (end != value.c_str() + value.size() || errno == ERANGE || parsed < std::numeric_limits<int>::min() ||
-        parsed > std::numeric_limits<int>::max())
-        return false;
-    out = static_cast<int>(parsed);
-    return true;
-}
-
 inline void TmjLogCb(tmj_log_priority priority, const char* msg)
 {
     switch (priority)
@@ -80,135 +53,9 @@ inline void TmjLogCb(tmj_log_priority priority, const char* msg)
     }
 }
 
-struct FlorrBtMap
-{
-    int width;
-    int height;
-    int tile_width = 512;
-    int tile_height = 512;
-    std::string source_path;
-    std::string spawn_rules_path;
-
-    FlorrBtMap(int w, int h, int tw = 512, int th = 512) : width(w), height(h), tile_width(tw), tile_height(th) {}
-
-    struct Point
-    {
-        float x, y;
-    };
-
-    struct PreciseSpawn
-    {
-        float x = 0.f;
-        float y = 0.f;
-        std::string type;
-        std::string rarity;
-    };
-    std::vector<PreciseSpawn> precise_spawns;
-
-    struct Layer
-    {
-        int width;
-        int height;
-        std::vector<int> tiles;
-        std::string name;
-        EMapLayerRole role = EMapLayerRole::Terrain;
-
-        int* operator[](int row) { return tiles.data() + row * width; }
-
-        const int* operator[](int row) const { return tiles.data() + row * width; }
-    };
-    std::vector<Layer> tile_layers;
-    // 与碰撞定义同时解析，玩法无需再次读取地图或图块集文件。
-    std::map<std::uint32_t, std::string> tile_images;
-
-    struct Checkpoint
-    {
-        uint32_t id = 0;
-        float x = 0.f, y = 0.f, w = 0.f, h = 0.f;
-        float rotation = 0.f;
-        int level = 0;
-        std::string name;
-        bool is_save = false;
-        bool is_respawn_area = false;
-    };
-    std::vector<Checkpoint> checkpoints;
-
-    struct Warp
-    {
-        float x, y;
-        float radius = 0.f;
-        std::string name;
-        std::string point;
-        std::string goal;
-    };
-    std::vector<Warp> warps;
-
-    struct Zone
-    {
-        float density;
-        float difficulty;
-        std::vector<Point> vertices;
-        std::string mobs;
-        std::string spawn_profile;
-    };
-    std::vector<Zone> zones;
-
-    struct Wall
-    {
-        int id = -1;
-        EWallQuery category = EWallQuery::Solid;
-        std::vector<Point> vertices;
-        bool closed = true;
-        Point center = { 0.f, 0.f };
-        float query_radius = 0.f;
-        float min_x = 0.f;
-        float min_y = 0.f;
-        float max_x = 0.f;
-        float max_y = 0.f;
-    };
-    std::vector<Wall> walls;
-};
-
 inline float Scale512(float n) { return n; }
 inline float Scale512(int n) { return static_cast<float>(n); }
 inline float Scale512(double n) { return static_cast<float>(n); }
-
-inline FlorrBtMap::Point CheckpointLocalToWorldPoint(const FlorrBtMap::Checkpoint& checkpoint, float local_x,
-                                                     float local_y)
-{
-    float x = checkpoint.x + local_x;
-    float y = checkpoint.y + local_y;
-    if (std::abs(checkpoint.rotation) <= 0.0001f) return { x, y };
-
-    float angle = checkpoint.rotation * 3.14159265359f / 180.f;
-    float s = std::sin(angle);
-    float c = std::cos(angle);
-    return { checkpoint.x + local_x * c - local_y * s, checkpoint.y + local_x * s + local_y * c };
-}
-
-inline FlorrBtMap::Point CheckpointWorldToLocalPoint(const FlorrBtMap::Checkpoint& checkpoint, float x, float y)
-{
-    float local_x = x - checkpoint.x;
-    float local_y = y - checkpoint.y;
-    if (std::abs(checkpoint.rotation) <= 0.0001f) return { local_x, local_y };
-
-    float angle = -checkpoint.rotation * 3.14159265359f / 180.f;
-    float s = std::sin(angle);
-    float c = std::cos(angle);
-    return { local_x * c - local_y * s, local_x * s + local_y * c };
-}
-
-inline FlorrBtMap::Point CheckpointCenterPoint(const FlorrBtMap::Checkpoint& checkpoint)
-{
-    return CheckpointLocalToWorldPoint(checkpoint, checkpoint.w * 0.5f, checkpoint.h * 0.5f);
-}
-
-inline bool CheckpointContainsPoint(const FlorrBtMap::Checkpoint& checkpoint, float x, float y)
-{
-    FlorrBtMap::Point local = CheckpointWorldToLocalPoint(checkpoint, x, y);
-    return checkpoint.w > 0.f && checkpoint.h > 0.f && local.x >= 0.f && local.x <= checkpoint.w && local.y >= 0.f &&
-           local.y <= checkpoint.h;
-}
 
 inline std::string ReadMapObjectText(const char* text) { return text ? std::string(text) : std::string(); }
 
@@ -333,30 +180,6 @@ inline FlorrBtMap::Point TransformObjectPoint(const Object& obj, float local_x, 
     return { origin_x + dx * c - dy * s, origin_y + dx * s + dy * c };
 }
 
-inline void FinalizeWallBounds(FlorrBtMap::Wall& wall)
-{
-    if (wall.vertices.empty()) return;
-
-    wall.min_x = wall.max_x = wall.vertices.front().x;
-    wall.min_y = wall.max_y = wall.vertices.front().y;
-    for (const auto& point : wall.vertices)
-    {
-        wall.min_x = std::min(wall.min_x, point.x);
-        wall.min_y = std::min(wall.min_y, point.y);
-        wall.max_x = std::max(wall.max_x, point.x);
-        wall.max_y = std::max(wall.max_y, point.y);
-    }
-    wall.center = { (wall.min_x + wall.max_x) * 0.5f, (wall.min_y + wall.max_y) * 0.5f };
-    float max_dist_sq = 0.f;
-    for (const auto& point : wall.vertices)
-    {
-        float dx = point.x - wall.center.x;
-        float dy = point.y - wall.center.y;
-        max_dist_sq = std::max(max_dist_sq, dx * dx + dy * dy);
-    }
-    wall.query_radius = std::sqrt(max_dist_sq);
-}
-
 inline bool BuildWallFromObject(const Object& obj, FlorrBtMap::Wall& wall)
 {
     wall = {};
@@ -474,6 +297,8 @@ inline void TransformTileWall(FlorrBtMap::Wall& wall, int raw_gid, int tile_x, i
 
 struct JsonTileCollision
 {
+    FlorrBtMap::Sample surface;
+    std::vector<FlorrBtMap::Wall> footprints;
     int image_width = 256;
     int image_height = 256;
     std::vector<FlorrBtMap::Wall> walls;
@@ -496,20 +321,39 @@ inline void AddJsonTilesetCollisionDefs(const CJsonValue& tileset, int first_gid
             (*images)[static_cast<std::uint32_t>(first_gid + tile_id)] = image->AsString();
         const CJsonValue* objectgroup = tile.Find("objectgroup");
         const CJsonValue* objects = objectgroup ? objectgroup->Find("objects") : nullptr;
-        if (!objects || !objects->IsArray()) continue;
-
         JsonTileCollision def;
+        using Type = FlorrBtMap::Surface;
+        const auto kind = JsonPropertyString(tile, "surface");
+        if (kind == "sand") def.surface = {Type::Sand};
+        if (kind == "shallow_water") def.surface = {Type::Shallow, .85f, .8f, .3f};
+        if (kind == "water") def.surface = {Type::Water, .65f, .6f, .65f};
+        if (kind == "deep_water") def.surface = {Type::Deep, .45f, .4f, 1.f};
+        if (kind == "bridge") def.surface = {Type::Bridge};
+        if (def.surface.depth > 0.f)
+        {
+            const auto flow = [&](const char* key) {
+                float v = JsonPropertyFloat(tile, key);
+                return std::isfinite(v) ? v : 0.f;
+            };
+            def.surface.current = {flow("current_x"), flow("current_y")};
+        }
         def.image_width =
             tile.Find("imagewidth") ? tile.Find("imagewidth")->AsInt(tileset_tile_width) : tileset_tile_width;
         def.image_height =
             tile.Find("imageheight") ? tile.Find("imageheight")->AsInt(tileset_tile_height) : tileset_tile_height;
 
-        for (const CJsonValue& object : objects->AsArray())
+        if (objects && objects->IsArray())
         {
-            FlorrBtMap::Wall wall;
-            if (BuildWallFromJsonObject(object, wall)) def.walls.push_back(std::move(wall));
+            for (const CJsonValue& object : objects->AsArray())
+            {
+                FlorrBtMap::Wall wall;
+                if (!BuildWallFromJsonObject(object, wall)) continue;
+                if (def.surface.type != Type::Land && wall.closed && JsonStringField(object, "name") == "surface")
+                    def.footprints.push_back(std::move(wall));
+                else def.walls.push_back(std::move(wall));
+            }
         }
-        if (!def.walls.empty())
+        if (!def.walls.empty() || def.surface.type != Type::Land)
         {
             out_defs[first_gid + tile_id] = std::move(def);
         }
@@ -562,6 +406,21 @@ inline void AddJsonTileCollisionWalls(const std::filesystem::path& map_path, Flo
                 if (it == collision_defs.end()) continue;
 
                 const JsonTileCollision& def = it->second;
+                if (def.surface.type != FlorrBtMap::Surface::Land && x < fbt_map.width && y < fbt_map.height)
+                {
+                    auto& patches = fbt_map.surfaces[size_t(y)*fbt_map.width+x];
+                    auto sample = def.surface;
+                    if (raw_gid & 0x20000000) std::swap(sample.current.x, sample.current.y);
+                    if (raw_gid & 0x80000000) sample.current.x *= -1;
+                    if (raw_gid & 0x40000000) sample.current.y *= -1;
+                    if (def.footprints.empty()) patches.push_back({sample, {}});
+                    for (auto region : def.footprints)
+                    {
+                        TransformTileWall(region, raw_gid, x, y, fbt_map.tile_width, fbt_map.tile_height,
+                                          def.image_width, def.image_height);
+                        patches.push_back({sample, std::move(region.vertices)});
+                    }
+                }
                 for (FlorrBtMap::Wall wall : def.walls)
                 {
                     wall.category = layer.role == EMapLayerRole::Shortcut ? EWallQuery::Shortcut : EWallQuery::Solid;

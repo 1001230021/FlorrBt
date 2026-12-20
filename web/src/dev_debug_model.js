@@ -8,6 +8,7 @@ export function debugGenerationKey(value) {
 export function debugRenderSnapshot(raw) {
   const team=raw.renderTeam??raw.team;
   return {...raw,team,radius:raw.renderRadius??raw.radius,entityGeneration:debugGenerationKey(raw.generation),
+    pallid:raw.pallid?{...raw.pallid}:undefined,
     dropPetalType:isDropEntity(raw.entityType)?team:0,
     segment:raw.segment?{...raw.segment,rootGeneration:debugGenerationKey(raw.segment.rootGeneration)}:undefined};
 }

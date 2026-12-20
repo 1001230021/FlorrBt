@@ -3,10 +3,16 @@ import { readFileSync } from "node:fs";
 
 const petal = readFileSync(new URL("../src/Server/Game/entities/petals/petal.h", import.meta.url), "utf8");
 const petalCpp = readFileSync(new URL("../src/Server/Game/entities/petals/petal.cpp", import.meta.url), "utf8");
-const behavior = readFileSync(new URL("../src/Server/Game/entities/petals/petals_behavior.h", import.meta.url), "utf8");
-const sawStart = behavior.indexOf("class CSawbladeBehavior");
-const sawEnd = behavior.indexOf("class C", sawStart + 12);
-const saw = behavior.slice(sawStart, sawEnd < 0 ? undefined : sawEnd);
+const readBehavior = file => readFileSync(new URL(`../src/Server/Game/entities/petals/behaviors/${file}.cpp`, import.meta.url), "utf8");
+const behavior = ["orbit", "targeting"].map(readBehavior).join("\n");
+function section(text, first, next) {
+  const start = text.indexOf(first);
+  assert.ok(start >= 0, "Missing " + first);
+  const end = next ? text.indexOf(next, start + first.length) : text.length;
+  assert.ok(end > start, "Missing boundary " + next);
+  return text.slice(start, end);
+}
+const saw = section(readBehavior("contact"), "CSawbladeBehavior::", "CFragmentBehavior::");
 
 assert.match(petal, /SEntityHandle m_orbit_anchor_ref/);
 assert.match(petal, /RefreshOrbitAnchor\(CFlower\* flower\)/);
@@ -20,8 +26,12 @@ assert.match(behavior, /const bool heavy = type == EPetalType::Heavy/);
 assert.match(behavior, /m_defending && !heavy[\s\S]*?default_petal_defend_offset/);
 assert.match(saw, /m_attacking[\s\S]*?default_petal_attack_offset/);
 assert.doesNotMatch(saw, /GetFinalStats\(\)->reach/);
-assert.match(behavior, /m_defending\)\s*orbit_distance \+= game_config::default_petal_defend_offset/);
-const orangeStart = behavior.indexOf("class COrangeBehavior");
-const orange = behavior.slice(orangeStart, behavior.indexOf("class C", orangeStart + 12));
+const plank = section(readBehavior("utility"), "CPlankBehavior::", "CTomatoBehavior::");
+assert.match(plank, /MovePetalToOrbit\(owner, flower, GetNeutralOrbitDistance\(owner, flower\)/);
+assert.doesNotMatch(plank, /orbit_distance\s*\+=\s*game_config::default_petal_defend_offset/);
+const slotMotion = section(behavior, "CPetalBehavior::GetSlotMotionTarget", "float GetLockedTargetAcceleration");
+assert.match(slotMotion, /EPetalType::Honey: case EPetalType::Plank/);
+assert.doesNotMatch(slotMotion, /owner->GetPetalType\(\) == EPetalType::Plank[\s\S]*?default_petal_defend_offset/);
+const orange = section(readBehavior("thrown"), "COrangeBehavior::");
 assert.match(orange, /m_attacking[\s\S]*?default_petal_attack_offset[\s\S]*?m_defending[\s\S]*?default_petal_defend_offset/);
 console.log("PASS Moon orbit anchor, generation anchor, defense reduction and Sawblade base attack reach");

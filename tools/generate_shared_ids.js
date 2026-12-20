@@ -172,7 +172,7 @@ const rarityNames = [
   "Eternal",
   "Unique",
   "Primordial",
-  "Exotic",
+  "Expensive",
 ];
 if (rarityNames.length !== rarity.length)
   fail(`rarity names table has ${rarityNames.length} entries but ERarity has ${rarity.length}`);
@@ -228,8 +228,15 @@ emitIndexArray("MOB_NAMES", mobNames);
 
 emitMap("STATE_IDS", idMap(state));
 
-fs.writeFileSync(outPath, lines.join("\n"), "utf8");
-console.log(`[generate_shared_ids] wrote ${path.relative(root, outPath)}`);
+const output = lines.join("\n");
+if (process.argv.includes("--check")) {
+  if (fs.readFileSync(outPath, "utf8").replace(/\r\n/g, "\n") !== output)
+    throw new Error("Shared IDs changed. Run node tools/generate_shared_ids.js and commit the result.");
+  console.log("[generate_shared_ids] up to date");
+} else {
+  fs.writeFileSync(outPath, output, "utf8");
+  console.log(`[generate_shared_ids] wrote ${path.relative(root, outPath)}`);
+}
 console.log(
   `  rarity=${rarity.length} petal=${petal.length} (native=${petalNative.length} mod=${petalMod.length}) mob=${mob.length} state=${state.length} entries`,
 );

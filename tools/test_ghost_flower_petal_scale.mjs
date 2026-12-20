@@ -45,11 +45,7 @@ try {
     const { drawFlowerDisc, drawFlowerFace, stepFlowerFace } = await import('/src/flower_renderer.js');
     const { PETAL_IDS } = await import('/src/generated_ids.js');
     const { LEGACY_PETAL_WORLD_SCALE } = await import('/src/petal_geometry.js');
-    const { prepareSvgImage, whenVisualReady } = await import('/src/visual_assets.js');
-    const { stripLivePetalLabel } = await import('/src/petal_svg.js');
-    const { getPetalIconPath } = await import('/src/petal_info.js');
     const { drawRegisteredPetal } = await import('/src/entity_presentation.js');
-    const { petalAssetFor, preparePetalAssetSvg } = await import('/src/petal_asset_catalog.js');
     const make = (size = 256) => { const canvas = document.createElement('canvas'); canvas.width = canvas.height = size; return canvas; };
     const sheet = make(); sheet.width = 1100; sheet.height = 880; sheet.id = 'review';
     sheet.style.cssText = 'position:fixed;inset:0;z-index:999999;width:1100px;height:880px'; document.body.append(sheet);
@@ -82,25 +78,31 @@ try {
     const petals = [];
     for (const [column, key] of ['basic', 'rose', 'leaf', 'missile'].entries()) {
       const type = PETAL_IDS[key];
-      await whenVisualReady(prepareSvgImage(getPetalIconPath(type, 1, { live: true }), 'live', stripLivePetalLabel));
       const before = make(), after = make();
-      __petalScaleReview(before.getContext('2d'), type, { x: 128, y: 128 }, 12 / LEGACY_PETAL_WORLD_SCALE);
+      __petalScaleReview(before.getContext('2d'), type, { x: 128, y: 128 }, 12 * 1.5);
       __petalScaleReview(after.getContext('2d'), type, { x: 128, y: 128 }, 12);
       petals.push({ key, oldWidth: bounds(before), width: bounds(after) });
-      caption(`${key}: previous / current`, column * 270 + 15, 620);
+      caption(`${key}: enlarged / compact`, column * 270 + 15, 620);
       ctx.drawImage(before, column * 270 - 35, 620); ctx.drawImage(after, column * 270 + 55, 620);
     }
-    const ankh = prepareSvgImage(petalAssetFor(PETAL_IDS.ankh, 1), 'petal-native-single-v6-1',
-      svg => preparePetalAssetSvg(svg, PETAL_IDS.ankh, 1, { single: true })); await whenVisualReady(ankh);
     caption('Current new petals: Ankh / Dice (same world radius)', 15, 845);
     drawRegisteredPetal(ctx, PETAL_IDS.ankh, 1, { pos: { x: 650, y: 835 }, radius: 12 });
     drawRegisteredPetal(ctx, PETAL_IDS.dice, 1, { pos: { x: 780, y: 835 }, radius: 12, presentation: { variant: 6 } });
-    return { faces, petals };
+    const additions=[];
+    for(const key of ['ankh','dice','pearl','sponge']) {
+      const type=PETAL_IDS[key];
+      const drawing=make();
+      drawRegisteredPetal(drawing.getContext('2d'),type,1,{pos:{x:128,y:128},radius:12,presentation:{variant:6}});
+      additions.push({key,width:bounds(drawing)});
+    }
+    return { faces, petals, additions, legacyScale: LEGACY_PETAL_WORLD_SCALE };
   });
   await page.screenshot({ path: resolve(output, 'comparison.png') });
   await writeFile(resolve(output, 'verification.json'), JSON.stringify(result, null, 2));
   assert.deepEqual(errors, []);
   assert(result.faces.every(face => face.rmse < 1 && face.maxAlpha === 158), JSON.stringify(result.faces));
-  assert(result.petals.every(petal => petal.oldWidth > 0 && Math.abs(petal.width / petal.oldWidth - 1.5) < .1), JSON.stringify(result.petals));
+  assert.equal(result.legacyScale,1);
+  assert(result.petals.every(petal => petal.oldWidth > 0 && Math.abs(petal.width / petal.oldWidth - 2/3) < .1), JSON.stringify(result.petals));
+  assert(result.additions.every(petal=>petal.width>=14&&petal.width<=30),JSON.stringify(result.additions));
   console.log('PASS Ghost Flower faces/single transparency and actual legacy game petal scale', JSON.stringify(result));
 } finally { await browser.close(); }

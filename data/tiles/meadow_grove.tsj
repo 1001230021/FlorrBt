@@ -1,0 +1,4524 @@
+{
+  "type": "tileset",
+  "version": "1.10",
+  "name": "meadow_grove",
+  "tilewidth": 256,
+  "tileheight": 256,
+  "tilerendersize": "grid",
+  "columns": 0,
+  "margin": 0,
+  "spacing": 0,
+  "tilecount": 88,
+  "grid": {
+    "orientation": "orthogonal",
+    "width": 1,
+    "height": 1
+  },
+  "tiles": [
+    {
+      "id": 0,
+      "image": "meadow_grove_spring_c_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 1,
+      "image": "meadow_grove_spring_c_1.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 2,
+      "image": "meadow_grove_spring_c_2.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 3,
+      "image": "meadow_grove_spring_c_3.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 4,
+      "image": "meadow_grove_mint_c_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 5,
+      "image": "meadow_grove_mint_c_1.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 6,
+      "image": "meadow_grove_mint_c_2.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 7,
+      "image": "meadow_grove_mint_c_3.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 8,
+      "image": "meadow_grove_hay_c_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 9,
+      "image": "meadow_grove_hay_c_1.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 10,
+      "image": "meadow_grove_hay_c_2.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 11,
+      "image": "meadow_grove_hay_c_3.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 12,
+      "image": "meadow_grove_mint_edge_tl.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 13,
+      "image": "meadow_grove_mint_edge_tr.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 14,
+      "image": "meadow_grove_mint_edge_t.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 15,
+      "image": "meadow_grove_mint_edge_bl.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 16,
+      "image": "meadow_grove_mint_edge_l.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 17,
+      "image": "meadow_grove_mint_edge_diag1.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 18,
+      "image": "meadow_grove_mint_edge_bri.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 19,
+      "image": "meadow_grove_mint_edge_br.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 20,
+      "image": "meadow_grove_mint_edge_diag2.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 21,
+      "image": "meadow_grove_mint_edge_r.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 22,
+      "image": "meadow_grove_mint_edge_bli.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 23,
+      "image": "meadow_grove_mint_edge_b.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 24,
+      "image": "meadow_grove_mint_edge_tri.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 25,
+      "image": "meadow_grove_mint_edge_tli.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 26,
+      "image": "meadow_grove_hay_edge_tl.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 27,
+      "image": "meadow_grove_hay_edge_tr.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 28,
+      "image": "meadow_grove_hay_edge_t.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 29,
+      "image": "meadow_grove_hay_edge_bl.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 30,
+      "image": "meadow_grove_hay_edge_l.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 31,
+      "image": "meadow_grove_hay_edge_diag1.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 32,
+      "image": "meadow_grove_hay_edge_bri.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 33,
+      "image": "meadow_grove_hay_edge_br.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 34,
+      "image": "meadow_grove_hay_edge_diag2.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 35,
+      "image": "meadow_grove_hay_edge_r.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 36,
+      "image": "meadow_grove_hay_edge_bli.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 37,
+      "image": "meadow_grove_hay_edge_b.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 38,
+      "image": "meadow_grove_hay_edge_tri.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 39,
+      "image": "meadow_grove_hay_edge_tli.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 40,
+      "image": "meadow_grove_hedge_tl_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 137.5
+              },
+              {
+                "x": 25,
+                "y": 125
+              },
+              {
+                "x": 42,
+                "y": 134.5
+              },
+              {
+                "x": 62.5,
+                "y": 124
+              },
+              {
+                "x": 88,
+                "y": 141
+              },
+              {
+                "x": 105,
+                "y": 135.5
+              },
+              {
+                "x": 115,
+                "y": 119
+              },
+              {
+                "x": 139,
+                "y": 106.5
+              },
+              {
+                "x": 134.5,
+                "y": 75.5
+              },
+              {
+                "x": 148.5,
+                "y": 41
+              },
+              {
+                "x": 131.5,
+                "y": 23.5
+              },
+              {
+                "x": 137.5,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 41,
+      "image": "meadow_grove_hedge_tr_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 0
+              },
+              {
+                "x": 118.5,
+                "y": 0
+              },
+              {
+                "x": 131,
+                "y": 25
+              },
+              {
+                "x": 121.5,
+                "y": 42
+              },
+              {
+                "x": 132,
+                "y": 62.5
+              },
+              {
+                "x": 115,
+                "y": 88
+              },
+              {
+                "x": 120.5,
+                "y": 105
+              },
+              {
+                "x": 137,
+                "y": 115
+              },
+              {
+                "x": 149.5,
+                "y": 139
+              },
+              {
+                "x": 180.5,
+                "y": 134.5
+              },
+              {
+                "x": 215,
+                "y": 148.5
+              },
+              {
+                "x": 232.5,
+                "y": 131.5
+              },
+              {
+                "x": 256,
+                "y": 137.5
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 42,
+      "image": "meadow_grove_hedge_t_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 137.5
+              },
+              {
+                "x": 19.5,
+                "y": 127
+              },
+              {
+                "x": 37.5,
+                "y": 131.5
+              },
+              {
+                "x": 57,
+                "y": 120.5
+              },
+              {
+                "x": 75,
+                "y": 144.5
+              },
+              {
+                "x": 105,
+                "y": 137
+              },
+              {
+                "x": 133,
+                "y": 150.5
+              },
+              {
+                "x": 155.5,
+                "y": 134
+              },
+              {
+                "x": 173,
+                "y": 127.5
+              },
+              {
+                "x": 193,
+                "y": 146
+              },
+              {
+                "x": 225.5,
+                "y": 121.5
+              },
+              {
+                "x": 256,
+                "y": 137.5
+              },
+              {
+                "x": 256,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 43,
+      "image": "meadow_grove_hedge_bl_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 256
+              },
+              {
+                "x": 137.5,
+                "y": 256
+              },
+              {
+                "x": 125,
+                "y": 231
+              },
+              {
+                "x": 134.5,
+                "y": 214
+              },
+              {
+                "x": 124,
+                "y": 193.5
+              },
+              {
+                "x": 141,
+                "y": 168
+              },
+              {
+                "x": 135.5,
+                "y": 151
+              },
+              {
+                "x": 119,
+                "y": 141
+              },
+              {
+                "x": 106.5,
+                "y": 117
+              },
+              {
+                "x": 75.5,
+                "y": 121.5
+              },
+              {
+                "x": 41,
+                "y": 107.5
+              },
+              {
+                "x": 23.5,
+                "y": 124.5
+              },
+              {
+                "x": 0,
+                "y": 118.5
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 44,
+      "image": "meadow_grove_hedge_l_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 256
+              },
+              {
+                "x": 137.5,
+                "y": 256
+              },
+              {
+                "x": 127,
+                "y": 236.5
+              },
+              {
+                "x": 131.5,
+                "y": 218.5
+              },
+              {
+                "x": 120.5,
+                "y": 199
+              },
+              {
+                "x": 144.5,
+                "y": 181
+              },
+              {
+                "x": 137,
+                "y": 151
+              },
+              {
+                "x": 150.5,
+                "y": 123
+              },
+              {
+                "x": 134,
+                "y": 100.5
+              },
+              {
+                "x": 127.5,
+                "y": 83
+              },
+              {
+                "x": 146,
+                "y": 63
+              },
+              {
+                "x": 121.5,
+                "y": 30.5
+              },
+              {
+                "x": 137.5,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 45,
+      "image": "meadow_grove_hedge_diag1_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 137.5
+              },
+              {
+                "x": 25,
+                "y": 125
+              },
+              {
+                "x": 42,
+                "y": 134.5
+              },
+              {
+                "x": 62.5,
+                "y": 124
+              },
+              {
+                "x": 88,
+                "y": 141
+              },
+              {
+                "x": 105,
+                "y": 135.5
+              },
+              {
+                "x": 115,
+                "y": 119
+              },
+              {
+                "x": 139,
+                "y": 106.5
+              },
+              {
+                "x": 134.5,
+                "y": 75.5
+              },
+              {
+                "x": 148.5,
+                "y": 41
+              },
+              {
+                "x": 131.5,
+                "y": 23.5
+              },
+              {
+                "x": 137.5,
+                "y": 0
+              }
+            ]
+          },
+          {
+            "id": 2,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 118.5
+              },
+              {
+                "x": 231,
+                "y": 131
+              },
+              {
+                "x": 214,
+                "y": 121.5
+              },
+              {
+                "x": 193.5,
+                "y": 132
+              },
+              {
+                "x": 168,
+                "y": 115
+              },
+              {
+                "x": 151,
+                "y": 120.5
+              },
+              {
+                "x": 141,
+                "y": 137
+              },
+              {
+                "x": 117,
+                "y": 149.5
+              },
+              {
+                "x": 121.5,
+                "y": 180.5
+              },
+              {
+                "x": 107.5,
+                "y": 215
+              },
+              {
+                "x": 124.5,
+                "y": 232.5
+              },
+              {
+                "x": 118.5,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 46,
+      "image": "meadow_grove_hedge_bri_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 256
+              },
+              {
+                "x": 137.5,
+                "y": 256
+              },
+              {
+                "x": 131.5,
+                "y": 235.5
+              },
+              {
+                "x": 147,
+                "y": 223
+              },
+              {
+                "x": 142,
+                "y": 192.5
+              },
+              {
+                "x": 158,
+                "y": 165
+              },
+              {
+                "x": 145,
+                "y": 149
+              },
+              {
+                "x": 160.5,
+                "y": 135
+              },
+              {
+                "x": 189,
+                "y": 143
+              },
+              {
+                "x": 199.5,
+                "y": 120.5
+              },
+              {
+                "x": 217,
+                "y": 130.5
+              },
+              {
+                "x": 234.5,
+                "y": 124
+              },
+              {
+                "x": 244.25,
+                "y": 133.25
+              },
+              {
+                "x": 256,
+                "y": 137.5
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 47,
+      "image": "meadow_grove_hedge_br_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 118.5
+              },
+              {
+                "x": 231,
+                "y": 131
+              },
+              {
+                "x": 214,
+                "y": 121.5
+              },
+              {
+                "x": 193.5,
+                "y": 132
+              },
+              {
+                "x": 168,
+                "y": 115
+              },
+              {
+                "x": 151,
+                "y": 120.5
+              },
+              {
+                "x": 141,
+                "y": 137
+              },
+              {
+                "x": 117,
+                "y": 149.5
+              },
+              {
+                "x": 121.5,
+                "y": 180.5
+              },
+              {
+                "x": 107.5,
+                "y": 215
+              },
+              {
+                "x": 124.5,
+                "y": 232.5
+              },
+              {
+                "x": 118.5,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 48,
+      "image": "meadow_grove_hedge_diag2_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 0
+              },
+              {
+                "x": 118.5,
+                "y": 0
+              },
+              {
+                "x": 131,
+                "y": 25
+              },
+              {
+                "x": 121.5,
+                "y": 42
+              },
+              {
+                "x": 132,
+                "y": 62.5
+              },
+              {
+                "x": 115,
+                "y": 88
+              },
+              {
+                "x": 120.5,
+                "y": 105
+              },
+              {
+                "x": 137,
+                "y": 115
+              },
+              {
+                "x": 149.5,
+                "y": 139
+              },
+              {
+                "x": 180.5,
+                "y": 134.5
+              },
+              {
+                "x": 215,
+                "y": 148.5
+              },
+              {
+                "x": 232.5,
+                "y": 131.5
+              },
+              {
+                "x": 256,
+                "y": 137.5
+              }
+            ]
+          },
+          {
+            "id": 2,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 256
+              },
+              {
+                "x": 137.5,
+                "y": 256
+              },
+              {
+                "x": 125,
+                "y": 231
+              },
+              {
+                "x": 134.5,
+                "y": 214
+              },
+              {
+                "x": 124,
+                "y": 193.5
+              },
+              {
+                "x": 141,
+                "y": 168
+              },
+              {
+                "x": 135.5,
+                "y": 151
+              },
+              {
+                "x": 119,
+                "y": 141
+              },
+              {
+                "x": 106.5,
+                "y": 117
+              },
+              {
+                "x": 75.5,
+                "y": 121.5
+              },
+              {
+                "x": 41,
+                "y": 107.5
+              },
+              {
+                "x": 23.5,
+                "y": 124.5
+              },
+              {
+                "x": 0,
+                "y": 118.5
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 49,
+      "image": "meadow_grove_hedge_r_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 0
+              },
+              {
+                "x": 118.5,
+                "y": 0
+              },
+              {
+                "x": 129,
+                "y": 19.5
+              },
+              {
+                "x": 124.5,
+                "y": 37.5
+              },
+              {
+                "x": 135.5,
+                "y": 57
+              },
+              {
+                "x": 111.5,
+                "y": 75
+              },
+              {
+                "x": 119,
+                "y": 105
+              },
+              {
+                "x": 105.5,
+                "y": 133
+              },
+              {
+                "x": 122,
+                "y": 155.5
+              },
+              {
+                "x": 128.5,
+                "y": 173
+              },
+              {
+                "x": 110,
+                "y": 193
+              },
+              {
+                "x": 134.5,
+                "y": 225.5
+              },
+              {
+                "x": 118.5,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 50,
+      "image": "meadow_grove_hedge_bli_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 137.5
+              },
+              {
+                "x": 20.5,
+                "y": 131.5
+              },
+              {
+                "x": 33,
+                "y": 147
+              },
+              {
+                "x": 63.5,
+                "y": 142
+              },
+              {
+                "x": 91,
+                "y": 158
+              },
+              {
+                "x": 107,
+                "y": 145
+              },
+              {
+                "x": 121,
+                "y": 160.5
+              },
+              {
+                "x": 113,
+                "y": 189
+              },
+              {
+                "x": 135.5,
+                "y": 199.5
+              },
+              {
+                "x": 125.5,
+                "y": 217
+              },
+              {
+                "x": 132,
+                "y": 234.5
+              },
+              {
+                "x": 122.75,
+                "y": 244.25
+              },
+              {
+                "x": 118.5,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 51,
+      "image": "meadow_grove_hedge_b_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 118.5
+              },
+              {
+                "x": 236.5,
+                "y": 129
+              },
+              {
+                "x": 218.5,
+                "y": 124.5
+              },
+              {
+                "x": 199,
+                "y": 135.5
+              },
+              {
+                "x": 181,
+                "y": 111.5
+              },
+              {
+                "x": 151,
+                "y": 119
+              },
+              {
+                "x": 123,
+                "y": 105.5
+              },
+              {
+                "x": 100.5,
+                "y": 122
+              },
+              {
+                "x": 83,
+                "y": 128.5
+              },
+              {
+                "x": 63,
+                "y": 110
+              },
+              {
+                "x": 30.5,
+                "y": 134.5
+              },
+              {
+                "x": 0,
+                "y": 118.5
+              },
+              {
+                "x": 0,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 52,
+      "image": "meadow_grove_hedge_tri_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 118.5
+              },
+              {
+                "x": 235.5,
+                "y": 124.5
+              },
+              {
+                "x": 223,
+                "y": 109
+              },
+              {
+                "x": 192.5,
+                "y": 114
+              },
+              {
+                "x": 165,
+                "y": 98
+              },
+              {
+                "x": 149,
+                "y": 111
+              },
+              {
+                "x": 135,
+                "y": 95.5
+              },
+              {
+                "x": 143,
+                "y": 67
+              },
+              {
+                "x": 120.5,
+                "y": 56.5
+              },
+              {
+                "x": 130.5,
+                "y": 39
+              },
+              {
+                "x": 124,
+                "y": 21.5
+              },
+              {
+                "x": 133.25,
+                "y": 11.75
+              },
+              {
+                "x": 137.5,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 53,
+      "image": "meadow_grove_hedge_tli_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 0
+              },
+              {
+                "x": 118.5,
+                "y": 0
+              },
+              {
+                "x": 124.5,
+                "y": 20.5
+              },
+              {
+                "x": 109,
+                "y": 33
+              },
+              {
+                "x": 114,
+                "y": 63.5
+              },
+              {
+                "x": 98,
+                "y": 91
+              },
+              {
+                "x": 111,
+                "y": 107
+              },
+              {
+                "x": 95.5,
+                "y": 121
+              },
+              {
+                "x": 67,
+                "y": 113
+              },
+              {
+                "x": 56.5,
+                "y": 135.5
+              },
+              {
+                "x": 39,
+                "y": 125.5
+              },
+              {
+                "x": 21.5,
+                "y": 132
+              },
+              {
+                "x": 11.75,
+                "y": 122.75
+              },
+              {
+                "x": 0,
+                "y": 118.5
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 54,
+      "image": "meadow_grove_hedge_c_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 55,
+      "image": "meadow_grove_bank_tl_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 135,
+                "y": 0
+              },
+              {
+                "x": 139,
+                "y": 30
+              },
+              {
+                "x": 126,
+                "y": 62
+              },
+              {
+                "x": 129,
+                "y": 94
+              },
+              {
+                "x": 100,
+                "y": 121
+              },
+              {
+                "x": 74,
+                "y": 115
+              },
+              {
+                "x": 40,
+                "y": 138
+              },
+              {
+                "x": 0,
+                "y": 135
+              },
+              {
+                "x": 0,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 56,
+      "image": "meadow_grove_bank_tr_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 135
+              },
+              {
+                "x": 226,
+                "y": 139
+              },
+              {
+                "x": 194,
+                "y": 126
+              },
+              {
+                "x": 162,
+                "y": 129
+              },
+              {
+                "x": 135,
+                "y": 100
+              },
+              {
+                "x": 141,
+                "y": 74
+              },
+              {
+                "x": 118,
+                "y": 40
+              },
+              {
+                "x": 121,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 57,
+      "image": "meadow_grove_bank_t_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 135
+              },
+              {
+                "x": 28,
+                "y": 136
+              },
+              {
+                "x": 58,
+                "y": 118
+              },
+              {
+                "x": 92,
+                "y": 125
+              },
+              {
+                "x": 119,
+                "y": 143
+              },
+              {
+                "x": 150,
+                "y": 137
+              },
+              {
+                "x": 169,
+                "y": 119
+              },
+              {
+                "x": 215,
+                "y": 132
+              },
+              {
+                "x": 236,
+                "y": 120
+              },
+              {
+                "x": 256,
+                "y": 135
+              },
+              {
+                "x": 256,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 58,
+      "image": "meadow_grove_bank_bl_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 121
+              },
+              {
+                "x": 30,
+                "y": 117
+              },
+              {
+                "x": 62,
+                "y": 130
+              },
+              {
+                "x": 94,
+                "y": 127
+              },
+              {
+                "x": 121,
+                "y": 156
+              },
+              {
+                "x": 115,
+                "y": 182
+              },
+              {
+                "x": 138,
+                "y": 216
+              },
+              {
+                "x": 135,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 59,
+      "image": "meadow_grove_bank_l_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 135,
+                "y": 256
+              },
+              {
+                "x": 136,
+                "y": 228
+              },
+              {
+                "x": 118,
+                "y": 198
+              },
+              {
+                "x": 125,
+                "y": 164
+              },
+              {
+                "x": 143,
+                "y": 137
+              },
+              {
+                "x": 137,
+                "y": 106
+              },
+              {
+                "x": 119,
+                "y": 87
+              },
+              {
+                "x": 132,
+                "y": 41
+              },
+              {
+                "x": 120,
+                "y": 20
+              },
+              {
+                "x": 135,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 60,
+      "image": "meadow_grove_bank_diag1_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 135,
+                "y": 0
+              },
+              {
+                "x": 139,
+                "y": 30
+              },
+              {
+                "x": 126,
+                "y": 62
+              },
+              {
+                "x": 129,
+                "y": 94
+              },
+              {
+                "x": 100,
+                "y": 121
+              },
+              {
+                "x": 74,
+                "y": 115
+              },
+              {
+                "x": 40,
+                "y": 138
+              },
+              {
+                "x": 0,
+                "y": 135
+              },
+              {
+                "x": 0,
+                "y": 0
+              }
+            ]
+          },
+          {
+            "id": 2,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 121,
+                "y": 256
+              },
+              {
+                "x": 117,
+                "y": 226
+              },
+              {
+                "x": 130,
+                "y": 194
+              },
+              {
+                "x": 127,
+                "y": 162
+              },
+              {
+                "x": 156,
+                "y": 135
+              },
+              {
+                "x": 182,
+                "y": 141
+              },
+              {
+                "x": 216,
+                "y": 118
+              },
+              {
+                "x": 256,
+                "y": 121
+              },
+              {
+                "x": 256,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 61,
+      "image": "meadow_grove_bank_bri_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 135
+              },
+              {
+                "x": 231,
+                "y": 115
+              },
+              {
+                "x": 193,
+                "y": 130
+              },
+              {
+                "x": 180,
+                "y": 149
+              },
+              {
+                "x": 151,
+                "y": 155
+              },
+              {
+                "x": 128,
+                "y": 189
+              },
+              {
+                "x": 138,
+                "y": 223
+              },
+              {
+                "x": 135,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 62,
+      "image": "meadow_grove_bank_br_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 121,
+                "y": 256
+              },
+              {
+                "x": 117,
+                "y": 226
+              },
+              {
+                "x": 130,
+                "y": 194
+              },
+              {
+                "x": 127,
+                "y": 162
+              },
+              {
+                "x": 156,
+                "y": 135
+              },
+              {
+                "x": 182,
+                "y": 141
+              },
+              {
+                "x": 216,
+                "y": 118
+              },
+              {
+                "x": 256,
+                "y": 121
+              },
+              {
+                "x": 256,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 63,
+      "image": "meadow_grove_bank_diag2_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 135
+              },
+              {
+                "x": 226,
+                "y": 139
+              },
+              {
+                "x": 194,
+                "y": 126
+              },
+              {
+                "x": 162,
+                "y": 129
+              },
+              {
+                "x": 135,
+                "y": 100
+              },
+              {
+                "x": 141,
+                "y": 74
+              },
+              {
+                "x": 118,
+                "y": 40
+              },
+              {
+                "x": 121,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 0
+              }
+            ]
+          },
+          {
+            "id": 2,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 121
+              },
+              {
+                "x": 30,
+                "y": 117
+              },
+              {
+                "x": 62,
+                "y": 130
+              },
+              {
+                "x": 94,
+                "y": 127
+              },
+              {
+                "x": 121,
+                "y": 156
+              },
+              {
+                "x": 115,
+                "y": 182
+              },
+              {
+                "x": 138,
+                "y": 216
+              },
+              {
+                "x": 135,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 64,
+      "image": "meadow_grove_bank_r_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 121,
+                "y": 0
+              },
+              {
+                "x": 120,
+                "y": 28
+              },
+              {
+                "x": 138,
+                "y": 58
+              },
+              {
+                "x": 131,
+                "y": 92
+              },
+              {
+                "x": 113,
+                "y": 119
+              },
+              {
+                "x": 119,
+                "y": 150
+              },
+              {
+                "x": 137,
+                "y": 169
+              },
+              {
+                "x": 124,
+                "y": 215
+              },
+              {
+                "x": 136,
+                "y": 236
+              },
+              {
+                "x": 121,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 65,
+      "image": "meadow_grove_bank_bli_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 121,
+                "y": 256
+              },
+              {
+                "x": 141,
+                "y": 231
+              },
+              {
+                "x": 126,
+                "y": 193
+              },
+              {
+                "x": 107,
+                "y": 180
+              },
+              {
+                "x": 101,
+                "y": 151
+              },
+              {
+                "x": 67,
+                "y": 128
+              },
+              {
+                "x": 33,
+                "y": 138
+              },
+              {
+                "x": 0,
+                "y": 135
+              },
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 66,
+      "image": "meadow_grove_bank_b_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 121
+              },
+              {
+                "x": 228,
+                "y": 120
+              },
+              {
+                "x": 198,
+                "y": 138
+              },
+              {
+                "x": 164,
+                "y": 131
+              },
+              {
+                "x": 137,
+                "y": 113
+              },
+              {
+                "x": 106,
+                "y": 119
+              },
+              {
+                "x": 87,
+                "y": 137
+              },
+              {
+                "x": 41,
+                "y": 124
+              },
+              {
+                "x": 20,
+                "y": 136
+              },
+              {
+                "x": 0,
+                "y": 121
+              },
+              {
+                "x": 0,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 67,
+      "image": "meadow_grove_bank_tri_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 135,
+                "y": 0
+              },
+              {
+                "x": 115,
+                "y": 25
+              },
+              {
+                "x": 130,
+                "y": 63
+              },
+              {
+                "x": 149,
+                "y": 76
+              },
+              {
+                "x": 155,
+                "y": 105
+              },
+              {
+                "x": 189,
+                "y": 128
+              },
+              {
+                "x": 223,
+                "y": 118
+              },
+              {
+                "x": 256,
+                "y": 121
+              },
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 68,
+      "image": "meadow_grove_bank_tli_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 121
+              },
+              {
+                "x": 25,
+                "y": 141
+              },
+              {
+                "x": 63,
+                "y": 126
+              },
+              {
+                "x": 76,
+                "y": 107
+              },
+              {
+                "x": 105,
+                "y": 101
+              },
+              {
+                "x": 128,
+                "y": 67
+              },
+              {
+                "x": 118,
+                "y": 33
+              },
+              {
+                "x": 121,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 69,
+      "image": "meadow_grove_bank_c_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 70,
+      "image": "meadow_grove_join_3_0_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 135
+              },
+              {
+                "x": 18,
+                "y": 124
+              },
+              {
+                "x": 33,
+                "y": 129
+              },
+              {
+                "x": 58,
+                "y": 118
+              },
+              {
+                "x": 74,
+                "y": 141
+              },
+              {
+                "x": 105,
+                "y": 135
+              },
+              {
+                "x": 132,
+                "y": 147
+              },
+              {
+                "x": 150,
+                "y": 137
+              },
+              {
+                "x": 169,
+                "y": 119
+              },
+              {
+                "x": 215,
+                "y": 132
+              },
+              {
+                "x": 236,
+                "y": 120
+              },
+              {
+                "x": 256,
+                "y": 135
+              },
+              {
+                "x": 256,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 71,
+      "image": "meadow_grove_join_3_0_1.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 135
+              },
+              {
+                "x": 238,
+                "y": 124
+              },
+              {
+                "x": 223,
+                "y": 129
+              },
+              {
+                "x": 198,
+                "y": 118
+              },
+              {
+                "x": 182,
+                "y": 141
+              },
+              {
+                "x": 151,
+                "y": 135
+              },
+              {
+                "x": 124,
+                "y": 147
+              },
+              {
+                "x": 106,
+                "y": 137
+              },
+              {
+                "x": 87,
+                "y": 119
+              },
+              {
+                "x": 41,
+                "y": 132
+              },
+              {
+                "x": 20,
+                "y": 120
+              },
+              {
+                "x": 0,
+                "y": 135
+              },
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 72,
+      "image": "meadow_grove_join_3_1_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 121,
+                "y": 0
+              },
+              {
+                "x": 132,
+                "y": 18
+              },
+              {
+                "x": 127,
+                "y": 33
+              },
+              {
+                "x": 138,
+                "y": 58
+              },
+              {
+                "x": 115,
+                "y": 74
+              },
+              {
+                "x": 121,
+                "y": 105
+              },
+              {
+                "x": 109,
+                "y": 132
+              },
+              {
+                "x": 119,
+                "y": 150
+              },
+              {
+                "x": 137,
+                "y": 169
+              },
+              {
+                "x": 124,
+                "y": 215
+              },
+              {
+                "x": 136,
+                "y": 236
+              },
+              {
+                "x": 121,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 73,
+      "image": "meadow_grove_join_3_1_1.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 121,
+                "y": 256
+              },
+              {
+                "x": 132,
+                "y": 238
+              },
+              {
+                "x": 127,
+                "y": 223
+              },
+              {
+                "x": 138,
+                "y": 198
+              },
+              {
+                "x": 115,
+                "y": 182
+              },
+              {
+                "x": 121,
+                "y": 151
+              },
+              {
+                "x": 109,
+                "y": 124
+              },
+              {
+                "x": 119,
+                "y": 106
+              },
+              {
+                "x": 137,
+                "y": 87
+              },
+              {
+                "x": 124,
+                "y": 41
+              },
+              {
+                "x": 136,
+                "y": 20
+              },
+              {
+                "x": 121,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 74,
+      "image": "meadow_grove_join_3_2_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 121
+              },
+              {
+                "x": 238,
+                "y": 132
+              },
+              {
+                "x": 223,
+                "y": 127
+              },
+              {
+                "x": 198,
+                "y": 138
+              },
+              {
+                "x": 182,
+                "y": 115
+              },
+              {
+                "x": 151,
+                "y": 121
+              },
+              {
+                "x": 124,
+                "y": 109
+              },
+              {
+                "x": 106,
+                "y": 119
+              },
+              {
+                "x": 87,
+                "y": 137
+              },
+              {
+                "x": 41,
+                "y": 124
+              },
+              {
+                "x": 20,
+                "y": 136
+              },
+              {
+                "x": 0,
+                "y": 121
+              },
+              {
+                "x": 0,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 75,
+      "image": "meadow_grove_join_3_2_1.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 121
+              },
+              {
+                "x": 18,
+                "y": 132
+              },
+              {
+                "x": 33,
+                "y": 127
+              },
+              {
+                "x": 58,
+                "y": 138
+              },
+              {
+                "x": 74,
+                "y": 115
+              },
+              {
+                "x": 105,
+                "y": 121
+              },
+              {
+                "x": 132,
+                "y": 109
+              },
+              {
+                "x": 150,
+                "y": 119
+              },
+              {
+                "x": 169,
+                "y": 137
+              },
+              {
+                "x": 215,
+                "y": 124
+              },
+              {
+                "x": 236,
+                "y": 136
+              },
+              {
+                "x": 256,
+                "y": 121
+              },
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 76,
+      "image": "meadow_grove_join_3_3_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 135,
+                "y": 256
+              },
+              {
+                "x": 124,
+                "y": 238
+              },
+              {
+                "x": 129,
+                "y": 223
+              },
+              {
+                "x": 118,
+                "y": 198
+              },
+              {
+                "x": 141,
+                "y": 182
+              },
+              {
+                "x": 135,
+                "y": 151
+              },
+              {
+                "x": 147,
+                "y": 124
+              },
+              {
+                "x": 137,
+                "y": 106
+              },
+              {
+                "x": 119,
+                "y": 87
+              },
+              {
+                "x": 132,
+                "y": 41
+              },
+              {
+                "x": 120,
+                "y": 20
+              },
+              {
+                "x": 135,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 77,
+      "image": "meadow_grove_join_3_3_1.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 135,
+                "y": 0
+              },
+              {
+                "x": 124,
+                "y": 18
+              },
+              {
+                "x": 129,
+                "y": 33
+              },
+              {
+                "x": 118,
+                "y": 58
+              },
+              {
+                "x": 141,
+                "y": 74
+              },
+              {
+                "x": 135,
+                "y": 105
+              },
+              {
+                "x": 147,
+                "y": 132
+              },
+              {
+                "x": 137,
+                "y": 150
+              },
+              {
+                "x": 119,
+                "y": 169
+              },
+              {
+                "x": 132,
+                "y": 215
+              },
+              {
+                "x": 120,
+                "y": 236
+              },
+              {
+                "x": 135,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 78,
+      "image": "meadow_grove_join_15_0_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 79,
+      "image": "meadow_grove_join_15_1_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 80,
+      "image": "meadow_grove_join_15_2_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 81,
+      "image": "meadow_grove_join_15_3_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "wall"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 82,
+      "image": "meadow_grove_vine_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "vine"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "vine",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 16,
+                "y": 64
+              },
+              {
+                "x": 46,
+                "y": 58
+              },
+              {
+                "x": 66,
+                "y": 73
+              },
+              {
+                "x": 94,
+                "y": 135
+              },
+              {
+                "x": 115,
+                "y": 165
+              },
+              {
+                "x": 133,
+                "y": 167
+              },
+              {
+                "x": 155,
+                "y": 117
+              },
+              {
+                "x": 180,
+                "y": 81
+              },
+              {
+                "x": 210,
+                "y": 69
+              },
+              {
+                "x": 243,
+                "y": 73
+              },
+              {
+                "x": 237,
+                "y": 101
+              },
+              {
+                "x": 207,
+                "y": 100
+              },
+              {
+                "x": 183,
+                "y": 126
+              },
+              {
+                "x": 158,
+                "y": 183
+              },
+              {
+                "x": 139,
+                "y": 198
+              },
+              {
+                "x": 112,
+                "y": 197
+              },
+              {
+                "x": 87,
+                "y": 181
+              },
+              {
+                "x": 48,
+                "y": 104
+              },
+              {
+                "x": 23,
+                "y": 91
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 83,
+      "image": "meadow_grove_vine_1.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "vine"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "vine",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 192,
+                "y": 16
+              },
+              {
+                "x": 198,
+                "y": 46
+              },
+              {
+                "x": 183,
+                "y": 66
+              },
+              {
+                "x": 121,
+                "y": 94
+              },
+              {
+                "x": 91,
+                "y": 115
+              },
+              {
+                "x": 89,
+                "y": 133
+              },
+              {
+                "x": 139,
+                "y": 155
+              },
+              {
+                "x": 175,
+                "y": 180
+              },
+              {
+                "x": 187,
+                "y": 210
+              },
+              {
+                "x": 183,
+                "y": 243
+              },
+              {
+                "x": 155,
+                "y": 237
+              },
+              {
+                "x": 156,
+                "y": 207
+              },
+              {
+                "x": 130,
+                "y": 183
+              },
+              {
+                "x": 73,
+                "y": 158
+              },
+              {
+                "x": 58,
+                "y": 139
+              },
+              {
+                "x": 59,
+                "y": 112
+              },
+              {
+                "x": 75,
+                "y": 87
+              },
+              {
+                "x": 152,
+                "y": 48
+              },
+              {
+                "x": 165,
+                "y": 23
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 84,
+      "image": "meadow_grove_vine_2.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "vine"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "vine",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 240,
+                "y": 192
+              },
+              {
+                "x": 210,
+                "y": 198
+              },
+              {
+                "x": 190,
+                "y": 183
+              },
+              {
+                "x": 162,
+                "y": 121
+              },
+              {
+                "x": 141,
+                "y": 91
+              },
+              {
+                "x": 123,
+                "y": 89
+              },
+              {
+                "x": 101,
+                "y": 139
+              },
+              {
+                "x": 76,
+                "y": 175
+              },
+              {
+                "x": 46,
+                "y": 187
+              },
+              {
+                "x": 13,
+                "y": 183
+              },
+              {
+                "x": 19,
+                "y": 155
+              },
+              {
+                "x": 49,
+                "y": 156
+              },
+              {
+                "x": 73,
+                "y": 130
+              },
+              {
+                "x": 98,
+                "y": 73
+              },
+              {
+                "x": 117,
+                "y": 58
+              },
+              {
+                "x": 144,
+                "y": 59
+              },
+              {
+                "x": 169,
+                "y": 75
+              },
+              {
+                "x": 208,
+                "y": 152
+              },
+              {
+                "x": 233,
+                "y": 165
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 85,
+      "image": "meadow_grove_vine_3.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "vine"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "vine",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 64,
+                "y": 240
+              },
+              {
+                "x": 58,
+                "y": 210
+              },
+              {
+                "x": 73,
+                "y": 190
+              },
+              {
+                "x": 135,
+                "y": 162
+              },
+              {
+                "x": 165,
+                "y": 141
+              },
+              {
+                "x": 167,
+                "y": 123
+              },
+              {
+                "x": 117,
+                "y": 101
+              },
+              {
+                "x": 81,
+                "y": 76
+              },
+              {
+                "x": 69,
+                "y": 46
+              },
+              {
+                "x": 73,
+                "y": 13
+              },
+              {
+                "x": 101,
+                "y": 19
+              },
+              {
+                "x": 100,
+                "y": 49
+              },
+              {
+                "x": 126,
+                "y": 73
+              },
+              {
+                "x": 183,
+                "y": 98
+              },
+              {
+                "x": 198,
+                "y": 117
+              },
+              {
+                "x": 197,
+                "y": 144
+              },
+              {
+                "x": 181,
+                "y": 169
+              },
+              {
+                "x": 104,
+                "y": 208
+              },
+              {
+                "x": 91,
+                "y": 233
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 86,
+      "image": "meadow_grove_mushrooms.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "mushroom"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "mushroom",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 118,
+                "y": 169
+              },
+              {
+                "x": 114,
+                "y": 190
+              },
+              {
+                "x": 102,
+                "y": 207
+              },
+              {
+                "x": 85,
+                "y": 219
+              },
+              {
+                "x": 64,
+                "y": 223
+              },
+              {
+                "x": 43,
+                "y": 219
+              },
+              {
+                "x": 26,
+                "y": 207
+              },
+              {
+                "x": 14,
+                "y": 190
+              },
+              {
+                "x": 10,
+                "y": 169
+              },
+              {
+                "x": 14,
+                "y": 148
+              },
+              {
+                "x": 26,
+                "y": 131
+              },
+              {
+                "x": 43,
+                "y": 119
+              },
+              {
+                "x": 64,
+                "y": 115
+              },
+              {
+                "x": 85,
+                "y": 119
+              },
+              {
+                "x": 102,
+                "y": 131
+              },
+              {
+                "x": 114,
+                "y": 148
+              }
+            ]
+          },
+          {
+            "id": 2,
+            "name": "mushroom",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 237,
+                "y": 99
+              },
+              {
+                "x": 231,
+                "y": 132
+              },
+              {
+                "x": 212,
+                "y": 159
+              },
+              {
+                "x": 185,
+                "y": 178
+              },
+              {
+                "x": 152,
+                "y": 184
+              },
+              {
+                "x": 119,
+                "y": 178
+              },
+              {
+                "x": 92,
+                "y": 159
+              },
+              {
+                "x": 73,
+                "y": 132
+              },
+              {
+                "x": 67,
+                "y": 99
+              },
+              {
+                "x": 73,
+                "y": 66
+              },
+              {
+                "x": 92,
+                "y": 39
+              },
+              {
+                "x": 119,
+                "y": 20
+              },
+              {
+                "x": 152,
+                "y": 14
+              },
+              {
+                "x": 185,
+                "y": 20
+              },
+              {
+                "x": 212,
+                "y": 39
+              },
+              {
+                "x": 231,
+                "y": 66
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 87,
+      "image": "meadow_grove_stem.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "type": "string",
+          "name": "landmark",
+          "value": "stem"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "stem",
+            "type": "",
+            "x": 0,
+            "y": 0,
+            "height": 0,
+            "width": 0,
+            "rotation": 0,
+            "visible": true,
+            "polygon": [
+              {
+                "x": 18,
+                "y": 181
+              },
+              {
+                "x": 55,
+                "y": 121
+              },
+              {
+                "x": 54,
+                "y": 89
+              },
+              {
+                "x": 34,
+                "y": 39
+              },
+              {
+                "x": 52,
+                "y": 30
+              },
+              {
+                "x": 77,
+                "y": 44
+              },
+              {
+                "x": 99,
+                "y": 20
+              },
+              {
+                "x": 139,
+                "y": 13
+              },
+              {
+                "x": 174,
+                "y": 34
+              },
+              {
+                "x": 185,
+                "y": 42
+              },
+              {
+                "x": 220,
+                "y": 22
+              },
+              {
+                "x": 235,
+                "y": 38
+              },
+              {
+                "x": 204,
+                "y": 100
+              },
+              {
+                "x": 205,
+                "y": 130
+              },
+              {
+                "x": 228,
+                "y": 178
+              },
+              {
+                "x": 209,
+                "y": 198
+              },
+              {
+                "x": 151,
+                "y": 177
+              },
+              {
+                "x": 132,
+                "y": 198
+              },
+              {
+                "x": 119,
+                "y": 237
+              },
+              {
+                "x": 94,
+                "y": 245
+              },
+              {
+                "x": 79,
+                "y": 193
+              },
+              {
+                "x": 25,
+                "y": 208
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

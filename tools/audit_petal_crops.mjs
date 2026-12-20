@@ -19,7 +19,7 @@ import path from "node:path";
 const root = path.resolve(import.meta.dirname, "..");
 const petalsDir = path.join(root, "web", "assets", "petals");
 const petalSvgSource = fs
-  .readFileSync(path.join(root, "web", "src", "petal_svg.js"), "utf8")
+  .readFileSync(path.join(root, "tools", "fixtures", "svg_reference_helpers.js"), "utf8")
   .replace(/^export /gm, "");
 const cdpPort = 9448;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

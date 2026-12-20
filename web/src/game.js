@@ -1,21 +1,25 @@
 import { createMinimapRasterCache } from "./minimap_raster.js";
+import { createCanvasSurface, releaseCanvas } from './canvas_memory.js';
+import { renderProfile } from './render_profile.js';
 import { enqueuePreparation, preparationQueue } from "./preparation_queue.js";
 import { createMobileEquipmentSelection } from "./mobile_equipment.js";
 import { PETAL_IDS, MOB_IDS } from './generated_ids.js';
-import { petalWorldRadiusScale } from './petal_asset_catalog.js';
+import { petalWorldRadiusScale, petalVisualSizeScale } from './petal_asset_catalog.js';
 import { LEGACY_PETAL_WORLD_CANVAS_SCALE } from './petal_geometry.js';
 import { proceduralPetalImage } from './procedural_petal_icons.js';
+import { mechaMissileFrame } from './mecha_missile_renderer.js';
 import { UI_FONT_FAMILY } from "./ui_typography.js";
-import { drawRegisteredMob, drawRegisteredPetal, drawRegisteredProjectile, drawExpansionEquipment, drawTombRemnants, presentationScene, PresentationScene, PresentationAction, snapshotPresentation, expansionCardSvg, petalPresentations } from './entity_presentation.js';
+import { drawRegisteredMob, drawRegisteredPetal, drawRegisteredProjectile, drawExpansionEquipment, drawTombRemnants, presentationScene, PresentationScene, PresentationAction, snapshotPresentation, petalPresentations } from './entity_presentation.js';
 import { createMenuBackdrop } from "./menu_backdrop.js";
 import { createLoadoutPreview } from "./loadout_preview.js";
 import { createInventoryView } from "./inventory_view.js";
 import { updateCraftButton } from "./craft_button.js";
 import { createPlayerHud } from "./player_hud.js";
 import { authRecovery } from "./auth_recovery.js";
-import { applyClientFeatures, resetClientFeatures, featureAllowed, FeatureAccess, refreshClientFeatures, registerClientFeature, invokeClientFeature } from './client_features.js';
+import { applyClientFeatures, resetClientFeatures, featureAllowed, FeatureAccess, refreshClientFeatures, invokeClientFeature } from './client_features.js';
 import { installPlayerFeatureUi } from './player_feature_ui.js';
 import { createAccountUi } from "./account_ui.js";
+import { authResultText } from "./client_text.js";
 import { revokeSavedAccount } from "./account_logout.js";
 import { createAccountBindings } from './account_bindings.js';
 import { createEconomyRequests, EconomyOperation, EconomyOutcome } from "./economy_requests.js";
@@ -57,7 +61,7 @@ import {
   rarityName,
 } from "./protocol.js";
 import { clearLadybugPattern, drawNormalLadybug } from "./ladybug_sprite.js";
-import { prepareSvgImage, whenVisualReady } from "./visual_assets.js";
+import { assignVisualImage, installUiTextures, whenVisualReady } from "./visual_assets.js";
 import { getRenderFrameTiming, takeRenderPreparationCost } from "./render_timing.js";
 import { sceneRasterBudget } from "./raster_budget.js";
 import { calculateUiLayout, writeUiLayoutVariables } from "./ui_layout.js";
@@ -99,6 +103,8 @@ import {
   drawWorkerTermite,
 } from "./garden_mob_sprite.js";
 import { drawSpider, drawSpiderWeb } from "./spider_sprite.js";
+import { bloodRitualStage, bloodRitualMainPoints, drawBloodRitualHybrid } from "./blood_ritual_renderer.js";
+import { petalSlotMotionOffset, petalCopyTookDamage } from "./petal_slot_motion.js";
 import { drawCrab } from "./crab_sprite.js";
 import { drawJellyfish } from "./jellyfish_sprite.js";
 import { createSceneTerrainStream } from "./scene_terrain_stream.js";
@@ -307,7 +313,7 @@ import {
   queenAntType,
   rarityDisplayOrder,
   rarityEternal,
-  rarityExotic,
+  rarityExpensive,
   rarityPrimordial,
   raritySortRanks,
   raritySuper,
@@ -353,17 +359,16 @@ import {
 } from "./game_ids.js";
 import { CommandId } from "./command_ids.js";
 import { encodeCommand } from "./command_codec.js";
-import { createRoomConfigClient } from "./room_config_client.js";
-import { createRoomConfigPanel } from "./room_config_ui.js";
+import { installWaitingRoomConfig } from "./controllers/waiting/room_config_feature.js";
 import { createClientInstructions, clientInstructionPrefix } from "./client_instructions.js";
 import { collectSceneRenderPasses, createSceneRenderPasses } from "./scene_passes.js";
 import { prepareLeechChains, isLeechBodySnapshot } from './leech_body.js';
-import { drawChain, parseChainSnapshot } from "./chain_renderer.js";
+import { drawChain, drawAggregateNetwork, drawPallidAggregateLink, parseChainSnapshot, parsePallidNetworkSnapshot } from "./chain_renderer.js";
 import { createTalentTree } from "./ui_talents.js";
 import { placeCraftReturns } from "./craft_slots.js";
 import { drawFlowerDisc, drawFlowerFace, drawFlowerBandage, drawFlowerAntennae, drawTitanBody,
   getFlowerPalette, getTitanCoreRadius, stepFlowerFace, flowerAttachmentLayout,
-  getFlowerFrameLayout } from "./flower_renderer.js";
+  getFlowerFrameLayout, detachmentBarEndpoint } from "./flower_renderer.js";
 import { createCombatFeedback, stepHealthTrail } from "./combat_feedback.js";
 import { drawMovementGuide } from "./movement_guide.js";
 import { beginEntityAppearance, beginEntityExit, resumeEntityAppearance, getEntityAppearance, getDropCardTilt } from "./entity_motion.js";
@@ -371,6 +376,14 @@ import { clearSpriteMotion, resetSpriteMotion, createSpriteMotionScope, withSpri
 import { beginDeathMotion, clearDeathMotion } from "./death_motion.js";
 import { createRespawnRequest } from "./respawn_request.js";
 import { drawDeathPortrait, freezeDeathPortrait, isPortraitEquipmentPetal } from "./death_portrait.js";
+import { deathOverlayPose } from './death_presentation.js';
+import { recordHitFlash, sampleHitFlash } from './hit_flash.js';
+import { drawDetachmentTexture, detachmentLevel, detachmentOpacity, GHOST_DETACHMENT_VALUE } from "./native_ghost_renderer.js";
+import { drawDetachedSprite, detachmentFilter } from "./entity_detachment_renderer.js";
+import { sampleDetachmentTransition } from "./detachment_style.js";
+import { createDetachmentMapRenderer } from "./detachment_map_renderer.js";
+import { createDetachmentFieldStore, detachmentEntityVisualValue,
+  detachmentVisualAnchor } from "./detachment_field.js";
 
 import {
   addConsoleLine,
@@ -428,13 +441,11 @@ import {
 import {
   assetImage,
   attachPetalInfoTooltip,
-  bandageOverlayImages,
   clearPetalInfoTooltip,
   effectivePetalCardCopy,
   formatShortCount,
   hidePetalInfoTooltip,
   imageReady,
-  livePetalImages,
   makePetalStack,
   refreshPetalCardLabels,
   normalizePetalName,
@@ -450,7 +461,6 @@ import {
   recordLivePetalCopyCount,
   raritySortRank,
   syncPetalInfoTooltipHover,
-  transformedPetalImages,
 } from "./petal_info.js";
 import {
   initFreezeWatchdog,
@@ -477,14 +487,7 @@ import {
   requestRedraw,
   setRedrawHandler,
 } from "./render_invalidate.js";
-import {
-  extractBandageOverlaySvg,
-  extractMimicLabelSvg,
-  extractPetalLabelSvg,
-  measureSvgContentBox,
-  centerPetalArtSvg,
-  stripLivePetalLabel,
-} from "./petal_svg.js";
+import { getPetalTexture } from "./petal_svg.js";
 import {
   initRenderScale,
   resetRenderScaleForScene,
@@ -503,6 +506,8 @@ const {
   wsUrlInput,
   accountInput,
   passwordInput,
+  invitationCodeRow,
+  invitationCodeInput,
   emailInput,
   verificationCodeInput,
   authPasswordRow,
@@ -635,8 +640,11 @@ function requestDevDebug() {
     addConsoleLine("请先连接服务器，在 F1 使用 rcon <密码> 授权，再输入 dev_debug。", "error"); return;
   }
   if (devDebugUi?.isOpen() || performance.now() - devDebugRequestAt < 1000) return;
+  if (!sendCommand(CommandId.chatSay, { flag: ChatFlag.Local, message: "/dev_debug" })) {
+    addConsoleLine("发送 Dev Debug 请求失败，请检查游戏连接后重试。", "error");
+    return;
+  }
   devDebugRequestAt = performance.now();
-  sendBytes(packChat(ChatFlag.Local, "/dev_debug"));
 }
 
 async function openDevDebug(ticket) {
@@ -692,6 +700,9 @@ const accountField = createTextInput(accountInput, {
 const passwordField = createTextInput(passwordInput, {
   onSubmit: () => connectAndAuth(),
 });
+const invitationCodeField = createTextInput(invitationCodeInput, {
+  onSubmit: () => connectAndAuth(),
+});
 const emailField = createTextInput(emailInput, {
   onSubmit: () => confirmEmailBinding(),
 });
@@ -700,6 +711,7 @@ const verificationCodeField = createTextInput(verificationCodeInput, {
 });
 
 ui.panelManager = new UiPanelManager();
+ui.panelManager.bindEscape();
 installPlayerFeatureUi({ state, ui, dom,
   renderInventory: () => renderInventoryPanel({ forceInventory: true }), renderCraft: renderCraftPanel, renderTalents: renderTalentPanel,
   clearCraft: clearCraftDisplay, closeTalents: () => talentTreeUi?.close(), closeCodex: () => toggleCodex(false), changed: updateQuickActionButtons });
@@ -809,6 +821,7 @@ ui.consoleUiPanel = new UiPanel({
   manager: ui.panelManager,
   group: "utility",
   exclusive: false,
+  onDismiss: () => ui.consoleUi?.back(),
 });
 ui.chatUi = createChatUi({
   beforeOpen: () => {
@@ -846,8 +859,17 @@ ui.mysteryAudio = createMysteryAudio({
 const defaultMapName = clientRuntimeConfig.loginMapDefaultName;
 const bindings = loadBindings();
 setRedrawHandler(drawScene);
+const renderDetachmentMap = createDetachmentMapRenderer();
 ui.mapRenderer = createMapRenderer({
   ctx,
+  needsSurface: () => detachmentField.isReady() || detachmentLevel(state.entities.get(state.ownerEntityId)?.snapshot?.pallid?.detachment) > 0,
+  renderSurface: (target, source) => {
+    renderDetachmentMap(target, source, {
+      field: detachmentField, observer: displayedEntityDetachment(state.entities.get(state.ownerEntityId)),
+      camera: state.camera, scale: worldScale(), width: state.canvasWidth, height: state.canvasHeight,
+      shake: state.screenShake,
+    });
+  },
   defaultMapName,
   addConsoleLine: (text, kind = "") => addConsoleLine(text, kind),
   requestDraw: requestRedraw,
@@ -901,27 +923,22 @@ const accountBindings = createAccountBindings({ state, send: bytes => !!bytes &&
 const accountUi = createAccountUi({
   state, manager: ui.panelManager,
   getAccount: () => (state.authenticated || state.accountSession) ? state.accountName : authRecovery.account(wsUrlField.getValue({ trim: true })),
-  onStart: startGame, onLogout: logoutAccount,
+  onStart: startGame, onSelectGarden: selectGarden, onLogout: logoutAccount,
   onOpen: () => { releaseInputHolds(); sendNeutralGameplayState({ includeInput: true }); ensureAccountSession(); accountBindings.refresh(); },
 });
-const roomConfigPanel = createRoomConfigPanel({
-  onApply: changes => roomConfigClient.apply(changes),
-  onReset: paths => roomConfigClient.apply(paths.map(path => ({ path, reset: true }))),
-});
-const roomConfigClient = createRoomConfigClient({
-  send: bytes => !!bytes && sendBytes(bytes),
-  onUpdate: ({ schema, state: configState, lastResult }) => {
-    roomConfigPanel.render(schema, configState);
-    if (lastResult) roomConfigPanel.setResult(lastResult);
-  },
-});
-// 等待房扩展声明的快捷入口：按钮是否可见由服务端特征清单决定，不再依赖 schema 是否到达。
-registerClientFeature('room_config', {
+const { panel: roomConfigPanel, client: roomConfigClient } = installWaitingRoomConfig({
+  manager: ui.panelManager,
+  state,
   button: quickRoomConfigBtn,
-  title: 'ui.quick.roomConfig',
-  toggle(force) {
-    roomConfigPanel.toggle(force);
-    return roomConfigPanel.isOpen();
+  send: bytes => !!bytes && sendBytes(bytes),
+  registerMessageHandler,
+  registerConnectionReset,
+  onOpen: () => {
+    releaseInputHolds();
+    state.localMoveInput = { x: 0, y: 0 };
+    ui.mobileControls?.reset();
+    sendNeutralGameplayState({ includeInput: true });
+    toggleCodex(false);
   },
 });
 const clientInstructions = createClientInstructions({
@@ -940,13 +957,9 @@ const clientInstructions = createClientInstructions({
   },
 });
 window.addEventListener('keydown', event => {
-  if (!state.authenticated) return;
+  if (!state.authenticated || state.roomConfigOpen) return;
   clientInstructions.handleKey(event, { typing: isTyping(), dead: isOwnerDead() });
 }, true);
-registerConnectionReset(() => { roomConfigClient.reset(); roomConfigPanel.hide(); });
-registerMessageHandler(ServerType.RoomConfigSchema, msg => roomConfigClient.handle('schema', msg.data));
-registerMessageHandler(ServerType.RoomConfigState, msg => roomConfigClient.handle('state', msg.data));
-registerMessageHandler(ServerType.RoomConfigResult, msg => roomConfigClient.handle('result', msg.data));
 const {
   packetInterval,
   craftSpinRoundMs,
@@ -955,7 +968,6 @@ const {
   craftSpinMaxRounds,
   craftSpinRampMs,
   hurtFlashDuration,
-  hurtFlashInterval,
   hurtFlashMinDelta,
   missingEntityViewEdgeGrace,
   viewZoomStepPercent,
@@ -1054,6 +1066,8 @@ const burrowParticles = createBurrowParticles({ isVisible: (snap, position) => {
 } });
 let lastOwnerDamage = null;
 let ownerDeathSummary = null;
+let deathOverlayShownAt = 0;
+const reducedDeathMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 let lastLivingPortrait = null;
 let livingPortraitFrame = null;
 
@@ -1069,11 +1083,15 @@ let currentRenderLoad = 0;
 const currentHurtFlashSprites = [];
 const currentHurtFlashOverlays = [];
 let entityVisualOnlyRenderDepth = 0;
+let deferMobFrame = null;
 let currentHornetSkill2WindupOwners = [];
 let diurnalMaskCanvas = null;
 let diurnalMaskContext = null;
 let diurnalLightCanvas = null;
+const diurnalBudgetKey = {};
 let diurnalLightContext = null;
+let detachmentAnchorCacheFrame = -1;
+let detachmentAnchorCache = new Map();
 let lastWeatherEffectsAt = 0;
 // 平滑服务端逐帧天气强度，避免叠加天气表现闪烁。
 let actualRain = 0;
@@ -1083,7 +1101,8 @@ const rainField = createRainField();
 const blockFogField = createBlockFogField();
 let minimapHitRect = null;
 const minimapRasters = createMinimapRasterCache({requestDraw:requestRedraw});
-function getMinimapCache(map) { return minimapRasters.get(map,{colorful:colorfulMinimapEnabled()}); }
+const detachmentField = createDetachmentFieldStore({ requestDraw: requestRedraw });
+function getMinimapCache(map) { return minimapRasters.get(map,{colorful:colorfulMinimapEnabled(),difficulty:state.altFeaturesEnabled}); }
 // 界面过渡状态独立于权威快照，仅将离散血量/首领组更新表现为淡出与插值。
 const bossBarMotions = new Map();
 const playerHud = createPlayerHud({ state, getContext: () => ctx, getGameUiLayout, getPlayerLevelRarity, motionFactor, approachMotion, drawCapsuleBar, drawTrackedHealthBar, drawShieldBar, healthBarColor, drawActorPortrait, drawOutlinedText });
@@ -1121,6 +1140,11 @@ export function setAuthUiMode(mode) {
   registerModeRow.classList.remove("hidden");
   accountField.setDisabled(false);
   registerModeInput.checked = mode === AuthUiMode.Register;
+  invitationCodeRow.classList.toggle("hidden", mode !== AuthUiMode.Register);
+  invitationCodeRow.inert = mode !== AuthUiMode.Register;
+  invitationCodeField.setDisabled(mode !== AuthUiMode.Register);
+  if (mode !== AuthUiMode.Register) invitationCodeField.clear();
+  passwordInput.autocomplete = mode === AuthUiMode.Register ? "new-password" : "current-password";
   const buttonKey =
     mode === AuthUiMode.Register ? "ui.auth.register" : "ui.auth.login";
   connectBtn.textContent = t(buttonKey);
@@ -1211,7 +1235,7 @@ function openEmailBinding() {
 }
 
 function cancelEmailBinding() {
-  if (state.emailBindingRequired) return;
+  if (state.emailBindingRequired) { logoutAccount(); return; }
   clearAuthRequestPending();
   setEmailBindingPanel(false);
   if (!state.authenticated || emailBindingReturnToAccount) {
@@ -1250,6 +1274,12 @@ function validateAuthFields(mode, { allowRecovery = true } = {}) {
   }
 
   const registration = mode === AuthMode.Register || mode === AuthMode.AccountRegister;
+  const invitationCode = registration ? invitationCodeField.getValue({ trim: true }) : "";
+  if (invitationCode && !/^[A-Za-z0-9]{6}$/.test(invitationCode)) {
+    setStatus(t("status.invitationCodeInvalid"));
+    invitationCodeField.focus();
+    return false;
+  }
   const login = mode === AuthMode.Login || mode === AuthMode.AccountLogin;
   const recoveryAvailable = login && allowRecovery && authRecovery.token(
     state.ws?.url || wsUrlField.getValue({ trim: true }), accountField.getValue({ trim: true }));
@@ -1310,8 +1340,13 @@ function connectAndAuth() {
 }
 
 function startGame() {
-  if (activeAuthMode !== null || state.authenticated || !state.connected ||
-      !state.accountSession || !state.inventoryLoaded || state.ws?.readyState !== WebSocket.OPEN) return;
+  if (activeAuthMode !== null || state.authenticated) return;
+  if (!state.connected || !state.accountSession || state.ws?.readyState !== WebSocket.OPEN) {
+    accountUi.panel.setOpen(true);
+    if (!state.accountSession) accountField.focus();
+    return;
+  }
+  if (!state.inventoryLoaded) return;
   const account = state.accountName;
   accountField.setValue(account);
   passwordField.clear();
@@ -1319,6 +1354,23 @@ function startGame() {
   accountManageRequested = false;
   accountUi.panel.setOpen(false);
   return queueAuthRequest(AuthMode.EnterGame);
+}
+
+function selectGarden() {
+  if (activeAuthMode !== null || state.authenticated) return;
+  if (!state.connected || !state.accountSession || state.ws?.readyState !== WebSocket.OPEN) {
+    accountUi.panel.setOpen(true);
+    if (!state.accountSession) accountField.focus();
+    return;
+  }
+  if (!state.inventoryLoaded) return;
+  if (!sendBytes(packAuth({ mode: AuthMode.SelectGarden, name: state.accountName }))) {
+    document.getElementById("startStatus").textContent = t("status.socketError");
+    return;
+  }
+  enterGameRequested = false;
+  accountManageRequested = false;
+  setAuthRequestPending(AuthMode.SelectGarden);
 }
 
 function clearReturnMenuPending() {
@@ -1586,6 +1638,7 @@ function sendAuth(mode = AuthMode.Login, { passwordOverride, allowRecovery = fal
     mode,
     name: accountName,
     password,
+    invitationCode: registration ? invitationCodeField.getValue({ trim: true }) : "",
     recoveryDeviceId,
     recoveryToken,
     email: binding ? emailField.getValue({ trim: true }) : "",
@@ -1683,6 +1736,7 @@ registerMessageHandler(ServerType.Welcome, (msg) => {
   state.playerSessionGeneration = msg.playerSessionGeneration;
   state.worldId = msg.worldId;
   state.worldGeneration = msg.worldGeneration;
+  detachmentField.setScope(msg.worldId, msg.worldGeneration);
   state.ownerEntityId = msg.ownerEntityId;
   state.serverTickInterval =
     msg.tickRate > 0 ? 1 / msg.tickRate : serverFixedDt;
@@ -1701,20 +1755,23 @@ registerMessageHandler(ServerType.Welcome, (msg) => {
 registerMessageHandler(ServerType.AuthResult, (msg) => {
   const resultCode = msg.resultCode ?? AuthResultCode.Failed;
   if (resultCode === AuthResultCode.ReturnedToMenu) {
+    if (activeAuthMode === AuthMode.SelectGarden) state.loginMapName = "garden";
     acceptReturnToMenu();
     return;
   }
   if (returnMenuPending && resultCode === AuthResultCode.Failed) {
     clearReturnMenuPending();
     enterGameRequested = true;
-    setStatus(msg.message || t("status.authFailed"));
+    setStatus(authResultText(msg.message));
     return;
   }
-  if (activeAuthMode === AuthMode.EnterGame && resultCode === AuthResultCode.Failed && state.accountSession) {
+  if ((activeAuthMode === AuthMode.EnterGame || activeAuthMode === AuthMode.SelectGarden) &&
+      resultCode === AuthResultCode.Failed && state.accountSession) {
     clearAuthRequestPending();
     enterGameRequested = false;
     accountUi.signedIn();
-    setStatus(msg.message || t("status.authFailed"));
+    setStatus(authResultText(msg.message));
+    document.getElementById("startStatus").textContent = authResultText(msg.message);
     return;
   }
   const completesAuthentication =
@@ -1743,8 +1800,7 @@ registerMessageHandler(ServerType.AuthResult, (msg) => {
     (completesAuthentication && !accountOnlyCompletion) ||
     (wasAuthenticated && (bindingPanelOpen || informational));
   setStatus(
-    msg.message ||
-      t(completesAuthentication ? "status.authenticated" : "status.authFailed"),
+    authResultText(msg.message, completesAuthentication ? "status.authenticated" : "status.authFailed"),
     completesAuthentication || informational,
   );
   if (bindingCompletedWhilePlaying) {
@@ -1793,6 +1849,7 @@ registerMessageHandler(ServerType.AuthResult, (msg) => {
     reconnectArmed = false;
     resumingConnection = false;
     passwordField.clear();
+    invitationCodeField.clear();
     verificationCodeField.clear();
     setEmailBindingPanel(true, { required: true });
     loadLoginMap();
@@ -1821,8 +1878,7 @@ registerMessageHandler(ServerType.AuthResult, (msg) => {
   }
   updatePlayUiVisibility();
   addConsoleLine(
-    msg.message ||
-      t(completesAuthentication ? "status.authenticated" : "status.authFailed"),
+    authResultText(msg.message, completesAuthentication ? "status.authenticated" : "status.authFailed"),
     resultCode === AuthResultCode.Failed ? "error" : "",
   );
   return;
@@ -1913,6 +1969,11 @@ registerMessageHandler(ServerType.TerrainDelta, (msg) => {
   return;
 });
 
+registerMessageHandler(ServerType.DetachmentField, (msg) => {
+  detachmentField.accept(msg);
+  return;
+});
+
 registerMessageHandler(ServerType.OwnerState, (msg) => {
   const locked = (msg.flags & 1) !== 0;
   state.npcInventory = (msg.flags & 2) !== 0;
@@ -1960,11 +2021,8 @@ registerMessageHandler(ServerType.CombatFeedback, msg => {
   for (const hit of msg.hits || []) {
     const entity = state.entities.get(hit.targetId);
     if (entity && hit.targetGeneration && hit.targetGeneration !== entity.snapshot.entityGeneration) continue;
-    if (entity && hit.kind !== 1 && !(entity.snapshot.flags & flagDead) &&
-        now / 1000 >= (entity.hurtFlashReadyAt || 0)) {
-      entity.hurtFlashAge = 0;
-      entity.hurtFlashReadyAt = now / 1000 + hurtFlashInterval;
-    }
+    if (entity && hit.kind !== 1 && !(entity.snapshot.flags & flagDead))
+      recordHitFlash(entity, now / 1000);
     if (hit.targetId !== state.ownerEntityId) continue;
     sourceChanged = sourceChanged || hit.sourceType !== lastOwnerDamage?.sourceType || hit.sourceRarity !== lastOwnerDamage?.sourceRarity;
     lastOwnerDamage = { ...hit, receivedAt: now };
@@ -2044,6 +2102,7 @@ function resetNetworkScene({ resetRunCollection = true } = {}) {
   ui.mysteryAudio.reset();
   clearSlotTransactions();
   state.entities.clear();
+  detachmentField.clear();
   resetSpriteMotion();
   bossBarMotions.clear();
   playerHud.clear();
@@ -2707,18 +2766,13 @@ function applySnapshot(msg) {
       existing.dying = false;
       existing.deathAge = 0;
       existing.missingSnapshotCount = 0;
-      const hurtFlashReadyAt = Number.isFinite(existing.hurtFlashReadyAt)
-        ? existing.hurtFlashReadyAt
-        : 0;
       if (
         !isDead &&
-        snap.hpPercent < previousHp - hurtFlashMinDelta &&
-        snapshotNow >= hurtFlashReadyAt
+        snap.hpPercent < previousHp - hurtFlashMinDelta
       ) {
-        existing.hurtFlashAge = 0;
-        existing.hurtFlashReadyAt =
-          snapshotNow + Math.max(0, hurtFlashInterval);
+        recordHitFlash(existing, snapshotNow, true);
       }
+      if (isDead || wasDead) existing.hitFlashes = [];
       if (isDead && !wasDead) existing.deathAngle = Math.random() * Math.PI * 2;
       if (!isDead) existing.deathAngle = null;
     } else {
@@ -2772,7 +2826,7 @@ function applySnapshot(msg) {
     const entity = state.entities.get(snap.entityId);
     if (entity) presentationScene.observe(entity, snap, snapshotNow);
   }
-  syncOwnerSlotsFromSnapshot(owner?.snapshot);
+  syncOwnerSlotsFromSnapshot(owner?.snapshot, snapshotNowMs);
   maybeCaptureRunCollectionBaseline();
   if (owner?.renderPos && !owner.dying) {
     state.camera.x = owner.renderPos.x;
@@ -2838,8 +2892,8 @@ function updateForgeModeFromSnapshot() {
   if (state.craftOpen) renderCraftPanel();
 }
 
-function syncOwnerSlotsFromSnapshot(ownerSnap) {
-  syncOwnerSlotRuntimeFromSnapshot(ownerSnap);
+function syncOwnerSlotsFromSnapshot(ownerSnap, snapshotNowMs = performance.now()) {
+  syncOwnerSlotRuntimeFromSnapshot(ownerSnap, snapshotNowMs);
   if (
     state.ownerStateLoaded ||
     !ownerSnap ||
@@ -2860,7 +2914,7 @@ function syncOwnerSlotsFromSnapshot(ownerSnap) {
   renderCraftPanel();
 }
 
-function syncOwnerSlotRuntimeFromSnapshot(ownerSnap) {
+function syncOwnerSlotRuntimeFromSnapshot(ownerSnap, snapshotNowMs) {
   if (!ownerSnap || !Array.isArray(ownerSnap.primarySlots)) return;
 
   const bannedSlots = new Set(
@@ -2874,11 +2928,40 @@ function syncOwnerSlotRuntimeFromSnapshot(ownerSnap) {
     rarity: slot?.rarity || 0,
     banned: bannedSlots.has(index),
     visualType: slot?.visualType || PetalSlotVisualType.None,
-    copies: (slot?.copies || []).map((copy) => ({
-      loading: copy?.state === PetalSlotCopyState.Loading,
-      progress: clamp(copy?.progress || 0, 0, 1),
-      visual: Number.isFinite(copy?.visual) ? copy.visual : null,
-    })),
+    copies: (slot?.copies || []).map((copy, copyIndex) => {
+      const previous = previousRuntime[index];
+      const previousCopy = previous?.petalType === (slot?.petalType || 0) &&
+        previous?.rarity === (slot?.rarity || 0) ? previous.copies?.[copyIndex] : null;
+      const loading = copy?.state === PetalSlotCopyState.Loading;
+      const progress = clamp(copy?.progress || 0, 0, 1);
+      const hurtFlashMs = Number.isFinite(copy?.hurtFlashMs) ? copy.hurtFlashMs : 0;
+      const hurtFlashSequence = Number.isFinite(copy?.hurtFlashSequence) ? copy.hurtFlashSequence : 0;
+      const serverFlashStarted = copy?.hurtFlashSequence != null
+        ? hurtFlashSequence !== (previousCopy?.hurtFlashSequence || 0)
+        : hurtFlashMs > (previousCopy?.hurtFlashMs || 0);
+      const tookDamage = serverFlashStarted || (copy?.hurtFlashMs == null &&
+        petalCopyTookDamage(previousCopy, { loading, progress }, hurtFlashMinDelta));
+      const hurtFlashAt = tookDamage ? snapshotNowMs : (previousCopy?.hurtFlashAt || 0);
+      return {
+        loading,
+        progress,
+        visual: Number.isFinite(copy?.visual) ? copy.visual : null,
+        motionX: Number.isFinite(copy?.motionX) ? copy.motionX : 0,
+        motionY: Number.isFinite(copy?.motionY) ? copy.motionY : 0,
+        motionVx: Number.isFinite(copy?.motionVx) ? copy.motionVx : 0,
+        motionVy: Number.isFinite(copy?.motionVy) ? copy.motionVy : 0,
+        motionAx: Number.isFinite(copy?.motionAx) ? copy.motionAx : 0,
+        motionAy: Number.isFinite(copy?.motionAy) ? copy.motionAy : 0,
+        residualX: Number.isFinite(copy?.residualX) ? copy.residualX : 0,
+        residualY: Number.isFinite(copy?.residualY) ? copy.residualY : 0,
+        residualVx: Number.isFinite(copy?.residualVx) ? copy.residualVx : 0,
+        residualVy: Number.isFinite(copy?.residualVy) ? copy.residualVy : 0,
+        motionReceivedAt: snapshotNowMs,
+        hurtFlashAt,
+        hurtFlashMs,
+        hurtFlashSequence,
+      };
+    }),
   }));
 
   // 记录服务器给出的各类型/稀有度副本数，含加载中副本；变化时重建卡片。
@@ -2991,6 +3074,7 @@ function updateMousePointer(event) {
 function flushInput(dt) {
   // 已连发按键突然静默时，按漏收松键处理。
   pruneStaleInputHolds(performance.now());
+  if (state.roomConfigOpen) releaseInputHolds({ device: "keyboard" });
   const typing = isTyping();
   // 文本框获取焦点前释放键盘来源，避免吞掉松键后残留移动。
   if (typing) releaseInputHolds({ device: "keyboard" });
@@ -3018,9 +3102,9 @@ function flushInput(dt) {
     state.defending ||
     !!ui.mobileControls?.isDefending();
   const digging = false;
-  const effectiveAttacking = !state.devDebugOpen && attacking;
+  const effectiveAttacking = !state.devDebugOpen && !state.roomConfigOpen && attacking;
   // 攻击和防御来源独立，允许攻击期间使用 Bubble 防御；重复输入由来源和包间隔去重。
-  const effectiveDefending = !state.devDebugOpen && defending;
+  const effectiveDefending = !state.devDebugOpen && !state.roomConfigOpen && defending;
   const choresChanged =
     effectiveAttacking !== state.lastInput.attacking ||
     effectiveDefending !== state.lastInput.defending ||
@@ -3073,6 +3157,7 @@ function hasLivingOwner() {
 function updateDeathOverlay() {
   const dead = isOwnerDead();
   if (dead && !state.wasOwnerDead) {
+    deathOverlayShownAt = performance.now();
     state.deathOverlayClosed = false;
     clearDrag();
     scheduleInventoryUiRender();
@@ -3089,7 +3174,14 @@ function updateDeathOverlay() {
   }
   if (dead) respawnRequest.tick();
   state.wasOwnerDead = dead;
-  setAnimatedVisibility(deathOverlay, dead && !state.deathOverlayClosed, { enterDuration: 420, exitDuration: 120 });
+  setAnimatedVisibility(deathOverlay, dead && !state.deathOverlayClosed, { enterDuration: 0, exitDuration: 120 });
+  if (dead && !state.deathOverlayClosed) {
+    const pose = deathOverlayPose(performance.now() - deathOverlayShownAt,
+      window.innerHeight, reducedDeathMotion?.matches);
+    deathOverlay.style.setProperty('--death-entry-offset', `${pose.offset.toFixed(3)}px`);
+    deathOverlay.style.setProperty('--death-shade', pose.shade.toFixed(4));
+    deathOverlay.style.setProperty('--death-entry-opacity', pose.opacity.toFixed(3));
+  }
   deathOverlay.classList.toggle("closed", dead && state.deathOverlayClosed);
   const pending = respawnRequest.pending;
   reviveBtn.disabled = !state.connected || pending;
@@ -3438,6 +3530,18 @@ function updateOwnerSlotRuntimeOverlays() {
   }
 }
 
+function updateOwnerSlotMotionVisuals() {
+  const slots = displayOwnerSlots();
+  for (let index = 0; index < primarySlots.children.length; index += 1) {
+    if (slotSwapMotion.has(index)) continue;
+    const button = primarySlots.children[index];
+    const runtime = state.ownerSlotRuntime[index];
+    if (!button || !runtime || runtime.petalType !== (slots[index]?.petalType || 0) ||
+        runtime.rarity !== (slots[index]?.rarity || 0)) continue;
+    updateSlotLiveVisual(button, runtime, runtime.copies || []);
+  }
+}
+
 function updateSlotDurabilityOverlay(button, slot, index, kind) {
   if (!button) return;
 
@@ -3515,7 +3619,7 @@ function updateSlotBanOverlay(button, banned) {
 function updateSlotLiveVisual(button, runtime, copies) {
   const live = getClientConfigValue(state.clientConfig, "live_icons") >= 0.5;
   const icons = button.querySelectorAll(
-    ":scope > .petal-stack > .petal-live-visual",
+    ":scope > .petal-stack > .petal-live-hit-flash, :scope > .petal-stack > .petal-live-visual",
   );
   for (const icon of icons) {
     const copyIndex = Number(icon.dataset.petalCopyIndex || 0);
@@ -3523,6 +3627,23 @@ function updateSlotLiveVisual(button, runtime, copies) {
     const copy = copies[copyIndex] || null;
     let angle = 0;
     let scale = 1;
+    const elapsedSeconds = copy && Number.isFinite(copy.motionReceivedAt)
+      ? Math.max(0, Math.min(0.25, (performance.now() - copy.motionReceivedAt) / 1000)) : 0;
+    const offset = live
+      ? petalSlotMotionOffset(copy, button.clientWidth, elapsedSeconds)
+      : { x: 0, y: 0 };
+
+    if (icon.classList.contains("petal-live-hit-flash")) {
+      const flashAt = Number(copy?.hurtFlashAt) || 0;
+      if (live && flashAt > Number(icon.dataset.hitFlashAt || 0) &&
+          performance.now() - flashAt < hurtFlashDuration * 1000) {
+        icon.dataset.hitFlashAt = String(flashAt);
+        icon.style.setProperty("--hit-flash-duration", `${Math.max(1, copy?.hurtFlashMs || hurtFlashDuration * 1000)}ms`);
+        icon.classList.remove("active");
+        void icon.offsetWidth;
+        icon.classList.add("active");
+      }
+    }
 
     if (
       live && runtime?.visualType === PetalSlotVisualType.Angle &&
@@ -3551,9 +3672,25 @@ function updateSlotLiveVisual(button, runtime, copies) {
 
     icon.style.setProperty("--live-angle", `${angle}rad`);
     icon.style.setProperty("--live-scale", String(scale));
-    if (live && runtime?.visualType === PetalSlotVisualType.Variant && Number.isFinite(copy?.visual)) {
+    icon.style.setProperty("--live-offset-x", `${offset.x}px`);
+    icon.style.setProperty("--live-offset-y", `${offset.y}px`);
+    if (live && !icon.classList.contains("petal-live-hit-flash") &&
+        runtime?.visualType === PetalSlotVisualType.Variant && Number.isFinite(copy?.visual)) {
       const image = proceduralPetalImage(petalType, runtime.rarity, copy.visual);
-      if (image && icon.src !== image.src) icon.src = image.src;
+      if (image) {
+        assignVisualImage(icon, image);
+        const flash = button.querySelector(`:scope > .petal-stack > .petal-live-hit-flash[data-petal-copy-index="${copyIndex}"]`);
+        if (flash) assignVisualImage(flash, image);
+      }
+    }
+    if (live && petalType === PETAL_IDS.mecha_missile &&
+        !icon.classList.contains("petal-live-hit-flash")) {
+      const image=proceduralPetalImage(petalType,runtime?.rarity??0,mechaMissileFrame(currentRenderTimeSeconds));
+      if(image){
+        assignVisualImage(icon,image);
+        const flash=button.querySelector(`:scope > .petal-stack > .petal-live-hit-flash[data-petal-copy-index="${copyIndex}"]`);
+        if(flash)assignVisualImage(flash,image);
+      }
     }
   }
 }
@@ -4207,10 +4344,7 @@ function makeSlotButton(
         {
           kind,
           slotIndex: index,
-          liveVisual:
-            kind === "primary" &&
-            (visualPetalType === petalCompassType ||
-              [petalTomatoType, PETAL_IDS.clay, PETAL_IDS.dice, PETAL_IDS.domino].includes(visualPetalType)),
+          liveVisual: kind === "primary",
         },
       ),
     );
@@ -4769,12 +4903,8 @@ function performDrop(target, drag) {
 }
 
 function hurtFlashAmount(entity) {
-  const age = Number.isFinite(entity?.hurtFlashAge)
-    ? entity.hurtFlashAge
-    : hurtFlashDuration;
-  if (age >= hurtFlashDuration) return 0;
-  const progress = clamp(age / hurtFlashDuration, 0, 1);
-  return (1 - progress) * (1 - progress);
+  if (entity?.snapshot?.flags & flagDead) return 0;
+  return sampleHitFlash(entity, currentRenderTimeSeconds).alpha;
 }
 
 // 普通生物离场使用粒子，掉落保留卡片消失，玩家尸体使用独立惯性表现。
@@ -4947,12 +5077,15 @@ function updateParticles(dt) {
 // 受击色缓存按身体深度立即绘制，避免全场叠加穿透前景。
 function drawHurtFlashPass() {
   if (!currentHurtFlashSprites.length) return;
-  setSpriteHitTint(true);
   for (const entry of currentHurtFlashSprites) {
-    ctx.save();
-    ctx.globalAlpha = clamp(entry.flash, 0, 1);
-    drawEntity(entry.entity, { visualOnly: true });
-    ctx.restore();
+    for (const [color, alpha] of [['#ff0000', entry.flash.red], ['#ffffff', entry.flash.white]]) {
+      if (!(alpha > 0)) continue;
+      setSpriteHitTint(true, color);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      drawEntity(entry.entity, { visualOnly: true });
+      ctx.restore();
+    }
   }
   setSpriteHitTint(false);
   currentHurtFlashSprites.length = 0;
@@ -4963,12 +5096,15 @@ function drawHurtFlashOverlays() {
   ctx.save();
   ctx.filter = "none";
   ctx.globalCompositeOperation = "source-over";
-  ctx.fillStyle = "#ff7954";
   for (const overlay of currentHurtFlashOverlays) {
-    ctx.globalAlpha = overlay.a * 0.9;
-    ctx.beginPath();
-    ctx.arc(overlay.x, overlay.y, overlay.r, 0, Math.PI * 2);
-    ctx.fill();
+    for (const [color, alpha] of [['#ff0000', overlay.flash.red], ['#ffffff', overlay.flash.white]]) {
+      if (!(alpha > 0)) continue;
+      ctx.fillStyle = color;
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(overlay.x, overlay.y, overlay.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   ctx.restore();
   currentHurtFlashOverlays.length = 0;
@@ -4995,10 +5131,12 @@ function drawParticlePass() {
     const alphaScale = Number.isFinite(particle.alphaScale)
       ? particle.alphaScale
       : 1;
+    const concentration = environmentVisualValue(particle.pos);
+    ctx.filter = detachmentFilter(concentration);
     ctx.globalAlpha =
       ((particle.kind === "portal"
         ? Math.min(1, progress * 8) * (1 - progress) * 0.9
-        : 1 - progress) * alphaScale);
+        : 1 - progress) * alphaScale * detachmentOpacity(concentration));
     ctx.fillStyle = particle.color;
     ctx.beginPath();
     ctx.arc(pos.x, pos.y, size, 0, Math.PI * 2);
@@ -5370,24 +5508,38 @@ function drawBloodSacrificeEffect(
   if (phase.alpha <= 0) return;
 
   const innerRadius = Math.max(1, outerRadius * bloodSacrificeInnerRadiusScale);
+  const stage = bloodRitualStage(entity?.snapshot?.rarity);
   const outerPoints = bloodSacrificeStarPoints(pos, outerRadius, angle);
-  const innerPoints = bloodSacrificeStarPoints(pos, innerRadius, angle);
+  const innerPoints = stage
+    ? bloodRitualMainPoints(pos, innerRadius, currentRenderTimeSeconds, angle)
+    : bloodSacrificeStarPoints(pos, innerRadius, angle);
   const innerPath = measureBloodSacrificePath(innerPoints);
   const lineWidth = Math.max(2, Math.min(20, innerRadius * 0.02));
 
-  ctx.save();
-  ctx.filter = "none";
-  ctx.globalCompositeOperation = "source-over";
-  ctx.fillStyle = `rgba(128, 128, 128, ${bloodSacrificeOuterAlpha * phase.alpha})`;
-  fillBloodSacrificeStar(outerPoints);
+  let latestPoint;
+  if (stage) {
+    drawBloodRitualHybrid(ctx, {
+      pos, radius: innerRadius, stage, time: currentRenderTimeSeconds, angle,
+      drawProgress: phase.drawProgress, alpha: phase.alpha,
+    });
+    latestPoint = phase.drawProgress > 0
+      ? bloodSacrificePathPoint(innerPath, innerPath.totalLength * phase.drawProgress)
+      : null;
+  } else {
+    ctx.save();
+    ctx.filter = "none";
+    ctx.globalCompositeOperation = "source-over";
+    ctx.fillStyle = `rgba(128, 128, 128, ${bloodSacrificeOuterAlpha * phase.alpha})`;
+    fillBloodSacrificeStar(outerPoints);
 
-  ctx.globalAlpha *= phase.alpha;
-  ctx.strokeStyle = "#ff0000";
-  ctx.lineWidth = lineWidth;
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  const latestPoint = traceBloodSacrificeStar(innerPath, phase.drawProgress);
-  ctx.restore();
+    ctx.globalAlpha *= phase.alpha;
+    ctx.strokeStyle = "#ff0000";
+    ctx.lineWidth = lineWidth;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    latestPoint = traceBloodSacrificeStar(innerPath, phase.drawProgress);
+    ctx.restore();
+  }
 
   if (visualOnly) return;
   emitBloodSacrificeSweep(entity, innerPath, phase.drawProgress, phase.alpha);
@@ -5565,8 +5717,7 @@ function drawEntityHallucinationGhosts(entity, hallucinationOwner) {
 function drawEntity(entity, options = {}) {
   const visualOnly = options.visualOnly === true;
   if (!visualOnly) {
-    drawEntityVisual(entity, options);
-    drawFlowerOrnaments(entity, options);
+    drawEntityLayers(entity, options);
     // 在身体所属深度绘制受击色，避免覆盖前景花朵和花瓣。
     if (currentHurtFlashSprites.length) drawHurtFlashPass();
     if (currentHurtFlashOverlays.length) drawHurtFlashOverlays();
@@ -5575,17 +5726,64 @@ function drawEntity(entity, options = {}) {
 
   entityVisualOnlyRenderDepth += 1;
   try {
-    drawEntityVisual(entity, options);
-    drawFlowerOrnaments(entity, options);
+    drawEntityLayers(entity, options);
   } finally {
     entityVisualOnlyRenderDepth -= 1;
+  }
+}
+
+const flowerDetachmentTypes = new Set([playerFlowerType, mechaFlowerType, titanType, dummyType, ghostMobType]);
+
+function drawEntityLayers(entity, options) {
+  const snap = entity.snapshot;
+  const rawValue = detachmentLevel(snap.pallid?.detachment);
+  const value = entityDetachmentVisualValue(entity, options.renderPos || entity.renderPos || snap.pos);
+  const renderOptions = Math.abs(value - rawValue) > 1e-7
+    ? { ...options, detachmentVisualValue: value }
+    : options;
+  const usesFlowerDisc = flowerDetachmentTypes.has(snap.entityType) &&
+    !entityHasState(snap, stateDigging) && snap.presentation?.action !== PresentationAction.Burrow;
+  if (!value || usesFlowerDisc) {
+    drawEntityVisual(entity, renderOptions);
+    drawFlowerOrnaments(entity, renderOptions);
+    return;
+  }
+
+  const pos = options.screenPosition || worldToScreen(options.renderPos || entity.renderPos);
+  const radius = options.screenRadius ?? worldLengthToScreen(snap.radius);
+  const beamLength = (snap.entityType === MOB_IDS.mecha_crab || petalTypeFromSnap(snap) === PETAL_IDS.laser) &&
+    Number.isFinite(snap.runtimeValue) ? worldLengthToScreen(snap.runtimeValue) : 0;
+  const extent = Math.max(3, getFlowerMobCullScale(snap.entityType)) *
+    Math.max(0, radius) * Math.max(1, frameEntityAppearance(entity).scale) + beamLength + 8;
+  const originalContext = ctx;
+  const originalDefer = deferMobFrame;
+  let frame;
+  drawDetachedSprite(ctx, {
+    pos, extent, worldRadius: snap.radius, time: currentRenderTimeSeconds, seed: snap.entityId, value,
+  }, layer => {
+    ctx = layer;
+    deferMobFrame = (snap, pos, radius) => { frame = { snap, pos, radius, alpha: layer.globalAlpha }; };
+    try {
+      drawEntityVisual(entity, renderOptions);
+      drawFlowerOrnaments(entity, renderOptions);
+    } finally {
+      ctx = originalContext;
+      deferMobFrame = originalDefer;
+    }
+  });
+  if (frame) {
+    ctx.save();
+    ctx.globalAlpha *= frame.alpha;
+    drawMobFrame(frame.snap, frame.pos, frame.radius);
+    ctx.restore();
   }
 }
 
 function drawEntityVisual(entity, options = {}) {
   const snap = entity.snapshot;
   const pos = options.screenPosition || worldToScreen(options.renderPos || entity.renderPos);
-  const radius = Math.max(0, Number.isFinite(options.screenRadius) ? options.screenRadius : worldLengthToScreen(snap.radius));
+  const radius = Math.max(0, Number.isFinite(options.screenRadius) ? options.screenRadius :
+    worldLengthToScreen(Number.isFinite(entity.renderRadius) ? entity.renderRadius : snap.radius));
   const isOwner =
     (snap.flags & flagOwner) !== 0 || snap.entityId === state.ownerEntityId;
   const isPetal = isPetalEntity(snap.entityType);
@@ -5612,7 +5810,29 @@ function drawEntityVisual(entity, options = {}) {
     : 1;
   ctx.globalAlpha *= deathAlpha * renderAlpha;
 
+  if (!isPetal && !isDrop && snap.pallid?.phase === 2 && isMobHitboxSnap(snap)) {
+    ctx.save();
+    ctx.translate(pos.x, pos.y);
+    drawCenteredImage(livePetalIconImage(petalBasicType, snap.rarity, "centered"), radius * deathScale * 2, 1);
+    ctx.restore();
+    if (!entity.dying) drawMobFrame(snap, pos, radius);
+    ctx.restore();
+    return;
+  }
+
   if (snap.entityType === chainEntityType) {
+    const pallidLink = parsePallidNetworkSnapshot(snap.name);
+    if (pallidLink) {
+      const first = state.entities.get(pallidLink.aId), second = state.entities.get(pallidLink.bId);
+      if (first?.snapshot?.entityGeneration === pallidLink.aGenerationKey &&
+          second?.snapshot?.entityGeneration === pallidLink.bGenerationKey)
+        drawPallidAggregateLink(ctx,
+          {pos:worldToScreen(first.renderPos || first.snapshot.pos)},
+          {pos:worldToScreen(second.renderPos || second.snapshot.pos)},
+          worldLengthToScreen(pallidLink.width));
+      ctx.restore();
+      return;
+    }
     const chain = parseChainSnapshot(snap.name);
     const first = chain ? state.entities.get(chain.aId) : null;
     const second = chain ? state.entities.get(chain.bId) : null;
@@ -5637,10 +5857,10 @@ function drawEntityVisual(entity, options = {}) {
         x: pos.x,
         y: pos.y,
         r: Math.max(2, visibleRadius),
-        a: hurtFlash,
+        flash: sampleHitFlash(entity, currentRenderTimeSeconds),
       });
     } else {
-      currentHurtFlashSprites.push({ entity, flash: hurtFlash });
+      currentHurtFlashSprites.push({ entity, flash: sampleHitFlash(entity, currentRenderTimeSeconds) });
     }
   }
 
@@ -5666,6 +5886,7 @@ function drawEntityVisual(entity, options = {}) {
     pos, radius: radius * deathScale, time: animationTime,
     leechChain: currentLeechChains.get(entity),
     scene: options.presentationScene || presentationScene,
+    detachmentValue: options.detachmentVisualValue,
   })) {
     if (!entity.dying && !dead) drawMobFrame(snap, pos, radius);
     ctx.restore();
@@ -6213,7 +6434,7 @@ function drawEntityVisual(entity, options = {}) {
   }
 
   if (!isPetal && !isDrop && snap.entityType === hornetMissileType) {
-    if (drawRegisteredProjectile(ctx, snap, pos, radius * deathScale, entity.renderAngle ?? snap.angle)) {
+    if (drawRegisteredProjectile(ctx, snap, pos, radius * deathScale, entity.renderAngle ?? snap.angle, animationTime)) {
       ctx.restore();
       return;
     }
@@ -6237,7 +6458,6 @@ function drawEntityVisual(entity, options = {}) {
       radius * deathScale,
       entity.renderAngle ?? snap.angle,
       snap.rarity,
-      snap.entityId,
     );
     ctx.restore();
     return;
@@ -6247,7 +6467,7 @@ function drawEntityVisual(entity, options = {}) {
     const flowerAngle = dead
       ? (entity.deathAngle ?? entity.renderAngle ?? snap.angle)
       : (entity.renderAngle ?? snap.angle);
-    drawPlayerFlower(snap, pos, radius * deathScale, flowerAngle, isOwner);
+    drawPlayerFlower(snap, pos, radius * deathScale, flowerAngle, isOwner, false, options.detachmentVisualValue);
     if (!entity.dying && !entityHasState(snap, stateDigging))
       drawMobFrame(snap, pos, radius);
     ctx.restore();
@@ -6260,6 +6480,7 @@ function drawEntityVisual(entity, options = {}) {
       pos,
       radius * deathScale,
       entity.renderAngle ?? snap.angle,
+      options.detachmentVisualValue,
     );
     if (!entity.dying) drawMobFrame(snap, pos, radius);
     ctx.restore();
@@ -6273,7 +6494,7 @@ function drawEntityVisual(entity, options = {}) {
       pos,
       visualRadius * deathScale,
       entity.renderAngle ?? snap.angle,
-      false,
+      options.detachmentVisualValue,
     );
     if (!entity.dying) drawMobFrame(snap, pos, visualRadius);
     ctx.restore();
@@ -6288,6 +6509,8 @@ function drawEntityVisual(entity, options = {}) {
       visualRadius * deathScale,
       entity.renderAngle ?? snap.angle,
       false,
+      false,
+      options.detachmentVisualValue,
     );
     if (!entity.dying) drawMobFrame(snap, pos, visualRadius);
     ctx.restore();
@@ -6316,6 +6539,7 @@ function drawEntityVisual(entity, options = {}) {
         (snap.flags & flagOwnedPetal) && !entity.dying && !dead && !isPortraitEquipmentPetal(petalType)) {
       const expansion = petalPresentations.has(petalType);
       const sizeFactor = expansion ? petalWorldRadiusScale(petalType,snap.rarity) : LEGACY_PETAL_WORLD_CANVAS_SCALE / 2 *
+        petalVisualSizeScale(petalType) *
         (petalType === petalPlankType ? 1 / 1.5 : 1) *
         (petalType === petalWaxType ? waxLivePetalVisualScale :
           petalType === petalHallucinogenicMushroomType ? hallucinogenicMushroomLiveVisualScale : 1);
@@ -6429,7 +6653,7 @@ function pushLightningChain(points, style = 0) {
     minY,
     maxX,
     maxY,
-    style: style === 1 ? 1 : 0,
+    style: Number.isInteger(style) && style >= 0 && style <= 3 ? style : 0,
     age: 0,
     spawnedAt: performance.now(),
   });
@@ -6442,7 +6666,8 @@ function drawLightningChains(now = performance.now()) {
   let write = 0;
   for (let i = 0; i < chains.length; i += 1) {
     const chain = chains[i];
-    chain.age = (now - (chain.spawnedAt || now)) / LIGHTNING_LIFETIME_MS;
+    const lifetime = chain.style >= 2 ? 260 : LIGHTNING_LIFETIME_MS;
+    chain.age = (now - (chain.spawnedAt || now)) / lifetime;
     if (chain.age >= 1) continue;
     chains[write] = chain;
     write += 1;
@@ -6462,6 +6687,7 @@ function drawLightningChains(now = performance.now()) {
   const marginPx = 60;
   let currentBucket = -1;
   let currentStyle = -1;
+  let currentConcentration = -1;
   let pathOpen = false;
 
   const flushPath = () => {
@@ -6470,10 +6696,15 @@ function drawLightningChains(now = performance.now()) {
       pathOpen = false;
     }
   };
-  const beginBucket = (bucket, style) => {
+  const beginBucket = (bucket, style, concentration) => {
     flushPath();
-    ctx.globalAlpha = (bucket + 0.5) / LIGHTNING_ALPHA_BUCKETS;
-    ctx.strokeStyle = style === 1 ? "#63cfff" : "#ffffff";
+    ctx.lineWidth = style >= 2 ? 3.4 : 2.4;
+    ctx.globalAlpha = (bucket + 0.5) / LIGHTNING_ALPHA_BUCKETS * detachmentOpacity(concentration);
+    ctx.filter = detachmentFilter(concentration);
+    ctx.strokeStyle = style === 1 ? "#63cfff"
+      : style === 2 ? "#a98ae8"
+      : style === 3 ? "#8de3e8"
+      : "#ffffff";
     ctx.beginPath();
     pathOpen = true;
   };
@@ -6494,11 +6725,15 @@ function drawLightningChains(now = performance.now()) {
       LIGHTNING_ALPHA_BUCKETS - 1,
       Math.floor((1 - chain.age) * LIGHTNING_ALPHA_BUCKETS),
     );
+    const concentration = environmentVisualValue({
+      x: (chain.minX + chain.maxX) / 2, y: (chain.minY + chain.maxY) / 2,
+    });
     for (const segment of chain.segments) {
-      if (bucket !== currentBucket || chain.style !== currentStyle) {
-        beginBucket(bucket, chain.style);
+      if (bucket !== currentBucket || chain.style !== currentStyle || concentration !== currentConcentration) {
+        beginBucket(bucket, chain.style, concentration);
         currentBucket = bucket;
         currentStyle = chain.style;
+        currentConcentration = concentration;
       }
       const a = worldToScreen({ x: segment.ax, y: segment.ay });
       const b = worldToScreen({ x: segment.bx, y: segment.by });
@@ -6515,16 +6750,16 @@ function drawLightningChains(now = performance.now()) {
 }
 
 
-function drawPlayerFlower(snap, pos, radius, angle, isOwner, portrait = false) {
-  drawFlower(snap, pos, radius, angle, isOwner, "player", portrait);
+function drawPlayerFlower(snap, pos, radius, angle, isOwner, portrait = false, detachmentOverride = null) {
+  drawFlower(snap, pos, radius, angle, isOwner, "player", portrait, detachmentOverride);
 }
 
-function drawMechaFlower(snap, pos, radius, angle) {
-  drawFlower(snap, pos, radius, angle, false, "mecha");
+function drawMechaFlower(snap, pos, radius, angle, detachmentOverride = null) {
+  drawFlower(snap, pos, radius, angle, false, "mecha", false, detachmentOverride);
 }
 
-function drawTitanFlower(snap, pos, radius, angle) {
-  drawFlower(snap, pos, radius, angle, false, "titan");
+function drawTitanFlower(snap, pos, radius, angle, detachmentOverride = null) {
+  drawFlower(snap, pos, radius, angle, false, "titan", false, detachmentOverride);
 }
 
 function flowerAttachmentState(snap, isOwner) {
@@ -6562,7 +6797,13 @@ function drawFlowerOrnaments(entity, options = {}) {
   if (!anyAttachment && !(snap.primarySlots || []).length) return;
   const ghost = snap.entityType === ghostMobType;
   ctx.save();
-  if (ghost) ctx.globalAlpha *= 0.62;
+  if (ghost && !deferMobFrame) {
+    const value = Number.isFinite(options.detachmentVisualValue)
+      ? options.detachmentVisualValue
+      : snap.pallid?.detachment ?? GHOST_DETACHMENT_VALUE;
+    ctx.globalAlpha *= detachmentOpacity(value);
+    ctx.filter = detachmentFilter(value);
+  }
   drawExpansionEquipment(ctx, snap, pos, radius, currentRenderTimeSeconds, "under");
   ctx.save();
   ctx.translate(pos.x, pos.y);
@@ -6577,7 +6818,7 @@ function drawFlowerOrnaments(entity, options = {}) {
   ctx.restore();
 }
 
-function drawFlower(snap, pos, radius, angle, isOwner, bodyKind, portrait = false) {
+function drawFlower(snap, pos, radius, angle, isOwner, bodyKind, portrait = false, detachmentOverride = null) {
   const flags = snap.flags || 0;
   const digging = entityHasState(snap, stateDigging);
   if (digging) {
@@ -6606,6 +6847,7 @@ function drawFlower(snap, pos, radius, angle, isOwner, bodyKind, portrait = fals
     corrupted: entityHasState(snap, stateCorruption), psionic: entityHasState(snap, statePsionicConnection),
     antiHeal: entityHasState(snap, stateAntiHeal), dummy: snap.entityType === dummyType,
     titan: bodyKind === "titan", mechanical: bodyKind === "mecha", portrait, hit: entity ? hurtFlashAmount(entity) : 0,
+    hitColor: sampleHitFlash(entity, currentRenderTimeSeconds).color,
   });
   const featureRadius = bodyKind === "titan" ? getTitanCoreRadius(radius) : radius;
   if (livingPortraitFrame && isOwner && !portrait && !entityVisualOnlyRenderDepth && !dead) {
@@ -6617,27 +6859,50 @@ function drawFlower(snap, pos, radius, angle, isOwner, bodyKind, portrait = fals
       petalType: slot.petalType, rarity: slot.rarity, copies: slot.copies?.map(copy => ({ state: copy.state })),
     })), timeSeconds: currentRenderTimeSeconds };
   }
-  drawExpansionEquipment(ctx, snap, pos, radius, currentRenderTimeSeconds, 'under');
+  const detachment = detachmentLevel(Number.isFinite(detachmentOverride)
+    ? detachmentOverride : snap.pallid?.detachment);
+  const drawDetachedFlower = detachment > 0 && !deferMobFrame;
+  const drawDetachedAttachment = draw => {
+    if (!drawDetachedFlower) { draw(); return; }
+    ctx.save();
+    ctx.globalAlpha *= detachmentOpacity(detachment);
+    ctx.filter = detachmentFilter(detachment);
+    draw();
+    ctx.restore();
+  };
+  drawDetachedAttachment(() => drawExpansionEquipment(ctx, snap, pos, radius, currentRenderTimeSeconds, 'under'));
+  if (drawDetachedFlower) {
+    ctx.save();
+    if (nullified) ctx.globalAlpha *= 0.58;
+    drawDetachmentTexture(ctx, pos, radius, snap.radius, currentRenderTimeSeconds,
+      snap.entityId, entity || {}, face, detachment, palette, {
+        dummy: snap.entityType === dummyType,
+        magicEye: hasMagicEye,
+      });
+    ctx.restore();
+  }
   ctx.save();
   ctx.translate(pos.x, pos.y);
   if (face.tilt) ctx.rotate(face.tilt);
   if (nullified) ctx.globalAlpha *= 0.58;
-  if (bodyKind === "mecha") {
+  if (drawDetachedFlower) {
+    // The flower disc and face were composited together using the shared Ghost shader.
+  } else if (bodyKind === "mecha") {
     if (!drawMechaFlowerBody(ctx, radius, palette, currentRenderTimeSeconds))
       drawFlowerDisc(ctx, radius, palette, hasDisc);
   }
   else if (bodyKind === "titan") drawTitanBody(ctx, radius, palette, hasDisc);
   else drawFlowerDisc(ctx, radius, palette, hasDisc);
-  if (hasBandage) drawFlowerBandage(ctx, featureRadius, bandageOverlayImage(), drawSpriteImage);
-  drawFlowerFace(ctx, featureRadius, face, palette, {
+  if (hasBandage) drawDetachedAttachment(() => drawFlowerBandage(ctx, featureRadius, bandageOverlayImage(), drawSpriteImage));
+  if (!drawDetachedFlower) drawFlowerFace(ctx, featureRadius, face, palette, {
     dummy: snap.entityType === dummyType,
     magicEye: hasMagicEye,
   });
-  if (hasAntennae) drawFlowerAntennae(ctx, featureRadius, antennaeOverlayImage(), drawSpriteImage);
-  if (hasThirdEye) drawThirdEyeOverlay(featureRadius, face.dead);
-  if (hasDouli) drawDouliOverlay(featureRadius);
+  if (hasAntennae) drawDetachedAttachment(() => drawFlowerAntennae(ctx, featureRadius, antennaeOverlayImage(), drawSpriteImage));
+  if (hasThirdEye) drawDetachedAttachment(() => drawThirdEyeOverlay(featureRadius, face.dead));
+  if (hasDouli) drawDetachedAttachment(() => drawDouliOverlay(featureRadius));
   ctx.restore();
-  drawExpansionEquipment(ctx, snap, pos, radius, currentRenderTimeSeconds, 'over');
+  drawDetachedAttachment(() => drawExpansionEquipment(ctx, snap, pos, radius, currentRenderTimeSeconds, 'over'));
 }
 
 function drawMobSvg(src, pos, radius, angle) {
@@ -6713,7 +6978,7 @@ function drawLivePetal(petalType, rarity, pos, radius, angle, entityId = 0) {
   if (petalType === petalMissileType || petalType === PETAL_IDS.magic_missile) {
     const icon = livePetalIconImage(petalType,rarity);
     ctx.save(); ctx.translate(pos.x,pos.y); ctx.rotate((angle || 0) - Math.atan2(20.55,17.527));
-    const canvasScale = petalType === petalMissileType ? LEGACY_PETAL_WORLD_CANVAS_SCALE : worldPetalSizeScale;
+    const canvasScale = (petalType === petalMissileType ? LEGACY_PETAL_WORLD_CANVAS_SCALE : worldPetalSizeScale) * petalVisualSizeScale(petalType);
     if (imageReady(icon)) drawCenteredImage(icon, radius * canvasScale, 1);
     ctx.restore();return;
   }
@@ -6723,7 +6988,7 @@ function drawLivePetal(petalType, rarity, pos, radius, angle, entityId = 0) {
     beamLength: worldLengthToScreen(state.entities.get(entityId)?.snapshot?.runtimeValue || 0),
     equipmentOnFlower: entityId !== 0,
   })) return;
-  const size = radius * LEGACY_PETAL_WORLD_CANVAS_SCALE;
+  const size = radius * LEGACY_PETAL_WORLD_CANVAS_SCALE * petalVisualSizeScale(petalType);
   if (!(size > 0) || !Number.isFinite(size)) return;
 
   ctx.save();
@@ -6756,15 +7021,13 @@ function drawLivePetal(petalType, rarity, pos, radius, angle, entityId = 0) {
     icon = livePetalIconImage(
       petalType,
       rarity,
-      extractSingleAntEggLiveSvg,
       "single-ant-egg",
     );
   } else if (petalType === petalWaxType) {
     icon = livePetalIconImage(
       petalType,
       rarity,
-      extractWaxLiveSvg,
-      "wax-petal",
+      "wax",
     );
   } else if (petalType === petalShovelType) {
     icon = livePetalIconImage(petalType, rarity);
@@ -6772,22 +7035,19 @@ function drawLivePetal(petalType, rarity, pos, radius, angle, entityId = 0) {
     icon = livePetalIconImage(
       petalType,
       rarity,
-      extractDandelionLiveSvg,
-      "dandelion-petal",
+      "dandelion",
     );
   } else if (petalType === petalTrapperType) {
     icon = livePetalIconImage(
       petalType,
       rarity,
-      extractTrapperLiveSvg,
-      "trapper-petal-centered",
+      "trapper",
     );
   } else if (petalType === petalHallucinogenicMushroomType) {
     icon = livePetalIconImage(
       petalType,
       rarity,
-      extractHallucinogenicMushroomLiveSvg,
-      "hallucinogenic-mushroom-centered",
+      "hallucinogenic-mushroom",
     );
   } else {
     icon = livePetalIconImage(petalType, rarity);
@@ -6848,7 +7108,8 @@ function drawBulbLivePetal(size, rarity, entityId) {
   }
 }
 
-function drawDandelionMissile(pos, radius, angle, rarity, entityId = 0) {  const safeRarity = rarity || 1;
+function drawDandelionMissile(pos, radius, angle, rarity) {
+  const safeRarity = rarity || 1;
   const visualScale = getClientConfigValue(
     state.clientConfig,
     "dande_missile_scale",
@@ -6886,8 +7147,7 @@ function drawDandelionMissile(pos, radius, angle, rarity, entityId = 0) {  const
   const icon = livePetalIconImage(
     petalDandelionType,
     safeRarity,
-    extractDandelionLiveSvg,
-    "dandelion-missile",
+    "dandelion",
   );
   if (imageReady(icon)) {
     drawCenteredImage(icon, size, 1);
@@ -7066,14 +7326,15 @@ function drawPetalCardName(petalType, size, rarity) {
 function drawPetalCardCopies(icon, size, rarity, copy, petalType = 0) {
   const layout = getPetalCopyLayout(copy, petalType);
   const cardAngle = petalType === petalLinkerType ? Math.PI * 0.25 : 0;
+  const visualScale = petalVisualSizeScale(petalType);
   for (const part of layout) {
     ctx.save();
     if (layout.length > 1) {
-      ctx.translate((size * part.x) / 100, (size * part.y) / 100);
+      ctx.translate((size * part.x * visualScale) / 100, (size * part.y * visualScale) / 100);
       ctx.rotate(part.angle);
     }
     if (cardAngle) ctx.rotate(cardAngle);
-    const scale = petalCardIconScale * (layout.length > 1 ? part.scale : 1);
+    const scale = petalCardIconScale * visualScale * (layout.length > 1 ? part.scale : 1);
     if (imageReady(icon)) {
       drawCenteredImage(icon, size, scale);
     } else {
@@ -7083,153 +7344,31 @@ function drawPetalCardCopies(icon, size, rarity, copy, petalType = 0) {
   }
 }
 
-function petalIconImage(petalType, rarity = 0) {
-  return assetImage(getPetalIconPath(petalType, rarity));
-}
-
 function petalCardIconImage(petalType, rarity = 0, options = {}) {
   const src = getPetalIconPath(petalType, rarity);
-  if (!src) return null;
-  if (options.stripped)
-    return transformedPetalImage(src, svg => expansionCardSvg(svg, src), "card-stripped");
-  return assetImage(src);
+  return proceduralPetalImage(petalType, rarity) ||
+    getPetalTexture(src, "card-stripped", petalType, rarity) || assetImage(src);
 }
 
-function petalLabelImage(petalType, rarity = 0) {
-  const src = getPetalIconPath(petalType, rarity);
-  if (!src) return null;
-  return transformedPetalImage(src, extractPetalLabelSvg, "card-label");
-}
-
-function transformedPetalImage(src, transformSvg, cachePrefix) {
-  const cacheKey = `${cachePrefix}:${src}`;
-  let entry = transformedPetalImages.get(cacheKey);
-  if (entry) return entry.image;
-
-  const image = prepareSvgImage(src, cachePrefix, transformSvg);
-  entry = { image };
-  transformedPetalImages.set(cacheKey, entry);
-
-  return image;
-}
-
-function livePetalIconImage(
-  petalType,
-  rarity = 0,
-  transformSvg = stripLivePetalLabel,
-  cacheSuffix = "live",
-) {
-  const generated = proceduralPetalImage(petalType, rarity);
-  if (generated) return generated;
-  const src = getPetalIconPath(petalType, rarity, { live: true });
-  if (!src) return null;
-
-  const cacheKey = `${cacheSuffix}:${src}`;
-  let entry = livePetalImages.get(cacheKey);
-  if (entry) return entry.image;
-
-  const image = prepareSvgImage(src, cacheSuffix, transformSvg);
-  entry = { image };
-  livePetalImages.set(cacheKey, entry);
-
-  return image;
-}
-
-// 活体花瓣按实际素材边界居中裁剪；边长不小于 minSide，以保持调整过的视觉尺寸。
-function measuredLiveViewBox(svgMarkup, minSide) {
-  const box = measureSvgContentBox(svgMarkup);
-  if (!box) return null;
-  const side = Math.max(minSide, Math.max(box.w, box.h) * 1.02);
-  const centerX = box.x + box.w / 2;
-  const centerY = box.y + box.h / 2;
-  return `${(centerX - side / 2).toFixed(2)} ${(centerY - side / 2).toFixed(2)} ${side.toFixed(2)} ${side.toFixed(2)}`;
-}
-
-function extractSingleAntEggLiveSvg(svgText) {
-  return extractFirstLivePetalPathsSvg(svgText, 2, 74);
-}
-
-function extractWaxLiveSvg(svgText) {
-  return extractFirstLivePetalPathsSvg(svgText, 2, 52);
-}
-
-function extractDandelionLiveSvg(svgText) {
-  return extractFirstLivePetalPathsSvg(svgText, 3, 68);
-}
-
-function extractTrapperLiveSvg(svgText) {
-  return cropLivePetalSvg(svgText, 110);
-}
-
-function extractHallucinogenicMushroomLiveSvg(svgText) {
-  return cropLivePetalSvg(svgText, 52);
-}
-
-function cropLivePetalSvg(svgText, minSide) {
-  if (typeof DOMParser === "undefined" || typeof XMLSerializer === "undefined")
-    return stripLivePetalLabel(svgText);
-
-  const stripped = stripLivePetalLabel(svgText);
-  const doc = new DOMParser().parseFromString(stripped, "image/svg+xml");
-  const root = doc.documentElement;
-  if (!root || root.tagName.toLowerCase() !== "svg") return stripped;
-
-  const viewBox = measuredLiveViewBox(stripped, minSide);
-  if (!viewBox) return stripped;
-  root.setAttribute("viewBox", viewBox);
-  return new XMLSerializer().serializeToString(root);
-}
-
-function extractFirstLivePetalPathsSvg(svgText, pathCount, minSide) {
-  if (typeof DOMParser === "undefined" || typeof XMLSerializer === "undefined")
-    return stripLivePetalLabel(svgText);
-
-  const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
-  const root = doc.documentElement;
-  if (!root || root.tagName.toLowerCase() !== "svg")
-    return stripLivePetalLabel(svgText);
-
-  const paths = Array.from(root.querySelectorAll("path")).slice(0, pathCount);
-  if (!paths.length) return stripLivePetalLabel(svgText);
-
-  const serializer = new XMLSerializer();
-  const body = paths.map((node) => serializer.serializeToString(node)).join("");
-  const contentSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 110 110">${body}</svg>`;
-  const viewBox = measuredLiveViewBox(contentSvg, minSide);
-  if (!viewBox) return stripLivePetalLabel(svgText);
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}">${body}</svg>`;
+function livePetalIconImage(petalType, rarity = 0, variant = "live") {
+  return proceduralPetalImage(petalType, rarity) ||
+    getPetalTexture(getPetalIconPath(petalType, rarity, {live: true}), variant);
 }
 
 function bandageOverlayImage() {
-  const src = getPetalIconPath(petalBandageType);
-  if (!src) return null;
-
-  let entry = bandageOverlayImages.get(src);
-  if (entry) return entry.image;
-
-  const image = prepareSvgImage(src, "bandage-overlay", text => centerPetalArtSvg(extractBandageOverlaySvg(text)));
-  entry = { image };
-  bandageOverlayImages.set(src, entry);
-
-  return image;
+  return getPetalTexture(getPetalIconPath(petalBandageType), "bandage-overlay");
 }
 
 function antennaeOverlayImage() {
-  const src = getPetalIconPath(petalAntennaeType);
-  if (!src) return null;
-  return transformedPetalImage(src, svg => centerPetalArtSvg(stripLivePetalLabel(svg)), "antennae-overlay-centered");
+  return getPetalTexture(getPetalIconPath(petalAntennaeType), "centered");
 }
 
 function douliOverlayImage() {
-  const src = getPetalIconPath(petalDouliType);
-  if (!src) return null;
-  return transformedPetalImage(src, svg => centerPetalArtSvg(stripLivePetalLabel(svg)), "douli-overlay-centered");
+  return getPetalTexture(getPetalIconPath(petalDouliType), "centered");
 }
 
 function thirdEyeOverlayImage() {
-  const src = getPetalIconPath(petalThirdEyeType);
-  if (!src) return null;
-  return transformedPetalImage(src, svg => centerPetalArtSvg(stripLivePetalLabel(svg)), "third-eye-overlay-centered");
+  return getPetalTexture(getPetalIconPath(petalThirdEyeType), "centered");
 }
 
 
@@ -7549,12 +7688,16 @@ function drawFlowerFrame(snap, pos, radius) {
   const dead = (snap.flags & flagDead) !== 0;
   // 自身名字和等级已在界面显示，世界内只显示必要资源条。
   if (isOwner && dead) return;
-  const frame = getFlowerFrameLayout(radius, mobileUiScale(), isOwner);
+  const hasDetachment = (snap.pallid?.detachment ?? 0) > 0 ||
+    (snap.pallid?.lockSeconds ?? 0) > 0 || Math.abs(snap.pallid?.deferredDelta ?? 0) > 0;
+  const frame = getFlowerFrameLayout(radius, mobileUiScale(), isOwner, { hasMana, hasDetachment });
   const frameScale = mobileUiScale();
-  const manaHeight = hasMana
-    ? Math.max(2.25 * frameScale, frame.barHeight * 0.58)
-    : 0;
-  const manaGap = hasMana ? Math.max(1, 1.25 * frameScale) : 0;
+  const resources = playerHud.smooth(
+    `flower-frame:${snap.entityId}`,
+    { mana, detachment: snap.pallid?.detachment, deferredDelta: snap.pallid?.deferredDelta },
+    state.entities.get(snap.entityId) || snap,
+    currentRenderTimeSeconds * 1000,
+  );
   const x = pos.x - frame.width / 2;
   const y = pos.y + frame.barY;
   if (!isOwner && snap.name) {
@@ -7565,28 +7708,35 @@ function drawFlowerFrame(snap, pos, radius) {
     const maxWidth = Math.max(frame.width, frame.nameSize * 7);
     const measured = ctx.measureText(snap.name).width;
     if (measured > maxWidth) nameSize *= maxWidth / measured;
-    drawOutlinedText(snap.name, x, y - manaHeight - manaGap - labelGap, {
+    drawOutlinedText(snap.name, x, pos.y + frame.top - labelGap, {
       font: `800 ${nameSize}px ${UI_FONT_FAMILY}`,
       fill: playerNameColor(snap, "#f7f7f7"), lineWidth: Math.max(1, nameSize * 0.25),
       align: "left", baseline: "bottom",
     });
   }
   if (hasMana) {
-    const manaMotion = playerHud.smooth(
-      `flower-frame:${snap.entityId}`,
-      { mana },
-      state.entities.get(snap.entityId) || snap,
-      currentRenderTimeSeconds * 1000,
-    );
     drawCapsuleBar(
-      x,
-      y - manaHeight - manaGap,
-      frame.width,
-      manaHeight,
-      manaMotion.mana,
+      pos.x - frame.manaWidth / 2,
+      pos.y + frame.top,
+      frame.manaWidth,
+      frame.manaHeight,
+      resources.mana,
       "#55d9ee",
-      Math.max(0.65, manaHeight * 0.22),
+      Math.max(0.8, frame.manaHeight * 0.22),
     );
+  }
+  if (hasDetachment) {
+    const width = frame.detachmentWidth;
+    const left = pos.x - width / 2;
+    const top = pos.y + frame.detachmentY;
+    const border = Math.max(0.8, frame.detachmentHeight * 0.22);
+    drawCapsuleBar(left, top, width, frame.detachmentHeight, resources.detachment, "#f3f3f3", border);
+    if (snap.pallid.lockSeconds > 0 && Math.abs(resources.deferredDelta) > 0.00001) {
+      const start = left + width * resources.detachment;
+      const end = left + width * detachmentBarEndpoint(resources.detachment + resources.deferredDelta);
+      drawCapsuleBar(Math.min(start, end), top, Math.abs(end - start), frame.detachmentHeight,
+        1, "#929292", border);
+    }
   }
   drawTrackedHealthBar(snap, x, y, frame.width, frame.barHeight, hp, healthBarColor(snap),
     Math.max(0.8, frame.barHeight * 0.26));
@@ -7648,6 +7798,10 @@ function drawPulseArcs(snap, pos, radius) {
 function drawMobFrame(snap, pos, radius) {
   if(isLeechBodySnapshot(snap))return;
   if (entityVisualOnlyRenderDepth > 0) return;
+  if (deferMobFrame) {
+    deferMobFrame(snap, pos, radius);
+    return;
+  }
   drawPulseArcs(snap, pos, radius);
   if (radius < entityNameMinScreenRadius) return;
   if (shouldSkipMobFrame(snap, radius)) return;
@@ -8067,7 +8221,7 @@ function drawActorPortrait(entity, position, radius, owner = false) {
   if (snap.entityType === playerFlowerType) {
     drawPlayerFlower(snap, position, radius,
       (snap.flags & flagDead) !== 0 ? (entity.deathAngle ?? entity.renderAngle ?? snap.angle) : (entity.renderAngle ?? snap.angle),
-      owner, true);
+      owner, true, entityDetachmentVisualValue(entity));
     return;
   }
   ctx.save();
@@ -8089,7 +8243,6 @@ function minimapLayout(mode = state.minimapMode) {
 }
 
 // 小地图下显示本地化地图名；没有译名时格式化资源名。
-const minimapCardRadiusPx = 5;
 const minimapCardBorderPx = 3;
 const minimapLabelFontPx = 13;
 const minimapLabelGapPx = 3;
@@ -8112,16 +8265,16 @@ function minimapAreaLabel() {
 }
 
 function drawMinimapCard(layout, scale) {
-  const radius = minimapCardRadiusPx * scale;
+  const radius = layout.size * 0.5;
   const border = minimapCardBorderPx * scale;
   ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
   ctx.beginPath();
-  ctx.roundRect(
-    layout.x - border,
-    layout.y - border,
-    layout.size + border * 2,
-    layout.size + border * 2,
+  ctx.arc(
+    layout.x + radius,
+    layout.y + radius,
     radius + border,
+    0,
+    Math.PI * 2,
   );
   ctx.fill();
 }
@@ -8199,12 +8352,12 @@ function drawMinimapLayer(map, { layout, bounds, detail }) {
   drawMinimapCard(layout, s);
   drawMinimapLabel(layout, s);
   ctx.beginPath();
-  ctx.roundRect(
-    layout.x,
-    layout.y,
-    layout.size,
-    layout.size,
-    minimapCardRadiusPx * s,
+  ctx.arc(
+    layout.x + layout.size * 0.5,
+    layout.y + layout.size * 0.5,
+    layout.size * 0.5,
+    0,
+    Math.PI * 2,
   );
   ctx.clip();
   ctx.fillStyle = colorfulMinimapEnabled()
@@ -8384,13 +8537,11 @@ function eventCanvasPoint(event) {
 
 function isMinimapPoint(point) {
   const rect = minimapHitRect;
-  return (
-    !!rect &&
-    point.x >= rect.x &&
-    point.x <= rect.x + rect.size &&
-    point.y >= rect.y &&
-    point.y <= rect.y + rect.size
-  );
+  if (!rect) return false;
+  const radius = rect.size * 0.5;
+  const dx = point.x - rect.x - radius;
+  const dy = point.y - rect.y - radius;
+  return dx * dx + dy * dy <= radius * radius;
 }
 
 function isEntityInRenderView(entity, scale) {
@@ -8414,7 +8565,41 @@ function isEntityInRenderView(entity, scale) {
   );
 }
 
+const batchedAggregates = new Set();
+
+function drawVisibleAggregates(passes) {
+  batchedAggregates.clear();
+  const nodes = [], links = [];
+  for (const pass of [passes.ground, passes.underlay, passes.world, passes.petals, passes.overlays]) {
+    for (const entity of pass) {
+      const snap = entity.snapshot;
+      if (entity.dying || !snap) continue;
+      if (snap.entityType === chainEntityType) {
+        const edge = parsePallidNetworkSnapshot(snap.name);
+        if (!edge) continue;
+        const a = state.entities.get(edge.aId), b = state.entities.get(edge.bId);
+        if (a?.snapshot?.entityGeneration !== edge.aGenerationKey ||
+            b?.snapshot?.entityGeneration !== edge.bGenerationKey) continue;
+        links.push({ a: worldToScreen(a.renderPos || a.snapshot.pos),
+          b: worldToScreen(b.renderPos || b.snapshot.pos), width: worldLengthToScreen(edge.width) });
+      } else if (snap.pallid?.phase === 2 && isMobHitboxSnap(snap)) {
+        const radius = worldLengthToScreen(Number.isFinite(entity.renderRadius) ? entity.renderRadius : snap.radius);
+        nodes.push({ pos: worldToScreen(entity.renderPos || snap.pos),
+          radius: Math.max(0, radius * frameEntityAppearance(entity).scale) });
+      } else continue;
+      batchedAggregates.add(entity);
+    }
+  }
+  drawAggregateNetwork(ctx, nodes, links, Math.max(1, worldLengthToScreen(2.5)));
+}
+
 function drawEntityWithHallucinationGhosts(entity, hallucinationOwner) {
+  if (batchedAggregates.has(entity)) {
+    const snap = entity.snapshot;
+    if (snap.entityType !== chainEntityType)
+      drawMobFrame(snap, worldToScreen(entity.renderPos || snap.pos), worldLengthToScreen(snap.radius));
+    return;
+  }
   if (hallucinationOwner)
     drawEntityHallucinationGhosts(entity, hallucinationOwner);
   drawEntity(entity);
@@ -8606,6 +8791,50 @@ function drawBloodSacrificeVisionDarkness() {
   ctx.restore();
 }
 
+function detachmentPlaneOf(snap) {
+  return 0;
+}
+
+function detachmentOwnerAnchor(plane) {
+  if (detachmentAnchorCacheFrame !== currentRenderFrameId) {
+    detachmentAnchorCacheFrame = currentRenderFrameId;
+    detachmentAnchorCache = new Map();
+  }
+  if (detachmentAnchorCache.has(plane)) return detachmentAnchorCache.get(plane);
+  const owner = state.entities.get(state.ownerEntityId);
+  const snap = owner?.snapshot;
+  const position = owner?.renderPos || snap?.pos;
+  const anchor = detachmentVisualAnchor(detachmentField, position, snap?.radius,
+    displayedEntityDetachment(owner), plane);
+  detachmentAnchorCache.set(plane, anchor);
+  return anchor;
+}
+
+function environmentVisualValue(position) {
+  const local = detachmentField.isReady() ? detachmentField.sampleVisual(position.x, position.y) : 0;
+  return (local + detachmentOwnerAnchor(0)) / 2;
+}
+
+function entityDetachmentVisualValue(entity, position = null) {
+  const snap = entity?.snapshot;
+  const raw = displayedEntityDetachment(entity);
+  const owner = state.entities.get(state.ownerEntityId);
+  const ownerPosition = owner?.renderPos || owner?.snapshot?.pos;
+  const entityPosition = position || entity?.renderPos || snap?.pos;
+  const plane = detachmentPlaneOf(snap);
+  return detachmentEntityVisualValue(detachmentField, {
+    position: entityPosition,
+    observerPosition: ownerPosition,
+    ownerAnchor: detachmentOwnerAnchor(plane),
+    entityDetachment: raw,
+    plane,
+  }).value;
+}
+
+function displayedEntityDetachment(entity) {
+  return sampleDetachmentTransition(entity, currentRenderTimeSeconds, entity?.snapshot?.pallid?.detachment);
+}
+
 function estimatedServerTick(
   now = performance.now(),
   fixedDtSeconds = state.serverTickInterval || serverFixedDt,
@@ -8679,22 +8908,25 @@ function isLightFlower(entity) {
 }
 
 function ensureDiurnalMask() {
-  const width = Math.max(1, Math.round(state.canvasWidth * state.dpr));
-  const height = Math.max(1, Math.round(state.canvasHeight * state.dpr));
-  if (!diurnalMaskCanvas) {
-    diurnalMaskCanvas = document.createElement("canvas");
-    diurnalMaskContext = diurnalMaskCanvas.getContext("2d");
+  const dpr = renderProfile.mobile ? Math.min(1,state.dpr) : state.dpr;
+  const width = Math.max(1, Math.floor(state.canvasWidth * dpr));
+  const height = Math.max(1, Math.floor(state.canvasHeight * dpr));
+  if (diurnalMaskCanvas?.width !== width || diurnalMaskCanvas.height !== height) {
+    sceneRasterBudget.remove(diurnalBudgetKey);
+    if(!sceneRasterBudget.store(diurnalBudgetKey,width*height*8,()=>{
+      releaseCanvas(diurnalMaskCanvas);releaseCanvas(diurnalLightCanvas);
+      diurnalMaskCanvas=diurnalLightCanvas=diurnalMaskContext=diurnalLightContext=null;
+    }))return null;
+    sceneRasterBudget.touch(diurnalBudgetKey);
+    diurnalMaskCanvas=createCanvasSurface(width,height);
+    diurnalLightCanvas=createCanvasSurface(width,height);
+    diurnalMaskContext=diurnalMaskCanvas?.getContext('2d');
+    diurnalLightContext=diurnalLightCanvas?.getContext('2d');
+    if(!diurnalMaskContext||!diurnalLightContext){sceneRasterBudget.remove(diurnalBudgetKey);return null;}
   }
-  if (!diurnalLightCanvas) {
-    diurnalLightCanvas = document.createElement("canvas");
-    diurnalLightContext = diurnalLightCanvas.getContext("2d");
-  }
-  if (!diurnalMaskContext || !diurnalLightContext) return null;
-  if (diurnalMaskCanvas.width !== width) diurnalMaskCanvas.width = width;
-  if (diurnalMaskCanvas.height !== height) diurnalMaskCanvas.height = height;
-  if (diurnalLightCanvas.width !== width) diurnalLightCanvas.width = width;
-  if (diurnalLightCanvas.height !== height) diurnalLightCanvas.height = height;
+  sceneRasterBudget.touch(diurnalBudgetKey);
   return {
+    dpr,
     canvas: diurnalMaskCanvas,
     context: diurnalMaskContext,
     lightCanvas: diurnalLightCanvas,
@@ -8859,7 +9091,7 @@ function drawDiurnalLighting(now = performance.now()) {
     lightContext.restore();
 
     maskContext.save();
-    maskContext.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+    maskContext.setTransform(mask.dpr, 0, 0, mask.dpr, 0, 0);
     maskContext.filter = "none";
     maskContext.globalAlpha = 1;
     maskContext.globalCompositeOperation = "source-over";
@@ -8870,7 +9102,7 @@ function drawDiurnalLighting(now = performance.now()) {
     maskContext.restore();
 
     lightContext.save();
-    lightContext.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+    lightContext.setTransform(mask.dpr, 0, 0, mask.dpr, 0, 0);
     drawMobLightMask(lightContext, darknessAlpha, now);
     lightContext.restore();
 
@@ -8896,7 +9128,7 @@ function drawDiurnalLighting(now = performance.now()) {
       state.canvasHeight,
     );
     ctx.restore();
-  }
+  } else sceneRasterBudget.remove(diurnalBudgetKey);
 
   if (duskAlpha > 0.001) {
     ctx.save();
@@ -8991,6 +9223,7 @@ function paintDeathPortrait(now) {
   });
 }
 export function drawScene(now = performance.now()) {
+  if (!ctx || ctx.isContextLost?.()) return;
   if (sceneOccluded()) { paintDeathPortrait(now); return; }
   if (lastSceneFrame === now) return;
   lastSceneFrame=now;
@@ -9011,6 +9244,7 @@ export function drawScene(now = performance.now()) {
     return;
   }
   currentRenderTimeSeconds = now / 1000;
+  updateOwnerSlotMotionVisuals();
   const portraitOwner = state.entities.get(state.ownerEntityId);
   livingPortraitFrame = portraitOwner && !(portraitOwner.snapshot.flags & flagDead) ? {
     snapshot: { entityId: portraitOwner.snapshot.entityId, entityType: portraitOwner.snapshot.entityType,
@@ -9056,6 +9290,7 @@ export function drawScene(now = performance.now()) {
     if (owner?.renderPos) drawMovementGuide(ctx, worldToScreen(owner.renderPos), state.mouse, worldLengthToScreen(owner.snapshot.radius));
   }
 
+  drawVisibleAggregates(passes);
   drawEntityPass(passes.ground, hallucinationOwner);
   drawTombRemnants(ctx, worldToScreen, worldLengthToScreen, state.entities, presentationScene, currentRenderTimeSeconds);
   drawEntityPass(passes.underlay, hallucinationOwner);
@@ -9409,8 +9644,13 @@ function tick(now) {
   state.lastFrameTime = now;
   if (dt > 0) {
     const instantFps = 1 / Math.max(elapsed, 0.001);
-    state.fps =
-      state.fps <= 0 ? instantFps : state.fps + (instantFps - state.fps) * 0.08;
+    const previousFps = state.fps;
+    state.fps = previousFps <= 0 ? instantFps : previousFps + (instantFps - previousFps) * 0.08;
+    // Hysteresis keeps panel timing stable around 30 fps.
+    if (state.fps < 30 && (previousFps >= 30 || previousFps <= 0))
+      document.body.classList.add("low-fps");
+    else if (state.fps >= 36 && previousFps < 36)
+      document.body.classList.remove("low-fps");
   }
   flushPendingSnapshot();
   syncMobileEquipment();
@@ -9488,14 +9728,28 @@ initBindingContext(inputCtx);
 
 // 关闭最上层窗口；无窗口可关时打开设置。
 function closeTopPanel() {
-  if (state.chatOpen) return closeChat();
-  if (state.backpackOpen) return toggleBackpack(false);
-  if (state.craftOpen) return toggleCraft(false);
-  if (state.talentOpen) return toggleTalent(false);
-  if (state.codexOpen) return toggleCodex(false);
-  if (state.settingsOpen) return toggleSettings(false);
+  if (ui.panelManager.closeTop()) return;
   return toggleSettings(true);
 }
+
+ui.panelManager.registerDismissable({id: 'chat', root: document.getElementById('chatPanel'), isOpen: () => state.chatOpen, dismiss: closeChat, priority: 40});
+ui.panelManager.registerDismissable({id: 'codex', root: document.getElementById('codexPanel'), group: 'main', isOpen: () => state.codexOpen, dismiss: () => toggleCodex(false)});
+ui.panelManager.registerDismissable({id: 'slider', root: sliderPanel, isOpen: () => !!state.slider, dismiss: closeSliderPanel, priority: 60});
+ui.panelManager.registerDismissable({id: 'email', root: emailBindingPanel, isOpen: isEmailBindingPanelOpen, dismiss: cancelEmailBinding,
+  priority: 100});
+ui.panelManager.registerDismissable({id: 'codex-detail', root: () => document.getElementById('codexDetail'),
+  isOpen: () => document.getElementById('codexDetail')?.getAttribute('aria-hidden') === 'false', dismiss: hideCodexDetail});
+ui.panelManager.registerDismissable({id: 'petal-tooltip', root: () => document.getElementById('petalInfoTooltip'),
+  isOpen: () => document.getElementById('petalInfoTooltip')?.getAttribute('aria-hidden') === 'false', dismiss: hidePetalInfoTooltip});
+ui.panelManager.registerDismissable({id: 'talent-tooltip', root: () => document.getElementById('talentTooltip'),
+  isOpen: () => document.getElementById('talentTooltip')?.getAttribute('aria-hidden') === 'false',
+  dismiss: () => talentTreeUi?.hideTooltip()});
+ui.panelManager.registerDismissable({id: 'death', root: deathOverlay, isOpen: () => isOwnerDead() && !state.deathOverlayClosed,
+  dismiss: closeDeathOverlay, priority: -1});
+ui.panelManager.registerDismissable({id: 'slot-menu', root: () => document.querySelector('.mobile-slot-menu'), isOpen: () => !!ui.mobileControls?.isSlotMenuOpen(),
+  dismiss: () => ui.mobileControls?.closeSlotActions(), priority: 70});
+ui.panelManager.registerDismissable({id: 'dev-debug', root: () => document.querySelector('.dev-debug'),
+  isOpen: () => !!devDebugUi?.isOpen(), dismiss: () => devDebugUi.dismiss(), priority: 1000});
 
 function setupEvents() {
   const exitButton = document.getElementById('returnMenuBtn');
@@ -9586,9 +9840,9 @@ function setupEvents() {
     onLayoutChange: () => { slotSwapMotion.cancelAll({ notify: true }); syncUiLayout(); },
     isUiTarget,
     movementSurface: canvas,
-    onAction: (action, phase) => executeBinding(mobileActionBindings, "touch", action, phase, {
-      typing: isTyping(), now: performance.now(),
-    }),
+    onAction: (action, phase) => {
+      executeBinding(mobileActionBindings, "touch", action, phase, {typing: isTyping(), now: performance.now()});
+    },
     onSurfaceTap: event => {
       if (!isMinimapPoint(eventCanvasPoint(event))) return false;
       toggleMinimapMode(); return true;
@@ -9649,9 +9903,6 @@ function setupEvents() {
   }
 
   window.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && state.accountOpen) {
-      event.preventDefault(); if (!accountUi.back()) accountUi.panel.setOpen(false); return;
-    }
     if (state.devDebugOpen) {
       if (event.key === "F1") { event.preventDefault(); devDebugUi?.focusConsole(); }
       return;
@@ -9667,7 +9918,7 @@ function setupEvents() {
     // 文本输入期间仅允许 whileTyping 命令。
     const executed = executeBinding(bindings, "keyboard", inputKeyCandidates(event), "down", {
       repeat: event.repeat,
-      typing: isTyping(),
+      typing: isTyping() || state.roomConfigOpen,
       now: event.timeStamp,
     });
     if (executed > 0) {
@@ -9826,6 +10077,7 @@ function scheduleBackgroundAssetWarmup() {
   return assetsPreloadPromise;
 }
 await initI18n(state.locale);
+installUiTextures(document.documentElement);
 state.locale = getLocale();
 applyDocumentTranslations();
 setAuthUiMode(AuthUiMode.Login);

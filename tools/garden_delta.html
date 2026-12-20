@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FBT · 花园环游</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#122b26;color:#f7f9e9;font:15px system-ui,sans-serif;display:grid;place-items:center;min-height:100dvh}
+main{width:min(96vw,calc((100dvh - 134px)*1.636),1540px);min-width:min(94vw,800px);padding:12px 0}
+header,footer,nav,.buttons{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header{padding:0 0 12px;justify-content:space-between}
+h1{margin:0;font-size:21px;letter-spacing:.06em}b{font:bold 18px system-ui;color:#b4e67d;letter-spacing:.1em;margin-right:10px}
+section{overflow:hidden;border-radius:16px;position:relative;background:#193e35}
+canvas{display:block;width:100%;aspect-ratio:36/22;touch-action:none;cursor:crosshair}
+footer{padding-top:10px;justify-content:space-between;color:#b4cec2;font-size:13px}
+button{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;background:#20433a;color:#eff7df;border-radius:9px;padding:8px 12px;font:600 14px system-ui;cursor:pointer}
+button:hover{background:#38614b}button[aria-pressed=true]{background:#d4efae;color:#15382b}
+i{background:var(--c);height:10px;width:10px;border-radius:50%}
+output{font-weight:600;font-size:14px;color:#f7ffdc;font-variant-numeric:tabular-nums}
+.buttons button{min-width:35px;padding:6px 10px}
+@media(max-width:850px){header,footer{justify-content:center}button{font-size:12px;padding:7px}footer{font-size:11px}h1{font-size:17px}}
+</style>
+<main>
+<header><h1><b>FBT</b>花园环游</h1><nav></nav></header>
+<section><canvas width="1584" height="968" aria-label="花园、草甸、蜂巢、秋林、湿地的连通地图"></canvas></section>
+<footer><output>正在加载地图…</output><div>WASD / 方向键移动　按住跟随　滚轮缩放　空格全景</div><div class="buttons"><button id="minus" aria-label="缩小">−</button><button id="plus" aria-label="放大">＋</button><button id="lines">碰撞线</button></div></footer>
+</main>
+<script>
+/*WATER*/
+/*DATA*/
+const c=document.querySelector("canvas"),ctx=c.getContext("2d"),W=input.width,H=input.height;
+const T=96,R=16,worldW=W*T,worldH=H*T;
+const layers=input.layers.map(l=>({...l,tiles:l.data}));
+const map={...input,tileWidth:T,tileHeight:T,renderLayers:layers,waterTiles:buildWaterTiles([{ref:{firstgid:1},tileset:ts}])};
+const label=document.querySelector("output"),nav=document.querySelector("nav"),keys=new Set();
+const canvas=document.createElement("canvas");canvas.width=worldW;canvas.height=worldH;
+const bg=canvas.getContext("2d"),shapes=[],cells=Array.from({length:W*H},()=>[]);
+const points=[
+ ["全景",14,8.5,""],["花园",6.5,12,"#21ad67"],["草甸",14.6,8,"#9ad86d"],
+ ["蜂巢",5.8,7.65,"#ffd355"],["秋林",31.4,6.8,"#e99942"],["荷叶",27.5,14.5,"#70bf54"],
+ ["河桥",17.4,5.5,"#57ccec"],["高地",8.5,12,"#c6e58c"],["分界",10.5,5.65,""]
+];
+const hint=document.querySelector("footer div"),instructions=hint.textContent;
+const themeNames={meadow:"草甸",garden:"花园",apiary:"蜂巢",autumn:"秋林",moss:"湿地"};
+let grid=false,hover=null;
+const types={shallow_water:["浅水",.85,.8],water:["水中",.65,.6],bridge:["桥面",1,1],lily:["睡莲叶面",1,1],land:["陆地",1,1]};
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+let x=0,y=0,vx=0,vy=0,zoom=1,targetZoom=1,aim=null,showWalls=false,last=0,cam={x:0,y:0,z:1};
+function build(imgs){
+ for(const l of layers)l.data.forEach((id,i)=>{
+  if(!id)return;
+  const a=i%W*T,b=Math.floor(i/W)*T,t=ts.tiles[id-1];
+  bg.drawImage(imgs[id-1],a,b,T,T);
+  const p=Object.fromEntries(t.properties.map(v=>[v.name,v.value])),regions=[];
+  for(const o of t.objectgroup?.objects||[]){
+   const pts=(o.polygon||o.polyline).map(q=>[a+q.x*T/256,b+q.y*T/256]);
+   const shape=new Path2D("M"+pts.join("L")+(o.polygon?"Z":""));
+   if(o.name==="surface"){regions.push(shape);continue}
+   shapes.push(shape);
+   for(let j=0;j<pts.length-(o.polygon?0:1);j++){
+    const [ax,ay]=pts[j],[bx,by]=pts[(j+1)%pts.length],ex=bx-ax,ey=by-ay;
+    if(ex||ey)cells[i].push({ax,ay,ex,ey});
+   }
+  }
+  if(p.surface)cells[i].surfaces=[{p,regions},...(cells[i].surfaces||[])];
+ });
+}
+function sample(px,py){
+ const i=Math.floor(py/T)*W+Math.floor(px/T);
+ for(const {p,regions} of cells[i]?.surfaces||[])
+  if(!regions.length||regions.some(r=>bg.isPointInPath(r,px,py)))return p;
+ return {surface:"land"}
+}
+function move(dt){
+ const p=sample(x,y),[,speed,acc]=types[p.surface];
+ const held=(a,b)=>Number(keys.has(a)||keys.has(b));
+ let dx=held('KeyD','ArrowRight')-held('KeyA','ArrowLeft'),dy=held('KeyS','ArrowDown')-held('KeyW','ArrowUp');
+ if(aim){dx=(aim.x-cam.x-x*cam.z)/24;dy=(aim.y-cam.y-y*cam.z)/24}
+ const scale=336*speed/Math.max(1,Math.hypot(dx,dy)),ax=dx*scale-vx,ay=dy*scale-vy;
+ const f=Math.min(1,dt*1600*acc/Math.max(.001,Math.hypot(ax,ay)));vx+=ax*f;vy+=ay*f;
+ x=clamp(x+dt*(vx+(p.current_x||0)*T/512),R,worldW-R);
+ y=clamp(y+dt*(vy+(p.current_y||0)*T/512),R,worldH-R);
+ const col=Math.floor(x/T),row=Math.floor(y/T);
+ for(let pass=0;pass<3;pass++)for(let j=Math.max(0,row-1);j<=Math.min(H-1,row+1);j++)
+ for(let i=Math.max(0,col-1);i<=Math.min(W-1,col+1);i++)for(const {ax,ay,ex,ey} of cells[j*W+i]){
+  const u=clamp(((x-ax)*ex+(y-ay)*ey)/(ex*ex+ey*ey),0,1);
+  const a=ax+ex*u,b=ay+ey*u,d=Math.hypot(x-a,y-b);
+  if(d>0&&d<R){x=a+(x-a)*R/d;y=b+(y-b)*R/d}
+ }
+}
+function mark(index){[...nav.children].forEach((b,i)=>b.setAttribute("aria-pressed",String(i===index)))}
+function jump(i){
+ if(!Number.isInteger(i)||!points[i])i=0;
+ grid=i===points.length-1;hover=null;
+ hint.textContent=instructions;
+ const [,a,b]=points[i];if(i||!last){x=a*T;y=b*T}
+ aim=null;vx=vy=0;targetZoom=grid?3.6:i?2.45:1;mark(i);
+}
+points.forEach(([name,,,color],i)=>{
+ const btn=document.createElement("button");
+ if(color){const dot=document.createElement("i");dot.style.setProperty("--c",color);btn.append(dot)}
+ btn.append(name);btn.onclick=()=>jump(i);nav.append(btn);
+});
+function change(z){targetZoom=clamp(targetZoom*z,1,4);if(!grid)mark(targetZoom===1?0:-1)}
+document.querySelector("#plus").onclick=()=>change(1.42);
+document.querySelector("#minus").onclick=()=>change(1/1.42);
+document.querySelector("#lines").onclick=e=>e.target.setAttribute("aria-pressed",String(showWalls=!showWalls));
+onkeydown=e=>{if(e.code==="Space"){e.preventDefault();jump(0)}if(e.key.startsWith("Arrow"))e.preventDefault();keys.add(e.code)};
+onkeyup=e=>keys.delete(e.code);onblur=()=>{keys.clear();aim=null};
+function point(e){const r=c.getBoundingClientRect();aim={x:(e.clientX-r.left)*c.width/r.width,y:(e.clientY-r.top)*c.height/r.height}}
+c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);point(e)};
+c.onpointermove=e=>{
+ if(aim)point(e);
+ if(grid){
+  const r=c.getBoundingClientRect();
+  hover=[(e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height];
+ }
+};c.onlostpointercapture=()=>aim=null;
+function drawBoundaries(a,b,z){
+ const col=clamp(hover?Math.floor((hover[0]-a)/z/T):Math.floor(x/T),0,W-1);
+ const row=clamp(hover?Math.floor((hover[1]-b)/z/T):Math.floor(y/T)-1,0,H-1);
+ const cell=boundaries[row*W+col];
+ const info='格 ('+col+', '+row+')　'+cell.zones.map(([key,m])=>themeNames[key]+' '+m).join(' → ')+'　墙体 '+cell.wall+'　｜　移入格子查看';
+ if(hint.textContent!==info)hint.textContent=info;
+ ctx.save();ctx.beginPath();
+ for(let i=1;i<W;i++){ctx.moveTo(i*T,0);ctx.lineTo(i*T,worldH)}
+ for(let i=1;i<H;i++){ctx.moveTo(0,i*T);ctx.lineTo(worldW,i*T)}
+ ctx.lineWidth=1/z;ctx.strokeStyle="#153a2944";ctx.stroke();
+ ctx.strokeStyle="#fff";ctx.lineWidth=3/z;ctx.strokeRect(col*T,row*T,T,T);
+ if(zoom>1.8){
+  ctx.font="bold 16px system-ui";ctx.textAlign="center";ctx.textBaseline="middle";
+  for(let i=0;i<4;i++){
+   const u=(col+(i%2))*T,v=(row+(i>>1))*T;
+   disk(u,v,12,"#193e35","#fff",1.5);
+   ctx.fillStyle="#fff";ctx.fillText(1<<i,u,v);
+  }
+ }
+ ctx.restore();
+}
+c.onwheel=e=>{e.preventDefault();change(e.deltaY<0?1.18:1/1.18)};
+function disk(x,y,r,color,stroke,width){
+ ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();
+ if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke()}
+}
+function frame(now){
+ const dt=Math.min(.05,(now-last)/1000);last=now;
+ for(let j=0;j<3;j++)move(dt/3);
+ zoom+=(targetZoom-zoom)*(1-Math.exp(-dt*10));
+ const z=zoom*c.width/worldW;
+ const a=clamp(c.width/2-x*z,c.width-worldW*z,0),b=clamp(c.height/2-y*z,c.height-worldH*z,0);
+ cam={x:a,y:b,z};
+ ctx.drawImage(canvas,a,b,worldW*z,worldH*z);
+ drawWater(ctx,map,cam,z,c.width,c.height,now,{x,y,radius:R});
+ ctx.save();ctx.translate(a,b);ctx.scale(z,z);
+ if(grid)drawBoundaries(a,b,z);
+ if(showWalls){ctx.strokeStyle="#fffce5";ctx.lineWidth=2.5/z;for(const p of shapes)ctx.stroke(p)}
+ ctx.translate(x,y);
+ for(let j=0;j<5;j++){let angle=now*.0017+j*Math.PI*.4;disk(Math.cos(angle)*37,Math.sin(angle)*37,8,"#fff","#dcdcdc",2)}
+ disk(0,0,R,"#ffe763","#c49b33",3);disk(-5,-4,2.5,"#343434");disk(5,-4,2.5,"#343434");
+ ctx.beginPath();ctx.arc(0,0,8,.52,2.62);ctx.strokeStyle="#343434";ctx.lineWidth=2;ctx.stroke();ctx.restore();
+ const p=sample(x,y),[name,speed]=types[p.landmark||p.surface];
+ const info=name+"　移速 "+Math.round(speed*100)+"%"+(p.current_y?"　有水流":"");
+ if(label.textContent!==info)label.textContent=info;
+ requestAnimationFrame(frame)
+}
+Promise.all(sources.map(async src=>{const img=new Image();img.src=src;await img.decode();return img})).then(images=>{
+ build(images);jump(+location.hash.slice(1)||0);zoom=targetZoom;requestAnimationFrame(frame);
+}).catch(e=>{label.textContent="加载失败 "+e.message;console.error(e)});
+</script></html>

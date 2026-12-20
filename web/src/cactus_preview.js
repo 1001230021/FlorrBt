@@ -1,10 +1,11 @@
-import { loadVisualImage, whenVisualReady } from './visual_assets.js';
 import { CACTUS_SVG } from './cactus_svg_data.js';
 import { drawProceduralCactus, cactusGeometry, cactusNativeGeometry, CACTUS_REFERENCE_WORLD_RADIUS } from './cactus_renderer.js';
 
 const canvas=document.querySelector('#comparison'),ctx=canvas.getContext('2d');
-const original=loadVisualImage('./assets/expansion/mobs/cactus.svg');
-if(!await whenVisualReady(original)) throw new Error('原生 Cactus SVG 加载失败');
+// This QA page deliberately compares the browser's original artwork to the game renderer.
+const original = new Image();
+original.src = './assets/expansion/mobs/cactus.svg';
+await original.decode();
 const referenceRadius=CACTUS_REFERENCE_WORLD_RADIUS, screenRadius=115;
 const sourceScale=screenRadius/cactusNativeGeometry.bodyRadius;
 function raw(context,x,y){const s=sourceScale;context.drawImage(original,x-55*s,y-55*s,110*s,110*s);}

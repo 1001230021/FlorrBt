@@ -9,8 +9,9 @@ import {
 } from "./client_config.js";
 
 const settingsKey = referenceClient ? "florrbt.reference.settings" : "florrbt.web.settings";
-const settingsVersion = 15;
+const settingsVersion = 16;
 const dandelionRightFacingConfigVersion = 7;
+const dandelionTextureAngleConfigVersion = 16;
 const loginMapViewDefaultsVersion = 10;
 const titanHalfScaleConfigVersion = 14;
 const {
@@ -156,6 +157,9 @@ export function loadClientSettings() {
       dandeBaseScale: defaultClientConfig.dandeBaseScale,
       dandeBaseAngle: defaultClientConfig.dandeBaseAngle,
     };
+  } else if ((saved.version || 0) < dandelionTextureAngleConfigVersion &&
+             state.clientConfig.dandeMissileAngle === -0.92) {
+    state.clientConfig.dandeMissileAngle = defaultClientConfig.dandeMissileAngle;
   }
 }
 

@@ -49,11 +49,15 @@ const controller = readFileSync(new URL("../src/Server/Game/controllers/player_c
 assert.match(controller, /SetAttacking\(\*op.is_attacking\)/);
 assert.match(controller, /SetDefending\(\*op.is_defending\)/);
 assert.doesNotMatch(controller, /IsAttacking\(\).*SetDefending\(false\)/);
-const petals = readFileSync(new URL("../src/Server/Game/entities/petals/petals_behavior.h", import.meta.url), "utf8");
-const bubble = petals.slice(petals.indexOf("class CBubbleBehavior"), petals.indexOf("inline float SignedAngleBetween"));
+const behavior = file => readFileSync(new URL(`../src/Server/Game/entities/petals/behaviors/${file}`, import.meta.url), "utf8");
+const bubble = behavior("bubble.h");
 assert.match(bubble, /flower->m_defending && owner->m_lifetime >= BubbleReload\(rarity\)/);
 assert.match(bubble, /if \(moon\) moon->m_vel \+=/);
-const pheromone = petals.slice(petals.indexOf("class CEouPheromoneBehavior"), petals.indexOf("class CWaxBehavior"));
+const thrown = behavior("thrown.cpp");
+const start = thrown.indexOf("CEouPheromoneBehavior::");
+const end = thrown.indexOf("CWaxBehavior::", start);
+assert.ok(start >= 0 && end > start, "Missing pheromone implementation");
+const pheromone = thrown.slice(start, end);
 assert.match(pheromone, /const bool defend = !flower->m_attacking && flower->m_defending/,
   "EOU still selects one throw action instead of running both");
 console.log("PASS Bubble attack+defense wire flags, keyboard/toggle/touch release, debug isolation and bounded packet rate");

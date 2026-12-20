@@ -2,6 +2,7 @@
 #include "../../Shared/inventory.h"
 #include "../../Shared/economy.h"
 #include "../../Shared/account_identity.h"
+#include "character_state.h"
 #include "../../Shared/petal_type.h"
 #include "../../Shared/rarity.h"
 #include "../../Shared/talent_type.h"
@@ -83,6 +84,9 @@ struct SPlayerAccount
     SAccountEconomyState economy;
     std::string account_id;
     std::vector<SLinkedIdentity> linked_identities;
+    // One character per login account. Gameplay progress remains in the legacy columns above.
+    SCharacterState character;
+    SCharacterRewardState server_rewards;
 };
 
 using SAccountSnapshot = std::vector<std::shared_ptr<const SPlayerAccount>>;
@@ -96,7 +100,8 @@ inline bool operator==(const SPlayerAccount& lhs, const SPlayerAccount& rhs)
            lhs.secondary_slots == rhs.secondary_slots && lhs.extra_json == rhs.extra_json &&
            lhs.talent_points == rhs.talent_points && lhs.talents == rhs.talents && lhs.codex == rhs.codex &&
            lhs.unique_petals == rhs.unique_petals && lhs.recovery_credentials == rhs.recovery_credentials && lhs.economy == rhs.economy &&
-           lhs.account_id == rhs.account_id && lhs.linked_identities == rhs.linked_identities;
+           lhs.account_id == rhs.account_id && lhs.linked_identities == rhs.linked_identities &&
+           lhs.character == rhs.character && lhs.server_rewards == rhs.server_rewards;
 }
 inline bool operator!=(const SPlayerAccount& lhs, const SPlayerAccount& rhs) { return !(lhs == rhs); }
 
@@ -154,6 +159,8 @@ struct SAccountAuthWork
     std::string stored_password_hash;
     std::string device_id;
     std::string recovery_token;
+    // Transient registration proof; never copied into SPlayerAccount.
+    std::string invitation_code;
     SAccountRecoveryCredential recovery_credential;
     bool register_mode = false;
     bool recovery_mode = false;
@@ -169,6 +176,7 @@ struct SAccountAuthResult
     std::string observed_password_hash;
     std::string device_id;
     std::string recovery_token;
+    std::string invitation_code;
     SAccountRecoveryCredential recovery_credential;
     std::string error;
     bool register_mode = false;
@@ -194,8 +202,14 @@ class CAccountDataStore
     static bool ShutDown(std::string* error = nullptr);
     // 迁移工具可复制全部账号及代数，或替换全部账号；替换后需 Flush 等待落盘。
     static std::vector<SPlayerAccount> SnapshotAccounts();
+    static std::vector<std::string> SnapshotInvitations();
     static std::uint64_t SnapshotGeneration();
-    static bool ImportAccounts(std::vector<SPlayerAccount> accounts, std::string* error = nullptr);
+    // Omitted invitations preserve the current pool; migrations explicitly replace it.
+    static bool ImportAccounts(std::vector<SPlayerAccount> accounts, std::string* error = nullptr,
+                               const std::vector<std::string>* invitations = nullptr);
+    // Successful mutation queues a complete snapshot; wait for CurrentSaveFence before reporting success.
+    static bool GenerateInvitations(size_t count, std::vector<std::string>& codes, std::string* error = nullptr);
+    static bool ValidateInvitation(const std::string& code, std::string* error = nullptr);
     class CSaveBatch
     {
       public:
@@ -207,7 +221,7 @@ class CAccountDataStore
     static bool PrepareAuthentication(const std::string& name, const std::string& password, const std::string& email,
                                       const std::string& client_ip, bool register_mode, SAccountAuthWork& work,
                                       std::string* error = nullptr, const std::string& device_id = {},
-                                      const std::string& recovery_token = {});
+                                      const std::string& recovery_token = {}, const std::string& invitation_code = {});
     static bool PrepareAuthentication(const std::string& name, const std::string& password, bool register_mode,
                                       SAccountAuthWork& work, std::string* error = nullptr);
     static SAccountAuthResult ExecuteAuthentication(SAccountAuthWork work);
@@ -253,6 +267,14 @@ class CAccountDataStore
     static std::vector<SInventoryItem> GetSlots(const std::string& name);
     static std::vector<SInventoryItem> GetSecondarySlots(const std::string& name);
     static bool GetProgress(const std::string& name, int& level, std::int64_t& exp);
+    static bool GetCharacterId(const std::string& name, std::string& character_id);
+    static bool LoadCharacterLocation(const std::string& name, SCharacterLocation& location);
+    static bool SaveCharacterLocation(const std::string& name, const SCharacterLocation& location, std::string* error = nullptr);
+    // Assign immediately before granting and retain the sequence with the world reward until its save fence commits.
+    // This server-only stream never consumes a client economy request ID. An evicted receipt cannot execute again.
+    static bool GetNextRewardSequence(const std::string& name, std::uint64_t& sequence);
+    static SRewardGrantResult GrantReward(const std::string& name, std::uint64_t sequence,
+        std::span<const SInventoryItem> items, std::int64_t experience_delta);
     static void SetProgress(const std::string& name, int level, std::int64_t exp);
     static int GetTalentPoints(const std::string& name);
     static void SetTalentPoints(const std::string& name, int talent_points);
@@ -299,7 +321,8 @@ class CAccountDataStore
     static bool RestoreSandboxAccountInternal(const std::string& sandbox_key, const SPlayerAccount& state, bool restore_requests);
     static bool CommitRegistrationInternal(const std::string& name, const std::string& password_hash,
                                            const std::string& email, const std::string& trusted_ip,
-                                           bool email_verified, std::string* error);
+                                           bool email_verified, std::string* error,
+                                           const std::string& invitation_code = {}, bool enforce_invitation = false);
     static SPlayerAccount* FindAccount(const std::string& name);
     static const SPlayerAccount* FindAccountConst(const std::string& name);
 };

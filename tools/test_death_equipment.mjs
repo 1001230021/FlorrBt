@@ -14,7 +14,16 @@ const ctx = new Proxy({ globalAlpha: 1 }, {
   set: (object, key, value) => { object[key] = value; commands.push([key, value]); return true; },
 });
 const canvas = { width: 0, height: 0, getContext: () => ctx };
-globalThis.document = { baseURI: 'http://death.local/', getElementById: () => canvas };
+const localContext = new Proxy({ getTransform: () => ({a:1,b:0,c:0,d:1,e:0,f:0}) }, {
+  get: (object, key) => object[key] || (() => {}), set: (object, key, value) => (object[key] = value, true),
+});
+globalThis.Path2D = class { rect() {} addPath() {} };
+globalThis.DOMMatrix = class {
+  constructor(values = [1,0,0,1,0,0]) { [this.a,this.b,this.c,this.d,this.e,this.f] = values; }
+  multiply() { return this; } inverse() { return this; }
+};
+globalThis.document = { baseURI: 'http://death.local/', getElementById: () => canvas,
+  createElement: () => { const surface = { getContext: () => localContext }; images.push(surface); return surface; } };
 globalThis.Image = class {
   constructor() { this.complete = false; this.naturalWidth = 0; images.push(this); }
   set src(value) {
@@ -87,7 +96,7 @@ assert.equal(images.length, 5);
 assert.ok(images.every(image => image.visualState === 'ready'));
 for (const type of types) {
   const file = ({pharaoh_crown:'crown',mecha_antennae:'antennae_red'})[type] || type;
-  assert.ok(sources.some(src => src.endsWith('/' + file + '.svg')), type);
+  assert.ok(images.some(image => image.referenceSource?.endsWith('/' + file + '.svg')), type);
 }
 
 const first = draw(100);

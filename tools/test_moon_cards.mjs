@@ -10,7 +10,7 @@ const ctx = new Proxy({ arc: (...args) => arcs.push(args) }, { get: (obj, key) =
 const rendererSource = readFileSync(new URL("../web/src/moon_renderer.js", import.meta.url), "utf8");
 const { drawMoonSurface, moonSvgDrawSize, moonSvgGeometry } = vm.runInNewContext(
   `${rendererSource.replace(/^import .*;\r?\n/gm, "").replace(/^export /gm, "")};({drawMoonSurface,moonSvgDrawSize,moonSvgGeometry})`,
-  { drawSpriteImage: (...args) => drawn.push(args), prepareSvgImage: () => ({ complete: true, naturalWidth: 110 }),
+  { drawSpriteImage: (...args) => drawn.push(args), getPetalTexture: () => ({ complete: true, naturalWidth: 110 }),
     whenVisualReady: image => Promise.resolve(image) },
 );
 const game = readFileSync(new URL("../web/src/game.js", import.meta.url), "utf8");
@@ -62,19 +62,19 @@ assert.match(game, /if \(stackCount > 1\) drawDropStackBadge/);
 // Verify both spawn paths consume pressure rejections, and retention and
 // pressure share the same current/nearest-zone classification.
 const server = file => readFileSync(new URL(`../src/Server/${file}`, import.meta.url), "utf8");
-const world = server("Game/gameworld.cpp"), director = server("Game/gamecontrollers/open_spawn_director.cpp");
+const world = ["tick", "spatial", "damage"].map(part => server("Game/gameworld_" + part + ".cpp")).join("\n"), director = server("Game/gamecontrollers/open_spawn_director.cpp");
 assert.match(world, /mob->ActiveTickMarker\(\) == m_active_tick_marker \|\| GetMobSpawnRarityExcess\(\*mob\) >= 2/);
 assert.match(world, /FindSpawnHabitatDifficulty\(m_map->zones, mob.Pos\(\), &m_spawn_zone_bounds\)/);
 assert.equal([...director.matchAll(/!ApplySpawnPressure\(pos, work.difficulty, rarity_roll, rarity\)/g)].length, 2);
 assert.match(director, /world.GetMobSpawnRarityExcess\(mob\)/);
-const reload = server("HotReload/hot_reload_snapshot.cpp");
+const reload = ["capture", "restore"].map(part => server("HotReload/hot_reload_snapshot_" + part + ".cpp")).join("\n");
 for (const field of ["moon_orbit_center", "moon_orbit_phase", "moon_orbit_initialized", "moon_orbit_velocity"])
   assert.equal(reload.split(`"${field}"`).length - 1, 2, `${field} must be saved and restored`);
-assert.match(server("Game/entities/petals/petals_behavior.h"), /default_wax_mass \* game_config::GetMobMassScaleForLevel\(GetLevel\(rarity\)\)/);
+assert.match(server("Game/entities/petals/behaviors/thrown.cpp"), /default_wax_mass \* game_config::GetMobMassScaleForLevel\(GetLevel\(rarity\)\)/);
 const waxContact = world.slice(world.indexOf("bool ResolveWaxMobHardCollision(const collision_entity_view& lhs," , world.indexOf("florrbt::Vector2f GetEntityVelocity(CEntity& entity)")), world.indexOf("bool BounceFiredCarrotFromEntity"));
 assert.ok(waxContact.indexOf("if (flower)") < waxContact.indexOf("ComputeWaxContactWeights"));
 assert.match(waxContact, /if \(flower\)[\s\S]*?return true;[\s\S]*?ComputeWaxContactWeights\(wax->Mass\(\), mob->Mass\(\)/);
-const mobSource = server("Game/entities/mob_behavior.cpp");
+const mobSource = ["commonmobs", "worldmobs"].map(part => server("Game/entities/mob_behavior_" + part + ".cpp")).join("\n");
 const soldierEnd = mobSource.indexOf("RegisterMobPrototype<EMobType::SoldierAnt,");
 const soldierStart = mobSource.lastIndexOf("        CMobPrototype proto;", soldierEnd);
 const leafBlock = mobSource.slice(soldierEnd, mobSource.indexOf("RegisterMobPrototype<EMobType::LeafcutterSoldier,"));

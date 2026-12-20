@@ -17,7 +17,10 @@ export function getRenderProfile(environment = globalThis) {
     lowMemory,
     initialAutoDpr: mobile ? (lowMemory ? 1.25 : 1.5) : Infinity,
     maxAutoDpr: mobile ? (lowMemory ? 1.5 : 2) : Infinity,
-    rasterBudgetBytes: (mobile ? (lowMemory ? 64 : 96) : 192) * 1024 * 1024,
+    rasterBudgetBytes: (mobile ? (lowMemory ? 24 : 40) : 192) * 1024 * 1024,
+    maxCanvasPixels: mobile ? (lowMemory ? 2 : 4) * 1024 * 1024 : 16 * 1024 * 1024,
+    maxCanvasDimension: mobile ? 4096 : 8192,
+    sourceTextureSize: mobile ? 256 : 1024,
   });
 }
 

@@ -1,16 +1,36 @@
 #include "test_framework.h"
+#include "fixture_directory.h"
 #include "Server/Persistence/account_store.h"
 #include "Engine/json_value.h"
 #include "Shared/game_config.h"
 #include "Shared/tools.h"
 #include "Server/Persistence/economy_codec.h"
-#include <chrono>
+#include "Server/Persistence/character_state_codec.h"
+#include <climits>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 
 namespace
 {
+TEST(FixtureDirectoriesAreExclusiveAndCleanedAfterSuccess)
+{
+    std::filesystem::path first;
+    {
+        test::FixtureDirectory outer{"isolation"};
+        first = outer.path;
+        std::ofstream(first / "marker") << "owned by first";
+        {
+            test::FixtureDirectory inner{"isolation"};
+            CHECK(inner.path != first);
+            CHECK(std::filesystem::is_empty(inner.path));
+        }
+        CHECK(std::filesystem::exists(first / "marker"));
+    }
+    CHECK(!std::filesystem::exists(first));
+}
+
 constexpr auto basic = static_cast<uint8_t>(EPetalType::Basic);
 constexpr auto unique_rarity = static_cast<uint8_t>(ERarity::Unique);
 constexpr auto super_rarity = static_cast<uint8_t>(ERarity::Super);
@@ -30,12 +50,12 @@ void Write(const std::filesystem::path& path, const std::string& text)
 
 struct Store
 {
-    std::filesystem::path directory = std::filesystem::path("artifacts") /
-        ("account-transactions-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    test::FixtureDirectory fixture{"account-transactions"};
+    const std::filesystem::path& directory = fixture.path;
     std::filesystem::path accounts = directory / "accounts.json", legacy = directory / "unique.json";
     bool loaded = false;
     std::string error;
-    Store() { std::filesystem::create_directories(directory); game_config::account_backend = "json"; }
+    Store() { game_config::account_backend = "json"; }
     ~Store() { if (loaded) CAccountDataStore::ShutDown(); }
     bool Load()
     {
@@ -218,6 +238,7 @@ SAccountAuthResult RegisterRecoveryUser(Store& store, const std::string& device 
     CHECK(result.success && result.recovery_token.size() == 64);
     CHECK(CAccountDataStore::CommitRegistration(result, &store.error));
     CHECK(CAccountDataStore::CommitRecoveryCredential(result, &store.error));
+    CHECK(CAccountDataStore::Flush(&store.error));
     return result;
 }
 }
@@ -531,4 +552,370 @@ TEST(EconomyLoadoutRevisionFenceAndFinalBagCapProtectAllResources)
     plan = CAccountDataStore::PrepareLoadout("owner", empty, one, &store.error);
     CHECK(plan && CAccountDataStore::CommitLoadout(std::move(*plan)));
     CHECK(CAccountDataStore::HasItem("owner", basic, 1, max_inventory_item_count - 1));
+}
+
+TEST(CharacterMigrationCreatesIndependentStableIdentityAndPreservesLegacyProgress)
+{
+    Store store;
+    Write(store.accounts, "{\"accounts\":[{\"name\":\"owner\",\"password\":\"fixture\",\"level\":23,\"exp\":456,"
+        "\"talent_points\":17,\"extra\":{\"legacy\":true},\"inventory\":[{\"type\":" + std::to_string(basic) +
+        ",\"rarity\":1,\"count\":9}]}]}");
+    if (!store.Load()) return;
+    CHECK(CAccountDataStore::InitializeUniqueOwnership(store.legacy, &store.error));
+    std::string character_id, account_id; std::vector<SLinkedIdentity> links;
+    CHECK(CAccountDataStore::GetCharacterId("owner", character_id));
+    CHECK(CAccountDataStore::GetIdentityState("owner", account_id, links));
+    CHECK(character_id.size() == 32 && character_id != account_id);
+    SCharacterLocation initial;
+    CHECK(CAccountDataStore::LoadCharacterLocation("owner", initial));
+    CHECK(initial.map_key.empty() && !initial.has_position && initial.alive);
+    int level = 0; std::int64_t exp = 0;
+    CHECK(CAccountDataStore::GetProgress("owner", level, exp)); CHECK(level == 23 && exp == 456);
+    CHECK(CAccountDataStore::GetTalentPoints("owner") == 17);
+    CHECK(CAccountDataStore::HasItem("owner", basic, 1, 9));
+    CHECK(CAccountDataStore::Flush(&store.error)); store.Close(); if (!store.Load()) return;
+    std::string reloaded; CHECK(CAccountDataStore::GetCharacterId("owner", reloaded)); CHECK(reloaded == character_id);
+    CHECK(CAccountDataStore::GetProgress("owner", level, exp) && level == 23 && exp == 456);
+    CHECK(CAccountDataStore::SnapshotAccounts()[0].extra_json.find("legacy") != std::string::npos);
+}
+
+TEST(CharacterLocationPreservesPlaneDeathCheckpointsAndDetachmentAcrossReload)
+{
+    Store store; store.New();
+    SCharacterLocation location;
+    location.map_key = "region/\"pallid\""; location.plane = ECharacterPlane::Pallid;
+    location.x = 123.125; location.y = -75.5; location.has_position = true; location.alive = false;
+    location.checkpoints = {{UINT32_MAX, 8, 3}, {42, 19, 2}};
+    location.detachment = 0.74625; location.detachment_phase = 1; location.detachment_lock_remaining = 7.5;
+    CHECK(CAccountDataStore::SaveCharacterLocation("owner", location, &store.error));
+    CHECK(CAccountDataStore::Flush(&store.error)); store.Close(); if (!store.Load()) return;
+    SCharacterLocation loaded;
+    CHECK(CAccountDataStore::LoadCharacterLocation("owner", loaded) && loaded == location);
+    CHECK(CAccountDataStore::SandboxCloneAccount("@sandbox:character", "owner"));
+    std::string id;
+    CHECK(!CAccountDataStore::GetCharacterId("@sandbox:character", id));
+    CHECK(!CAccountDataStore::SaveCharacterLocation("@sandbox:character", location, &store.error));
+    location.x = std::numeric_limits<double>::infinity();
+    CHECK(!CAccountDataStore::SaveCharacterLocation("owner", location, &store.error));
+    SCharacterLocation unchanged; CHECK(CAccountDataStore::LoadCharacterLocation("owner", unchanged) && unchanged == loaded);
+    store.Close();
+    location.x = 99;
+    CHECK(!CAccountDataStore::SaveCharacterLocation("owner", location, &store.error));
+    CHECK(CAccountDataStore::LoadCharacterLocation("owner", unchanged) && unchanged == loaded);
+}
+
+TEST(CharacterImportRejectsDuplicateIdentityAndMalformedLocationWithoutChangingAccounts)
+{
+    Store store; store.New();
+    const auto original = CAccountDataStore::SnapshotAccounts();
+    auto broken = original; broken[1].character.character_id = broken[0].character.character_id;
+    CHECK(!CAccountDataStore::ImportAccounts(broken, &store.error));
+    CHECK(CAccountDataStore::SnapshotAccounts() == original);
+    broken = original; broken[0].character.character_id = broken[0].account_id;
+    CHECK(!CAccountDataStore::ImportAccounts(broken, &store.error));
+    broken = original; broken[0].character.location.has_position = true;
+    CHECK(!CAccountDataStore::ImportAccounts(broken, &store.error));
+    broken = original; broken[0].character.location.detachment_phase = 3;
+    CHECK(!CAccountDataStore::ImportAccounts(broken, &store.error));
+    broken = original; broken[0].character.location.detachment = 1.01;
+    CHECK(!CAccountDataStore::ImportAccounts(broken, &store.error));
+    CHECK(CAccountDataStore::SnapshotAccounts() == original);
+}
+
+TEST(ServerRewardBundlesItemsProgressAndReceiptWithoutConsumingClientRequests)
+{
+    Store store; store.New();
+    const std::vector<SInventoryItem> items{{basic, 1, 2}, {basic, 1, 3}};
+    std::uint64_t sequence = 0; CHECK(CAccountDataStore::GetNextRewardSequence("owner", sequence) && sequence == 1);
+    const auto experience = RequiredCharacterExperience(1) + 3;
+    const auto first = CAccountDataStore::GrantReward("owner", sequence, items, experience);
+    CHECK(first.accepted && first.newly_applied && first.outcome == ERewardGrantOutcome::Completed);
+    CHECK(first.receipt.result_level == 2 && first.receipt.result_exp == 3);
+    CHECK(first.receipt.result_talent_points == CharacterTalentPointsForLevel(2));
+    CHECK(first.receipt.items == std::vector<SInventoryItem>({{basic, 1, 5}}));
+    CHECK(CAccountDataStore::HasItem("owner", basic, 1, 5));
+    const auto snapshot = CAccountDataStore::SnapshotAccounts();
+    auto replay = CAccountDataStore::GrantReward("owner", sequence, items, experience);
+    CHECK(replay.accepted && !replay.newly_applied && replay.receipt == first.receipt);
+    CHECK(CAccountDataStore::SnapshotAccounts() == snapshot);
+    const auto conflict = CAccountDataStore::GrantReward("owner", sequence, items, experience + 1);
+    CHECK(!conflict.accepted && conflict.outcome == ERewardGrantOutcome::ConflictingRequest);
+    const auto future = CAccountDataStore::GrantReward("owner", sequence + 2, items, experience);
+    CHECK(!future.accepted && future.outcome == ERewardGrantOutcome::OutOfOrder);
+    std::uint64_t revision = 0, last_client_request = 99;
+    CHECK(CAccountDataStore::GetEconomyCounters("owner", revision, last_client_request));
+    CHECK(revision == first.receipt.result_revision && last_client_request == 0);
+    CHECK(CAccountDataStore::Flush(&store.error)); CHECK(CAccountDataStore::IsSaveCommitted(first.receipt.save_generation));
+    store.Close(); if (!store.Load()) return;
+    replay = CAccountDataStore::GrantReward("owner", sequence, items, experience);
+    CHECK(replay.accepted && !replay.newly_applied && replay.receipt.save_generation == 0);
+    CHECK(replay.receipt.result_level == 2 && replay.receipt.result_exp == 3);
+    CHECK(CAccountDataStore::HasItem("owner", basic, 1, 5) && !CAccountDataStore::HasItem("owner", basic, 1, 6));
+}
+
+TEST(ServerRewardEvictionKeepsDurableReplayHighWatermark)
+{
+    Store store; store.New(); const std::vector<SInventoryItem> items{{basic, 1, 1}};
+    for (std::uint64_t id = 1; id <= SCharacterRewardState::receipt_limit + 8; ++id) {
+        const auto grant = CAccountDataStore::GrantReward("owner", id, items, 0);
+        CHECK(grant.accepted && grant.newly_applied);
+        if (id % 4 == 0) CHECK(CAccountDataStore::Flush(&store.error));
+    }
+    store.Close(); if (!store.Load()) return;
+    const auto before = CAccountDataStore::SnapshotAccounts();
+    const auto expired = CAccountDataStore::GrantReward("owner", 1, items, 0);
+    CHECK(!expired.accepted && expired.outcome == ERewardGrantOutcome::OutcomeExpired);
+    CHECK(CAccountDataStore::SnapshotAccounts() == before);
+    for (const auto& account : before) if (account.name == "owner") {
+        CHECK(account.server_rewards.receipts.size() == SCharacterRewardState::receipt_limit);
+        CHECK(account.server_rewards.last_sequence == SCharacterRewardState::receipt_limit + 8);
+    }
+}
+
+TEST(ServerRewardPendingLimitAndSaveFenceSurviveDiskPublishFailure)
+{
+    Store store; store.New(); CHECK(CAccountDataStore::Flush(&store.error));
+    const auto published = Read(store.accounts);
+    const auto blocked = std::filesystem::path(store.accounts.string() + ".tmp");
+    CHECK(std::filesystem::create_directory(blocked));
+    const std::vector<SInventoryItem> items{{basic, 1, 1}};
+    SRewardGrantResult first;
+    for (std::uint64_t id = 1; id <= SCharacterRewardState::pending_limit; ++id) {
+        const auto grant = CAccountDataStore::GrantReward("owner", id, items, 2);
+        CHECK(grant.accepted && grant.newly_applied);
+        if (id == 1) first = grant;
+    }
+    const auto before = CAccountDataStore::SnapshotAccounts();
+    const auto refused = CAccountDataStore::GrantReward("owner", SCharacterRewardState::pending_limit + 1, items, 2);
+    CHECK(!refused.accepted && refused.outcome == ERewardGrantOutcome::StorageBusy);
+    CHECK(CAccountDataStore::SnapshotAccounts() == before);
+    CHECK(!CAccountDataStore::Flush(&store.error));
+    CHECK(!CAccountDataStore::IsSaveCommitted(first.receipt.save_generation));
+    CHECK(Read(store.accounts) == published);
+    CHECK(std::filesystem::remove(blocked)); CHECK(CAccountDataStore::Flush(&store.error));
+    CHECK(CAccountDataStore::IsSaveCommitted(first.receipt.save_generation));
+    store.Close(); if (!store.Load()) return;
+    const auto replay = CAccountDataStore::GrantReward("owner", 1, items, 2);
+    CHECK(replay.accepted && !replay.newly_applied && CAccountDataStore::IsSaveCommitted(replay.receipt.save_generation));
+}
+
+TEST(ServerRewardRejectsCapacityFailureAndUnavailableQueueAtomically)
+{
+    Store store; store.New(); CAccountDataStore::AddItem("owner", basic, 1, max_inventory_item_count);
+    CHECK(CAccountDataStore::Flush(&store.error));
+    const auto before = CAccountDataStore::SnapshotAccounts();
+    const std::vector<SInventoryItem> items{{basic, 1, 1}};
+    const auto invalid = CAccountDataStore::GrantReward("owner", 1, items, 1000);
+    CHECK(!invalid.accepted && invalid.outcome == ERewardGrantOutcome::Invalid);
+    CHECK(CAccountDataStore::SnapshotAccounts() == before);
+    CHECK(CAccountDataStore::SandboxCloneAccount("@sandbox:reward", "owner"));
+    CHECK(!CAccountDataStore::GrantReward("@sandbox:reward", 1, {}, 1000).accepted);
+    store.Close();
+    const auto closed = CAccountDataStore::SnapshotAccounts();
+    const auto unavailable = CAccountDataStore::GrantReward("owner", 1, {}, 1000);
+    CHECK(!unavailable.accepted && unavailable.outcome == ERewardGrantOutcome::StorageBusy);
+    CHECK(CAccountDataStore::SnapshotAccounts() == closed);
+}
+
+namespace
+{
+struct InvitationGate
+{
+    bool previous = game_config::account_registration_requires_invite;
+    explicit InvitationGate(bool enabled = true) { game_config::account_registration_requires_invite = enabled; }
+    ~InvitationGate() { game_config::account_registration_requires_invite = previous; }
+};
+
+SAccountAuthResult InvitationRegistration(const std::string& name, const std::string& invitation)
+{
+    SAccountAuthResult result;
+    result.account_name = name;
+    result.email = name + "@example.test";
+    result.client_ip = "127.0.0.1";
+    result.generated_password_hash = "offline-invitation-test-hash";
+    result.invitation_code = invitation;
+    result.register_mode = true;
+    result.success = true;
+    return result;
+}
+}
+
+TEST(RegistrationInvitationPersistsWithoutAccountsAndUsesSixAsciiCharacters)
+{
+    Store store; if (!store.Load()) return; InvitationGate gate;
+    std::vector<std::string> codes;
+    CHECK(!CAccountDataStore::GenerateInvitations(0, codes, &store.error));
+    CHECK(!CAccountDataStore::GenerateInvitations(101, codes, &store.error));
+    CHECK(CAccountDataStore::GenerateInvitations(100, codes, &store.error));
+    CHECK(codes.size() == 100 && CAccountDataStore::SnapshotAccounts().empty());
+    for (const auto& code : codes)
+    {
+        CHECK(code.size() == 6);
+        for (char ch : code) CHECK((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9'));
+        CHECK(CAccountDataStore::ValidateInvitation(code, &store.error));
+    }
+    CHECK(CAccountDataStore::Flush(&store.error)); store.Close(); if (!store.Load()) return;
+    CHECK(CAccountDataStore::SnapshotInvitations() == codes && CAccountDataStore::SnapshotAccounts().empty());
+}
+
+TEST(RegistrationInvitationSurvivesPreparationAndFailedRegistrationThenConsumesOnce)
+{
+    Store store; if (!store.Load()) return; InvitationGate gate;
+    std::vector<std::string> codes; CHECK(CAccountDataStore::GenerateInvitations(1, codes, &store.error));
+    if (codes.empty()) return;
+    CHECK(CAccountDataStore::Flush(&store.error));
+    SAccountAuthWork first, second;
+    CHECK(!CAccountDataStore::PrepareAuthentication("first", "password", "first@example.test", "127.0.0.1", true, first, &store.error));
+    CHECK(!CAccountDataStore::PrepareAuthentication("first", "password", "first@example.test", "127.0.0.1", true, first, &store.error, {}, {}, "bad!"));
+    CHECK(CAccountDataStore::PrepareAuthentication("first", "password", "first@example.test", "127.0.0.1", true, first, &store.error, {}, {}, codes[0]));
+    CHECK(CAccountDataStore::PrepareAuthentication("second", "password", "second@example.test", "127.0.0.1", true, second, &store.error, {}, {}, codes[0]));
+    CHECK(first.invitation_code == codes[0] && second.invitation_code == codes[0]);
+    CHECK(CAccountDataStore::ValidateInvitation(codes[0], &store.error));
+    auto failed = InvitationRegistration("failed", codes[0]); failed.email = "invalid-email";
+    CHECK(!CAccountDataStore::CommitVerifiedRegistration(failed, &store.error));
+    CHECK(CAccountDataStore::ValidateInvitation(codes[0], &store.error));
+    auto result = CAccountDataStore::ExecuteAuthentication(std::move(first));
+    CHECK(result.success && result.invitation_code == codes[0]);
+    CHECK(CAccountDataStore::CommitVerifiedRegistration(result, &store.error));
+    CHECK(!CAccountDataStore::CommitVerifiedRegistration(InvitationRegistration("second", codes[0]), &store.error));
+    CHECK(!CAccountDataStore::ValidateInvitation(codes[0], &store.error));
+    CHECK(CAccountDataStore::Flush(&store.error));
+    const auto json = CJsonValue::LoadFromFile(store.accounts, &store.error);
+    CHECK(json && json->Find("accounts") && json->Find("accounts")->AsArray().size() == 1);
+    CHECK(Read(store.accounts).find(codes[0]) == std::string::npos);
+    const auto* saved_accounts = json ? json->Find("accounts") : nullptr;
+    if (saved_accounts && saved_accounts->AsArray().size() == 1)
+    {
+        CHECK(!saved_accounts->AsArray()[0].Find("invitation_code"));
+        CHECK(!saved_accounts->AsArray()[0].Find("invitation"));
+    }
+    store.Close(); if (!store.Load()) return;
+    CHECK(CAccountDataStore::SnapshotInvitations().empty());
+    CHECK(!CAccountDataStore::CommitVerifiedRegistration(InvitationRegistration("replay", codes[0]), &store.error));
+}
+
+TEST(RegistrationInvitationDiskFailureKeepsAtomicOldStateAndBlocksLoginUntilDurable)
+{
+    Store store; if (!store.Load()) return; InvitationGate gate;
+    std::vector<std::string> codes; CHECK(CAccountDataStore::GenerateInvitations(1, codes, &store.error));
+    if (codes.empty()) return;
+    CHECK(CAccountDataStore::Flush(&store.error));
+    const auto published = Read(store.accounts);
+    const auto blocked = std::filesystem::path(store.accounts.string() + ".tmp");
+    CHECK(std::filesystem::create_directory(blocked));
+    CHECK(CAccountDataStore::CommitVerifiedRegistration(InvitationRegistration("pending", codes[0]), &store.error));
+    const auto fence = CAccountDataStore::CurrentSaveFence();
+    CHECK(!CAccountDataStore::Flush(&store.error));
+    CHECK(!CAccountDataStore::IsSaveCommitted(fence) && Read(store.accounts) == published);
+    SAccountAuthWork work;
+    CHECK(!CAccountDataStore::PrepareAuthentication("pending", "password", "", "127.0.0.1", false, work, &store.error));
+    auto login = InvitationRegistration("pending", {}); login.register_mode = false; login.password_verified = true;
+    login.observed_password_hash = "offline-invitation-test-hash";
+    CHECK(!CAccountDataStore::CommitLogin(login, &store.error));
+    CHECK(std::filesystem::remove(blocked)); CHECK(CAccountDataStore::Flush(&store.error));
+    CHECK(CAccountDataStore::IsSaveCommitted(fence) && CAccountDataStore::CommitLogin(login, &store.error));
+    CHECK(Read(store.accounts).find(codes[0]) == std::string::npos);
+    store.Close(); if (!store.Load()) return;
+    CHECK(CAccountDataStore::SnapshotAccounts().size() == 1 && CAccountDataStore::SnapshotInvitations().empty());
+    CHECK(CAccountDataStore::CommitLogin(login, &store.error));
+}
+
+TEST(RegistrationInvitationQueueRefusalRollsBackAccountAndCodeEvenInsideSaveBatch)
+{
+    Store store; if (!store.Load()) return; InvitationGate gate;
+    std::vector<std::string> codes; CHECK(CAccountDataStore::GenerateInvitations(1, codes, &store.error));
+    if (codes.empty()) return;
+    store.Close();
+    {
+        CAccountDataStore::CSaveBatch batch;
+        CHECK(!CAccountDataStore::CommitVerifiedRegistration(InvitationRegistration("refused", codes[0]), &store.error));
+    }
+    CHECK(CAccountDataStore::SnapshotAccounts().empty());
+    CHECK(CAccountDataStore::ValidateInvitation(codes[0], &store.error));
+    const auto pool = CAccountDataStore::SnapshotInvitations();
+    CHECK(!CAccountDataStore::GenerateInvitations(1, codes, &store.error));
+    CHECK(codes.empty() && CAccountDataStore::SnapshotInvitations() == pool);
+}
+
+TEST(RegistrationInvitationOptionalGateLeavesExistingLoginIndependent)
+{
+    Store store; if (!store.Load()) return; InvitationGate gate(false);
+    auto no_invitation = InvitationRegistration("public", {});
+    CHECK(CAccountDataStore::CommitVerifiedRegistration(no_invitation, &store.error));
+    CHECK(CAccountDataStore::Flush(&store.error));
+    game_config::account_registration_requires_invite = true;
+    SAccountAuthWork work;
+    CHECK(CAccountDataStore::PrepareAuthentication("public", "password", "", "127.0.0.1", false, work, &store.error, {}, {}, "invalid-code-ignored-for-login"));
+    CHECK(work.invitation_code.empty());
+    auto login = no_invitation; login.register_mode = false; login.password_verified = true;
+    login.observed_password_hash = no_invitation.generated_password_hash;
+    CHECK(CAccountDataStore::CommitLogin(login, &store.error));
+    CHECK(!CAccountDataStore::CommitVerifiedRegistration(InvitationRegistration("gated", {}), &store.error));
+    std::vector<std::string> codes; CHECK(CAccountDataStore::GenerateInvitations(1, codes, &store.error));
+    if (codes.empty()) return;
+    std::string lowercase = codes[0]; for (char& ch : lowercase) if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
+    game_config::account_registration_requires_invite = false;
+    CHECK(CAccountDataStore::CommitVerifiedRegistration(InvitationRegistration("optional", " " + lowercase + "\t"), &store.error));
+    CHECK(CAccountDataStore::SnapshotInvitations().empty());
+}
+
+TEST(RegistrationInvitationSnapshotImportPreservesPoolUnlessExplicitlyReplaced)
+{
+    Store store; if (!store.Load()) return;
+    std::vector<std::string> codes; CHECK(CAccountDataStore::GenerateInvitations(2, codes, &store.error));
+    CHECK(CAccountDataStore::ImportAccounts({}, &store.error));
+    CHECK(CAccountDataStore::SnapshotInvitations() == codes);
+    const std::vector<std::string> replacement{"ABC123", "XYZ789"};
+    CHECK(CAccountDataStore::ImportAccounts({}, &store.error, &replacement));
+    CHECK(CAccountDataStore::Flush(&store.error)); store.Close(); if (!store.Load()) return;
+    CHECK(CAccountDataStore::SnapshotInvitations() == replacement);
+    const std::vector<std::string> duplicate{"ABC123", "ABC123"};
+    CHECK(!CAccountDataStore::ImportAccounts({}, &store.error, &duplicate));
+    CHECK(CAccountDataStore::SnapshotInvitations() == replacement);
+}
+
+TEST(RegistrationInvitationAcceptedInsideBatchAllocatesActualSaveFence)
+{
+    Store store; if (!store.Load()) return; InvitationGate gate;
+    std::vector<std::string> codes; CHECK(CAccountDataStore::GenerateInvitations(1, codes, &store.error));
+    if (codes.empty()) return;
+    CHECK(CAccountDataStore::Flush(&store.error));
+    const auto before = CAccountDataStore::CurrentSaveFence();
+    std::uint64_t accepted = 0;
+    {
+        CAccountDataStore::CSaveBatch batch;
+        CHECK(CAccountDataStore::CommitVerifiedRegistration(InvitationRegistration("batched", codes[0]), &store.error));
+        accepted = CAccountDataStore::CurrentSaveFence(); CHECK(accepted > before);
+    }
+    CHECK(CAccountDataStore::Flush(&store.error)); CHECK(CAccountDataStore::IsSaveCommitted(accepted));
+    store.Close(); if (!store.Load()) return;
+    CHECK(CAccountDataStore::SnapshotAccounts().size() == 1 && CAccountDataStore::SnapshotInvitations().empty());
+}
+
+TEST(CharacterRewardCodecPreservesFullWidthCountersAndRejectsInconsistentHighWatermark)
+{
+    SCharacterRewardState state;
+    state.last_sequence = UINT64_MAX;
+    state.receipts.push_back({UINT64_MAX, {{basic, 1, 1}}, INT64_MAX, INT_MAX, INT64_MAX, INT_MAX, UINT64_MAX, 9});
+    const auto json = CJsonValue::Parse(CharacterRewardsJson(state)); CHECK(json.has_value()); if (!json) return;
+    SCharacterRewardState restored; std::string error;
+    CHECK(ReadCharacterRewards(&*json, restored, &error));
+    state.receipts[0].save_generation = 0; CHECK(restored == state);
+    const auto bad = CJsonValue::Parse("{\"version\":1,\"last_sequence\":\"3\",\"receipts\":[]}");
+    CHECK(bad.has_value() && !ReadCharacterRewards(&*bad, restored, &error));
+}
+
+TEST(ServerRewardProgressBeyondJsonDoublePrecisionSurvivesRestartExactly)
+{
+    Store store; store.New();
+    constexpr std::int64_t starting_exp = 9007199254740992LL;
+    CHECK(RequiredCharacterExperience(200) > starting_exp + 1);
+    CAccountDataStore::SetProgress("owner", 200, starting_exp);
+    const auto granted = CAccountDataStore::GrantReward("owner", 1, {}, 1);
+    CHECK(granted.accepted && granted.receipt.result_level == 200 && granted.receipt.result_exp == starting_exp + 1);
+    CHECK(CAccountDataStore::Flush(&store.error)); store.Close(); if (!store.Load()) return;
+    int level = 0; std::int64_t exp = 0;
+    CHECK(CAccountDataStore::GetProgress("owner", level, exp) && level == 200 && exp == starting_exp + 1);
+    const auto replay = CAccountDataStore::GrantReward("owner", 1, {}, 1);
+    CHECK(replay.accepted && !replay.newly_applied && replay.receipt.result_exp == exp);
 }

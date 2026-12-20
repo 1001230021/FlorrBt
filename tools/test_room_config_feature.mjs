@@ -3,14 +3,17 @@
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { isNewerUint32Sequence } from '../web/src/protocol.js';
+import { isNewerUint32Sequence, ServerType } from '../web/src/protocol.js';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 
 // 1) game.js：注册 room_config 特征并复用快捷栏按钮，入口命令同样走特征层。
 const game = read('../web/src/game.js');
-assert.match(game, /registerClientFeature\('room_config',\s*\{\s*button: quickRoomConfigBtn/s,
-  'room config feature is registered on the quick action button');
+const waitingSource = read('../web/src/controllers/waiting/room_config_feature.js');
+assert.match(game, /installWaitingRoomConfig\(\{[\s\S]*?button: quickRoomConfigBtn/s,
+  'waiting controller installs the room config entry on the quick action button');
+assert.match(waitingSource, /registerClientFeature\('room_config',\s*\{\s*button,/s,
+  'waiting controller owns feature registration');
 assert.match(game, /case 'room_config': return invokeClientFeature\('room_config'\)/);
 assert.doesNotMatch(game, /quickRoomConfigBtn\?\.classList\.toggle\('hidden', !schema\)/,
   'button visibility must follow the feature manifest, not the schema payload');
@@ -29,9 +32,40 @@ const button = { classList: { toggle: (key, value) => hidden.set(key, value) }, 
 const toggles = [];
 const api = vm.runInNewContext(`${source};({registerClientFeature,applyClientFeatures,featureAllowed,invokeClientFeature,resetClientFeatures})`,
   { state, dom: {}, ui: {}, t: text => text, isNewerUint32Sequence });
-api.registerClientFeature('room_config', {
-  button, title: 'ui.quick.roomConfig', toggle: force => { toggles.push(force ?? 'toggle'); },
+let panelOpen = false, opened = 0, reset = null, requests = 0, applied = null, rendered = null, result = null;
+const handled = [], handlers = new Map();
+const panel = {
+  toggle(force) { toggles.push(force ?? 'toggle'); panelOpen = force === undefined ? !panelOpen : !!force; },
+  hide() { panelOpen = false; }, isOpen: () => panelOpen,
+  render(...args) { rendered = args; }, setResult(value) { result = value; },
+};
+const client = {
+  request() { requests++; }, apply(changes) { applied = changes; return true; },
+  handle(kind, data) { handled.push([kind, data]); }, reset() { handled.length = 0; },
+};
+let panelOptions, clientOptions;
+const waiting = waitingSource.replace(/^import[^\n]+\n/gm, '').replace(/^export /gm, '');
+const install = vm.runInNewContext(`${waiting};installWaitingRoomConfig`, {
+  registerClientFeature: api.registerClientFeature, ServerType,
+  createRoomConfigPanel: options => { panelOptions = options; return panel; },
+  createRoomConfigClient: options => { clientOptions = options; return client; },
 });
+const installed = install({ manager: {}, state, button, send() {}, onOpen() { opened++; },
+  registerMessageHandler: (type, callback) => handlers.set(type, callback),
+  registerConnectionReset: callback => { reset = callback; } });
+assert.equal(installed.panel, panel); assert.equal(installed.client, client);
+panelOptions.onOpen(); assert.equal(opened, 1); assert.equal(requests, 1);
+panelOptions.onRefresh(); assert.equal(requests, 2);
+const changes = [{path:'controller.start_team',value:'3'}];
+assert.equal(panelOptions.onApply(changes), true); assert.equal(applied, changes);
+for (const [type, kind] of [[ServerType.RoomConfigSchema, 'schema'],
+  [ServerType.RoomConfigState, 'state'], [ServerType.RoomConfigResult, 'result']]) {
+  const data = { v:1, source:kind }; handlers.get(type)({ data });
+  assert.equal(handled.at(-1)[0],kind); assert.equal(handled.at(-1)[1],data);
+}
+clientOptions.onUpdate({ schema:{revision:1}, state:{revision:1}, lastResult:{accepted:true}, pending:false });
+assert.equal(rendered[0].revision,1); assert.equal(rendered[1].revision,1); assert.equal(rendered[2].pending,false);
+assert.equal(result.accepted,true);
 
 const manifest = revision => ({ schema: 1, revision, session: '1', world: 7, worldGeneration: '255', owner: 9, ownerGeneration: '3',
   features: [{ key: 'room_config', order: 40, surfaces: 1, visible: true, access: 3, interaction: 0, badge: false,
@@ -65,5 +99,6 @@ assert.deepEqual(toggles.at(-1), false, 'revoked feature closes the panel');
 
 api.resetClientFeatures();
 assert.equal(hidden.get('hidden'), true);
+panelOpen = true; reset(); assert.equal(panelOpen, false); assert.equal(handled.length,0);
 
 console.log('PASS waiting room config entry: feature-driven quick action, read-only access and revocation');

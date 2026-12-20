@@ -174,6 +174,7 @@ export function updateQuickActionButtons() {
 
 export function updatePlayUiVisibility() {
   const visible = state.authenticated;
+  setAnimatedVisibility(document.getElementById("slotsPanel"), visible);
   setAnimatedVisibility(quickActions, visible, { duration: 220 });
   const topLeftActions = document.getElementById("topLeftActions");
   setAnimatedVisibility(topLeftActions, true, { duration: 220 });

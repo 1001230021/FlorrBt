@@ -6,6 +6,7 @@ import { RasterBudget } from "../web/src/raster_budget.js";
 import { createMapChunkCache, getMapRasterProfile } from "../web/src/map_chunk_cache.js";
 import { getRenderFrameTiming, stepRenderZoom, takeRenderPreparationCost } from "../web/src/render_timing.js";
 import { createPreparationQueue } from "../web/src/preparation_queue.js";
+import { createCanvasSurface } from '../web/src/canvas_memory.js';
 
 // Exercise the real queue one iterator step at a time. Async map callbacks can
 // await queue work, so start them without blocking the frames that finish it.
@@ -95,6 +96,7 @@ assert.equal(created.length, 0, "warm-up waits for its shared queue turn before 
 await mapPreparation.step();
 assert.equal(created.length, 1);
 assert.equal(map.chunkCache.size, 0, "a yielded partial layer is not published");
+assert.ok(renderBudget.bytes > 0, 'in-flight map chunks reserve bytes before yielding');
 await mapPreparation.settle(warming);
 assert.ok(map.chunkCache.size);
 for (const entry of map.chunkCache.values()) {
@@ -205,6 +207,7 @@ const spriteScope = { state: { dpr: 2 }, sceneRasterBudget: spriteBudget,
   performance: { now: () => spriteClock += 0.01 },
   document: { createElement() { rasterCount++; return { width: 0, height: 0,
     getContext: () => ({ drawImage() {}, fillRect() {} }) }; } } };
+spriteScope.createCanvasSurface = (width,height) => createCanvasSurface(width,height,{factory:()=>spriteScope.document.createElement('canvas')});
 const sprites = vm.runInNewContext(`${spriteSource}\n;({drawSpriteImage,setSpriteRasterFrameTime,setSpriteHitTint})`, spriteScope);
 const spriteContext = { drawImage: (...args) => spriteDraws.push(args) }, sprite = new FakeSprite();
 sprites.setSpriteRasterFrameTime(1);
@@ -227,6 +230,14 @@ sprites.drawSpriteImage(spriteContext, sprite, 0, 0, 80, 80);
 sprites.setSpriteHitTint(true);
 sprites.drawSpriteImage(spriteContext, sprite, 0, 0, 80, 80);
 assert.notEqual(spriteDraws.at(-1)[0], bitmap); assert.ok(spriteBudget.bytes > bitmap.width * bitmap.height * 4);
+const whiteMask = spriteDraws.at(-1)[0];
+sprites.setSpriteHitTint(true, '#ff0000');
+sprites.drawSpriteImage(spriteContext, sprite, 0, 0, 80, 80);
+const redMask = spriteDraws.at(-1)[0];
+assert.notEqual(redMask, whiteMask, 'red and white stages cannot reuse the wrong tint');
+sprites.setSpriteHitTint(true);
+sprites.drawSpriteImage(spriteContext, sprite, 0, 0, 80, 80);
+assert.equal(spriteDraws.at(-1)[0], whiteMask, 'dense alternating hits reuse both cached masks');
 sprites.setSpriteHitTint(false);
 sprites.drawSpriteImage(spriteContext, sprite, 0, 0, 2000, 2000);
 assert.equal(spriteDraws.at(-1)[0], sprite, "giant SVG must remain vector beyond the raster cap");
@@ -236,63 +247,57 @@ assert.equal(spriteDraws.length, beforeTiny + 1, "subpixel bodies still draw");
 sprite.src = "changed.svg";
 sprites.drawSpriteImage(spriteContext, sprite, 0, 0, 80, 80);
 assert.equal(bitmap.width, 0, "source replacement releases old bitmap and tint");
+assert.equal(whiteMask.width, 0); assert.equal(redMask.width, 0);
 assert.equal(spriteDraws.at(-1)[0], sprite);
 await spritePreparation.drain();
 assert.ok(spriteBudget.bytes <= spriteBudget.limitBytes);
 
-// Fetch/transform/decode readiness with fake Image and fetch; never networking.
+// The SVG reference key is resolved locally. Bitmap readiness and DOM URL sharing
+// are separate concerns: a failed bitmap can retry, and a late resource cannot replace a new icon.
 const originals = new Map(["Image", "fetch", "document"].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
-const fetches = [], revoked = [];
-const createURL = URL.createObjectURL, revokeURL = URL.revokeObjectURL;
-let nextUrl = 0, rejectFetch = false, allowDecode = null;
+let failImage = false, releaseDecode;
 class FakeImage {
   complete = false; naturalWidth = 0;
-  set src(value) { this._src = value; queueMicrotask(() => { this.complete = true; this.naturalWidth = 64; this.onload?.(); }); }
+  set src(value) {
+    this._src = value;
+    queueMicrotask(() => {
+      if (failImage) { this.onerror?.(); return; }
+      this.complete = true; this.naturalWidth = 64; this.onload?.();
+    });
+  }
   get src() { return this._src; }
-  decode() { return allowDecode ? new Promise(resolve => { allowDecode.resolve = resolve; }) : Promise.resolve(); }
+  decode() { return new Promise(resolve => { releaseDecode = resolve; }); }
 }
 try {
-  Object.defineProperty(globalThis, "document", { configurable: true, value: { baseURI: "http://offline.invalid/" } });
+  Object.defineProperty(globalThis, "document", { configurable: true, value: {baseURI:"http://offline.invalid/"} });
   Object.defineProperty(globalThis, "Image", { configurable: true, value: FakeImage });
-  Object.defineProperty(globalThis, "fetch", { configurable: true, value: async src => {
-    fetches.push(src); if (rejectFetch) throw Error("offline failure");
-    return { ok: true, text: async () => "<svg/>" };
-  } });
-  URL.createObjectURL = () => `blob:offline-${++nextUrl}`;
-  URL.revokeObjectURL = value => revoked.push(value);
-  const { loadVisualImage, prepareSvgImage, whenVisualReady, assignVisualImage } = await import("../web/src/visual_assets.js");
-  let transformations = 0;
-  const image = loadVisualImage("./assets/unit.svg");
-  const derived = prepareSvgImage("http://offline.invalid/assets/unit.svg", "body", text => { transformations++; return text; });
-  await Promise.all([whenVisualReady(image), whenVisualReady(derived)]);
-  assert.equal(fetches.length, 1, "original and variants fetch source once");
-  assert.equal(transformations, 1);
-  assert.equal(prepareSvgImage("./assets/unit.svg", "body"), derived);
-  assert.equal(revoked.length, 0, "codex/DOM reuse must not receive a revoked URL");
+  Object.defineProperty(globalThis, "fetch", { configurable: true, value: () => { throw Error("unexpected fetch"); } });
+  const {loadVisualImage, whenVisualReady, assignVisualImage} = await import("../web/src/visual_assets.js");
+  assert.equal(await whenVisualReady(loadVisualImage("./assets/unknown.svg")), false);
+  failImage = true;
+  const failed = loadVisualImage("./sample.png");
+  assert.equal(await whenVisualReady(failed), false);
+  failImage = false;
+  const bitmap = loadVisualImage("./sample.png", {retry:true});
+  assert.notEqual(bitmap, failed);
+  assert.equal(loadVisualImage("http://offline.invalid/sample.png"), bitmap);
+  await Promise.resolve();
+  assert.equal(bitmap.visualState, "loading");
   const card = {};
-  assignVisualImage(card, derived); assert.equal(card.src, derived.src);
-
-  rejectFetch = true;
-  const bad = loadVisualImage("./bad.svg");
-  assert.equal(await whenVisualReady(bad), false, "fetch failure settles, never hangs loading");
-  rejectFetch = false;
-  const retry = loadVisualImage("./bad.svg", { retry: true });
-  assert.notEqual(retry, bad); assert.equal(await whenVisualReady(retry), true);
-  const invalid = prepareSvgImage("./assets/unit.svg", "invalid", () => { throw Error("bad transform"); });
-  assert.equal(await whenVisualReady(invalid), false);
-  allowDecode = {};
-  const decoding = loadVisualImage("./decode.svg");
-  for (let i = 0; i < 20 && !allowDecode.resolve; i++) await Promise.resolve();
-  assert.equal(decoding.visualState, "loading", "load event alone is not readiness");
-  assert.equal(typeof allowDecode.resolve, "function");
-  allowDecode.resolve(); allowDecode = null;
-  assert.equal(await whenVisualReady(decoding), true);
+  assignVisualImage(card, bitmap);
+  let encodes = 0;
+  const texture = {visualState:"ready", toDataURL() { encodes++; return "data:image/png;base64,drawn"; }};
+  assignVisualImage(card, texture);
+  assignVisualImage({}, texture);
+  assert.equal(encodes, 1);
+  releaseDecode();
+  assert.equal(await whenVisualReady(bitmap), true);
+  assert.equal(card.src, "data:image/png;base64,drawn");
 } finally {
   for (const [key, descriptor] of originals) {
     if (descriptor) Object.defineProperty(globalThis, key, descriptor);
     else delete globalThis[key];
   }
-  URL.createObjectURL = createURL; URL.revokeObjectURL = revokeURL;
 }
 
 const game = readFileSync(new URL("../web/src/game.js", import.meta.url), "utf8");

@@ -1,5 +1,5 @@
 #pragma once
-#include "../../../Shared/game_config.h"
+#include "../../../Shared/config/values.h"
 #include "../../../Shared/math_types.h"
 #include "../controller.h"
 #include "../entities/flower.h"
@@ -152,8 +152,16 @@ class CFireflyController : public CNeutralMeleeController
 class CFireflyLarvaController final : public CMeleeController
 {
   public:
+    void OnWorldChanged(CMobBase* mob) override;
+    void OnTick(CMobBase* mob, float dt) override;
     void OnActions(CMobBase* mob, float dt) override;
     std::string_view SnapshotKey() const override { return "controller.firefly_larva"; }
+    void CaptureSnapshot(CSnapshotWriter& writer) const override;
+    bool RestoreSnapshot(const CSnapshotReader& reader, std::uint32_t version, std::string& error) override;
+
+  private:
+    float m_crowd_check_timer = 5.f;
+    float m_spin_remaining = 0.f;
 };
 
 class CTermiteOvermindController final : public CNeutralMeleeController

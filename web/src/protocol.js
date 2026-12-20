@@ -48,6 +48,10 @@ const ENTITY_SNAPSHOT_FULL_STATES = 3;
 const ENTITY_SNAPSHOT_FULL_PRESENTATION = 4;
 const ENTITY_SNAPSHOT_FULL_RUNTIME = 5;
 const ENTITY_SNAPSHOT_FULL_SEGMENT = 6;
+const ENTITY_SNAPSHOT_PALLID = 0x80;
+
+export const WorldPlane = Object.freeze({ Material: 0, Pallid: 1 });
+export const DetachmentPhase = Object.freeze({ Stable: 0, Collapsing: 1, Converted: 2 });
 
 export const ChatFlag = Object.freeze({
   Global: 0,
@@ -82,6 +86,7 @@ export const ServerType = Object.freeze({
   RoomConfigSchema: 0x23,
   RoomConfigState: 0x24,
   RoomConfigResult: 0x25,
+  DetachmentField: 0x26,
 });
 
 export const SkillResultCode = Object.freeze({
@@ -116,6 +121,7 @@ export const AuthMode = Object.freeze({
   AccountRegister: 6,
   EnterGame: 7,
   ReturnToMenu: 8,
+  SelectGarden: 9,
 });
 
 export const AuthResultCode = Object.freeze({
@@ -190,6 +196,10 @@ export function rarityName(rarity) {
   return t("entities.rarities." + translationSlug(fallback), {}, {
     defaultValue: fallback,
   });
+}
+
+export function rarityDescription(rarity) {
+  return rarity === RARITY_IDS.expensive ? t("entities.expensive.description") : "";
 }
 
 export function isPetalEntity(entityType) {
@@ -283,6 +293,13 @@ class Reader {
     return value;
   }
 
+  rawBytes(size) {
+    if (!this.has(size)) throw new Error("packet underrun");
+    const value = this.bytes.subarray(this.offset, this.offset + size);
+    this.offset += size;
+    return value;
+  }
+
   u32() {
     if (!this.has(4)) throw new Error("packet underrun");
     const value = this.view.getUint32(this.offset, true);
@@ -324,9 +341,24 @@ class Reader {
   }
 }
 
+function parsePallidEntityTail(reader, entity) {
+  const flags = reader.u8();
+  const phase = (flags >> 1) & 3;
+  const detachment = reader.u8() / NET_PERCENT_SCALE;
+  const lockSeconds = reader.u16() / 10;
+  const deferredDelta = flags & 8 ? reader.f32() : 0;
+  if (!Number.isFinite(deferredDelta)) throw new Error("invalid detachment debt");
+  if ((flags & 0xf0) || phase > DetachmentPhase.Converted ||
+      ((lockSeconds || deferredDelta) && !(entity.flags & (1 << 3))))
+    throw new Error("invalid Pallid state");
+  entity.pallid = { plane: flags & 1, phase, detachment, lockSeconds, deferredDelta };
+}
+
 function parseEntity(reader, origin = null) {
   const entity = {};
-  const format = reader.u8();
+  const encodedFormat = reader.u8();
+  const withPallid = (encodedFormat & ENTITY_SNAPSHOT_PALLID) !== 0;
+  const format = encodedFormat & ~ENTITY_SNAPSHOT_PALLID;
   if (
     format === ENTITY_SNAPSHOT_COMPACT ||
     format === ENTITY_SNAPSHOT_COMPACT_STATES
@@ -363,6 +395,7 @@ function parseEntity(reader, origin = null) {
       }
     }
     entity.hallucinations = [];
+    if (withPallid) parsePallidEntityTail(reader, entity);
     return entity;
   }
   if (
@@ -433,6 +466,18 @@ function parseEntity(reader, origin = null) {
         copySnap.visual = reader.f32();
         if (!Number.isFinite(copySnap.visual) || copySnap.visual < 0) throw new Error("invalid petal counter");
       }
+      copySnap.motionX = reader.i16() / 32;
+      copySnap.motionY = reader.i16() / 32;
+      copySnap.motionVx = reader.i16() / 2;
+      copySnap.motionVy = reader.i16() / 2;
+      copySnap.motionAx = reader.i16() / 0.25;
+      copySnap.motionAy = reader.i16() / 0.25;
+      copySnap.residualX = reader.i16() / 32;
+      copySnap.residualY = reader.i16() / 32;
+      copySnap.residualVx = reader.i16() / 2;
+      copySnap.residualVy = reader.i16() / 2;
+      copySnap.hurtFlashMs = reader.u8() * 10;
+      copySnap.hurtFlashSequence = reader.u16();
       slot.copies.push(copySnap);
     }
     entity.primarySlots.push(slot);
@@ -474,6 +519,7 @@ function parseEntity(reader, origin = null) {
     if (entity.segment.rootGeneration === '0000000000000000' || !entity.segment.index || entity.segment.rootId === entity.entityId)
       throw new Error('invalid segment identity');
   }
+  if (withPallid) parsePallidEntityTail(reader, entity);
   return entity;
 }
 
@@ -518,6 +564,49 @@ export function parseServerMessage(payload) {
           radius: reader.u16() / NET_RADIUS_SCALE, amount: reader.f32(), kind: reader.u8(), sourceType: reader.u8(), sourceRarity: reader.u8() };
         if (!Number.isFinite(hit.amount) || hit.amount < 0 || hit.kind > 3) throw new Error("invalid combat damage");
         msg.hits.push(hit);
+      }
+      return msg;
+    }
+
+    if (type === ServerType.DetachmentField) {
+      msg.worldId = reader.u32();
+      msg.worldGeneration = reader.u64Key();
+      msg.plane = reader.u8();
+      msg.sequence = reader.u32();
+      msg.cellSize = reader.u16();
+      msg.background = reader.u8();
+      const flags = reader.u8();
+      const count = reader.u16();
+      const relative = (flags & 8) !== 0;
+      const invalidEmptyBatch = count === 0 && !(flags & 2 && flags & 4);
+      if (msg.worldGeneration === "0000000000000000" || msg.plane > 1 ||
+          msg.cellSize < 32 || msg.cellSize > 256 || (flags & ~15) || count > 64 ||
+          (!msg.sequence && !(flags & 1)) ||
+          invalidEmptyBatch ||
+          payload.length !== 24 + count * (relative ? 516 : 260))
+        throw new Error("invalid detachment field header");
+      msg.baseline = (flags & 1) !== 0;
+      msg.batchBegin = (flags & 2) !== 0;
+      msg.batchEnd = (flags & 4) !== 0;
+      msg.chunks = [];
+      const keys = new Set();
+      for (let i = 0; i < count; i++) {
+        const chunkX = reader.i16(), chunkY = reader.i16();
+        const key = `${chunkX},${chunkY}`;
+        if (keys.has(key)) throw new Error("duplicate detachment field chunk");
+        keys.add(key);
+        let values;
+        if (relative) {
+          values = new Int16Array(256);
+          for (let cell = 0; cell < values.length; cell++) {
+            const value = reader.i16();
+            if (value === -32768) throw new Error("invalid detachment field relative concentration");
+            values[cell] = value;
+          }
+        } else {
+          values = reader.rawBytes(256);
+        }
+        msg.chunks.push({ chunkX, chunkY, values });
       }
       return msg;
     }
@@ -813,13 +902,17 @@ export function packAuth({
   password = "",
   email = "",
   code = "",
+  invitationCode = "",
   recoveryDeviceId = "",
   recoveryToken = "",
 } = {}) {
   const nameBytes = fitUtf8(name, 32);
   const passwordBytes = fitUtf8(password, 64);
   const emailBytes = fitUtf8(email, 254);
-  const codeBytes = fitUtf8(code, 32);
+  const registration = mode === AuthMode.Register || mode === AuthMode.AccountRegister;
+  if (registration && invitationCode && !/^[A-Za-z0-9]{6}$/.test(invitationCode)) return null;
+  // Registration invitations share the existing code slot with email binding.
+  const codeBytes = fitUtf8(registration ? invitationCode : code, 32);
   if ((recoveryDeviceId && !/^[a-f0-9]{32}$/.test(recoveryDeviceId)) ||
       (recoveryToken && !/^[a-f0-9]{64}$/.test(recoveryToken))) return null;
   const deviceBytes = textEncoder.encode(recoveryDeviceId), tokenBytes = textEncoder.encode(recoveryToken);

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { drawFlowerDisc, drawFlowerFace, drawFlowerBandage, drawFlowerAntennae, drawTitanBody,
   getFlowerPalette, getTitanCoreRadius, stepFlowerFace, flowerGeometry, flowerAttachmentLayout,
   magicEyeOutline, titanGeometry, getFlowerFrameLayout } from "../web/src/flower_renderer.js";
-import { getCenteredSvgViewBox, centerPetalArtSvg } from "../web/src/petal_svg.js";
+import { squareViewBox } from "../web/src/petal_svg.js";
 import { createCombatFeedback, formatCombatAmount, stepHealthTrail } from "../web/src/combat_feedback.js";
 import { drawMovementGuide } from "../web/src/movement_guide.js";
 import { parseServerMessage, ServerType } from "../web/src/protocol.js";
@@ -122,6 +122,8 @@ for (const radius of [4, 8, 18, 32, 100, 256]) {
     const remote = getFlowerFrameLayout(radius, scale);
     const self = getFlowerFrameLayout(radius, scale, true);
     assert.ok(remote.nameBaseline - remote.nameSize > radius, "name must clear the body");
+    assert.ok(self.width > self.manaWidth && self.manaWidth > self.detachmentWidth);
+    assert.ok(self.barHeight > self.manaHeight && self.manaHeight > self.detachmentHeight);
     assert.ok(remote.barY > remote.nameBaseline, "bar must clear the name");
     assert.ok(remote.levelY > remote.barY + remote.barHeight, "level must clear the bar");
     assert.ok(self.barY < remote.barY && self.barY > radius, "local bar needs no empty name row");
@@ -138,15 +140,14 @@ assert.ok(antennaeLayout.y - antennaeArtHeight / 2 > -1.8 && antennaeLayout.y - 
 assert.equal(flowerAttachmentLayout.thirdEye.y, -14 / 25);
 assert.equal(flowerAttachmentLayout.douli.angle, 0);
 for (const box of [{ x: 12, y: 30, w: 80, h: 38 }, { x: 46, y: 38, w: 18, h: 32 }, { x: -45, y: 72, w: 40, h: 40 }]) {
-  const [x, y, w, h] = getCenteredSvgViewBox(box).split(" ").map(Number);
+  const [x, y, w, h] = squareViewBox([box.x, box.y, box.w, box.h]);
   assert.equal(w, h);
   assert.ok(Math.abs(x + w / 2 - (box.x + box.w / 2)) < 0.002);
   assert.ok(Math.abs(y + h / 2 - (box.y + box.h / 2)) < 0.002);
   assert.ok(x < box.x && y < box.y && x + w > box.x + box.w && y + h > box.y + box.h);
 }
-assert.equal(getCenteredSvgViewBox({ x: 0, y: 0, w: 0, h: 12 }), null);
-assert.equal(getCenteredSvgViewBox({ x: NaN, y: 0, w: 10, h: 12 }), null);
-assert.equal(centerPetalArtSvg("<svg/>"), "<svg/>", "headless fallback keeps the original asset");
+assert.equal(squareViewBox([0, 0, 0, 0]), undefined);
+assert.equal(squareViewBox([NaN, 0, 10, 12]), undefined);
 assert.notEqual(getFlowerPalette({ poisoned: true }).fill, getFlowerPalette().fill);
 assert.notEqual(getFlowerPalette({ hit: 1 }).fill, getFlowerPalette().fill);
 assert.notEqual(getFlowerPalette({ portrait: true }).fill, getFlowerPalette().fill);

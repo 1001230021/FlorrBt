@@ -544,14 +544,6 @@ button:active {
   display: none;
 }
 
-.auth-panel:not(.hidden) ~ .slots-panel {
-  visibility: hidden;
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    opacity var(--ui-motion-duration) var(--ui-motion-ease),
-    visibility 0s linear var(--ui-motion-duration);
-}
 
 .checkbox-row {
   display: flex !important;
@@ -598,7 +590,7 @@ button:active {
   z-index: 7;
   display: grid;
   place-items: center;
-  background: rgba(0, 0, 0, 0.22);
+  background: rgba(0, 0, 0, var(--death-shade, 0.25));
   pointer-events: none;
   transition:
     opacity var(--ui-motion-duration) var(--ui-motion-ease),
@@ -606,19 +598,19 @@ button:active {
 }
 
 .death-overlay.ui-motion-entering .death-card {
-  opacity: 0;
-  transform: translateY(4px);
+  opacity: var(--death-entry-opacity, 1);
+  transform: translateY(var(--death-entry-offset, 0px));
 }
 
 .death-overlay.ui-motion-exiting .death-card {
   opacity: 0;
-  transform: none;
+  transform: translateY(var(--death-entry-offset, 0px));
 }
 
 .death-overlay.ui-motion-target:not(.ui-motion-entering):not(.ui-motion-exiting)
   .death-card {
-  opacity: 1;
-  transform: none;
+  opacity: var(--death-entry-opacity, 1);
+  transform: translateY(var(--death-entry-offset, 0px));
 }
 
 .death-overlay.closed {
@@ -643,9 +635,8 @@ button:active {
   color: #fff;
   font-family: var(--ui-font-family);
   text-align: center;
-  transition:
-    transform 160ms ease-out,
-    opacity 160ms linear;
+  transform: translateY(var(--death-entry-offset, 0px));
+  transition: opacity 120ms linear;
 }
 
 .death-portrait { display: block; width: 192px; height: 144px; pointer-events: none; }
@@ -655,9 +646,10 @@ button:active {
 .death-loot-title,
 .death-revive-note {
   letter-spacing: 0;
-  -webkit-text-stroke: 2.5px #414141;
+  -webkit-text-stroke: 0.12em #000;
   paint-order: stroke fill;
-  text-shadow: 0 1px 1px #333;
+  text-shadow: none;
+  font-weight: 700;
 }
 
 .death-title {
@@ -735,19 +727,17 @@ button:active {
   width: 138px;
   height: 46px;
   padding: 0;
-  border: 5px solid #00a914;
+  border: 4px solid #17a721;
   border-radius: 7px;
-  background: #00d51b;
+  background: #1dd129;
   color: #fff;
   font-family: inherit;
   font-size: 24px;
-  font-weight: 900;
+  font-weight: 700;
   letter-spacing: 0;
-  text-shadow:
-    -1px -1px 0 #347838,
-    1px -1px 0 #347838,
-    -1px 1px 0 #347838,
-    1px 1px 0 #347838;
+  -webkit-text-stroke: 0.12em #000;
+  paint-order: stroke fill;
+  text-shadow: none;
   pointer-events: auto;
 }
 
@@ -760,19 +750,17 @@ button:active {
   width: 68px;
   height: 28px;
   padding: 0;
-  border: 3px solid #676767;
+  border: 3px solid #525252;
   border-radius: 4px;
-  background: #858585;
+  background: #666;
   color: #f6f6f6;
   font-family: inherit;
   font-size: 16px;
-  font-weight: 900;
+  font-weight: 700;
   letter-spacing: 0;
-  text-shadow:
-    -1px -1px 0 #616970,
-    1px -1px 0 #616970,
-    -1px 1px 0 #616970,
-    1px 1px 0 #616970;
+  -webkit-text-stroke: 0.12em #000;
+  paint-order: stroke fill;
+  text-shadow: none;
   pointer-events: auto;
 }
 
@@ -860,7 +848,7 @@ button:active {
   display: inline-block;
   width: 100%;
   height: 100%;
-  background-image: url("./assets/ui/settings.svg");
+  background-image: var(--texture-settings);
   background-repeat: no-repeat;
   background-position: center;
   background-size: 28px 28px;
@@ -870,7 +858,7 @@ button:active {
   display: inline-block;
   width: 100%;
   height: 100%;
-  background-image: url("./assets/ui/mob.svg");
+  background-image: var(--texture-mob);
   background-repeat: no-repeat;
   background-position: center;
   background-size: 28px 28px;
@@ -1234,19 +1222,19 @@ button:active {
 .quick-action-backpack {
   background-color: #5ba5dd;
   border-color: #4781ad;
-  background-image: url("./assets/ui/quick_backpack.svg");
+  background-image: var(--texture-quick-backpack);
 }
 
 .quick-action-talent {
   background-color: #e95c5c;
   border-color: #b64848;
-  background-image: url("./assets/ui/quick_talent.svg");
+  background-image: var(--texture-quick-talent);
 }
 
 .quick-action-craft {
   background-color: #f1a147;
   border-color: #bc7e37;
-  background-image: url("./assets/ui/quick_craft.svg");
+  background-image: var(--texture-quick-craft);
 }
 
 .quick-action-craft.forge-mode {
@@ -1254,12 +1242,31 @@ button:active {
   border-color: #464b4f;
 }
 
-.quick-action-room-config {
-  background-color: #8a8f94;
-  border-color: #63686d;
-  background-image: url("./assets/ui/settings.svg");
-  background-size: 40px 40px;
+.quick-action-phase {
+  background-color: #5b7275;
+  border-color: #35484a;
 }
+.quick-action-phase .quick-action-icon {
+  display: block;
+  position: absolute;
+  inset: 14px;
+  border: 3px solid #eef5e5;
+  border-radius: 50%;
+  transform: rotate(25deg) scaleX(.72);
+}
+.quick-action-phase .quick-action-icon::before {
+  content: "";
+  position: absolute;
+  width: 3px;
+  height: 22px;
+  left: 50%;
+  top: -4px;
+  background: #eef5e5;
+  transform: translateX(-50%) rotate(-25deg);
+}
+.quick-action-phase:disabled { opacity: .55; filter: grayscale(.7); }
+
+
 
 .chat-panel {
   --chat-message-background: rgba(128, 128, 128, 0.25);
@@ -2102,10 +2109,10 @@ button:active {
   -webkit-appearance: none;
   background-color: var(--settings-control-bg);
 
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'><path d='M1.6 1.4 6 5.8l4.4-4.4' fill='none' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+  background-image: var(--glyph-chevron);
   background-repeat: no-repeat;
   background-position: right 9px center;
-  background-size: 12px 8px;
+  background-size: 12px 12px;
   color: #fff;
   cursor: pointer;
   font: 900 14px/1.3 var(--ui-font-family);
@@ -2179,7 +2186,7 @@ button:active {
   display: block;
   width: 22px;
   height: 22px;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'><path d='M3.6 10.6 8 15 16.4 5.4' fill='none' stroke='%23ffffff' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+  background-image: var(--glyph-check);
   background-repeat: no-repeat;
   background-position: center;
   background-size: 20px 20px;
@@ -2244,14 +2251,15 @@ button:active {
   overflow: visible;
   pointer-events: none;
 }
-.talent-links line {
-  stroke: #b33f43;
-  stroke-width: 6;
-  stroke-linecap: round;
-  stroke-dasharray: 9 9;
-  transition: stroke 180ms ease;
+.talent-links span {
+  position: absolute;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 3px;
+  transform-origin: left center;
+  background: repeating-linear-gradient(to right, #b33f43 0 9px, transparent 9px 18px);
 }
-.talent-links line.owned { stroke: #a03c40; stroke-dasharray: none; }
+.talent-links span.owned { background: #a03c40; }
 .talent-root {
   position: absolute;
   left: 0;
@@ -2292,7 +2300,7 @@ button:active {
 .talent-root:active { transform: scale(0.97); }
 .talent-node.pending { opacity: 0.75; }
 .talent-icon { width: 34px; height: 34px; pointer-events: none; }
-.talent-icon svg, .talent-root svg { width: 100%; height: 100%; }
+.talent-icon img, .talent-root canvas { width: 100%; height: 100%; display: block; }
 
 .talent-cost {
   position: absolute;
@@ -2306,10 +2314,15 @@ button:active {
   pointer-events: none;
 }
 .talent-node.available .talent-cost { color: #fff; }
-.talent-hold-ring { position: absolute; inset: -7px; width: 68px; height: 68px; transform: rotate(-90deg); pointer-events: none; }
-.talent-hold-ring circle { fill: none; stroke: white; stroke-width: 3; stroke-dasharray: 1; stroke-dashoffset: 1; }
-.talent-node.holding .talent-hold-ring circle { animation: talent-hold-ring var(--talent-hold-duration) linear forwards; }
-@keyframes talent-hold-ring { to { stroke-dashoffset: 0; } }
+@property --talent-hold-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.talent-hold-ring {
+  position: absolute; inset: -7px; width: 68px; height: 68px; pointer-events: none;
+  border-radius: 50%;
+  background: conic-gradient(white var(--talent-hold-angle), transparent 0);
+  mask: radial-gradient(circle closest-side, transparent 85%, #000 87% 94%, transparent 96%);
+}
+.talent-node.holding .talent-hold-ring { animation: talent-hold-ring var(--talent-hold-duration) linear forwards; }
+@keyframes talent-hold-ring { to { --talent-hold-angle: 360deg; } }
 .talent-footer { display: flex; gap: 7px; align-items: center; z-index: 2; height: 42px; min-height: 42px; }
 .talent-help { flex: 1; color: white; font-size: 11px; line-height: 1.3; text-shadow: 1px 1px #75282c; }
 .talent-footer button { padding: 5px 12px; border: 3px solid #a23b3d; border-radius: 5px; color: white; background: #c3484b; font: 900 13px var(--ui-font-family); text-shadow: 1px 1px #66262b; }
@@ -2811,7 +2824,7 @@ button:active {
   position: absolute;
   inset: 0;
   z-index: 0;
-  background: url("./assets/slot_base.svg") center / contain no-repeat;
+  background: var(--texture-slot-base) center / contain no-repeat;
   pointer-events: none;
 }
 
@@ -2826,9 +2839,6 @@ button:active {
   box-shadow: none;
 }
 
-.slot.empty::before {
-  background: url("./assets/slot_base.svg") center / contain no-repeat;
-}
 
 .slot-durability-overlays,
 .slot-durability-layer {
@@ -2840,9 +2850,12 @@ button:active {
 }
 
 .slot-durability-overlays {
-  z-index: 2;
+  /* The opaque card stack is at 2; shade it while keeping badges at 5. */
+  z-index: 3;
   height: 100%;
   overflow: hidden;
+  -webkit-mask: var(--texture-slot-base) center / 100% 100% no-repeat;
+  mask: var(--texture-slot-base) center / 100% 100% no-repeat;
 }
 
 .slot-durability-layer {
@@ -2946,6 +2959,15 @@ button:active {
   transform: translate(-50%, -50%);
 }
 
+/* Reuse the slot artwork alpha so drifting icons and dark cover follow its
+   actual rounded outer contour instead of a rectangular clipping box. */
+.slot:not(.empty) .petal-stack,
+.petal-flight .petal-stack {
+  z-index: 2;
+  -webkit-mask: var(--texture-slot-base) center / 100% 100% no-repeat;
+  mask: var(--texture-slot-base) center / 100% 100% no-repeat;
+}
+
 .petal-bg,
 .petal-icon {
   position: absolute;
@@ -2957,26 +2979,28 @@ button:active {
 }
 
 .petal-icon {
-  left: 50%;
-  top: 50%;
+  left: calc(50% + var(--live-offset-x, 0px));
+  top: calc(50% + var(--live-offset-y, 0px));
   right: auto;
   bottom: auto;
   width: 92%;
   height: 92%;
   transform: translate(-50%, -50%) rotate(var(--live-angle, 0rad))
     rotate(var(--card-angle, 0rad))
-    scale(var(--live-scale, 1));
+    scale(var(--live-scale, 1)) scale(var(--petal-visual-scale, 1));
   object-fit: contain;
 }
 
 .petal-icon-copy {
+  left: calc(50% + var(--live-offset-x, 0px));
+  top: calc(50% + var(--live-offset-y, 0px));
   width: var(--copy-size, 60%);
   height: var(--copy-size, 60%);
   /* 先绕整堆中心旋转副本偏移，再旋转副本自身，保证多副本整体绕行。 */
   transform: translate(-50%, -50%) rotate(var(--live-angle, 0rad))
     translate(var(--copy-x, 0px), var(--copy-y, 0px))
     rotate(var(--copy-angle, 0rad)) rotate(var(--card-angle, 0rad))
-    scale(var(--live-scale, 1));
+    scale(var(--live-scale, 1)) scale(var(--petal-visual-scale, 1));
 }
 
 /* 卡片内 Linker 保持斜向素材，活体投射物服从权威朝向。 */
@@ -2986,8 +3010,31 @@ button:active {
 }
 
 .petal-live-visual {
-  transition: transform 40ms linear;
+  transition: transform 50ms linear;
   will-change: transform;
+  z-index: 1;
+}
+
+.petal-live-hit-flash {
+  opacity: 0;
+  z-index: 0;
+  filter: brightness(0) invert(1);
+  pointer-events: none;
+}
+
+.petal-stack.multi-copy .petal-icon.petal-live-hit-flash {
+  filter: brightness(0) invert(1);
+}
+
+.petal-live-hit-flash.active {
+  animation: petal-slot-hit-flash var(--hit-flash-duration, 150ms) linear both;
+}
+
+@keyframes petal-slot-hit-flash {
+  0% { opacity: 1; filter: brightness(0) invert(1); }
+  9.999% { opacity: .9; filter: brightness(0) invert(1); }
+  10% { opacity: .9; filter: brightness(0) saturate(100%) invert(16%) sepia(100%) saturate(7500%) brightness(118%) contrast(125%); }
+  100% { opacity: 0; filter: brightness(0) saturate(100%) invert(16%) sepia(100%) saturate(7500%) brightness(118%) contrast(125%); }
 }
 
 .petal-stack.multi-copy .petal-icon {
@@ -3277,6 +3324,7 @@ body.mobile-ui .slot-key-hints {
   grid-column: 2;
   grid-row: 3;
 }
+.mobile-phase-button { position: static; width: 58px; height: 58px; grid-column: 2; grid-row: 2; justify-self: center; align-self: center; font-size: 20px; }
 
 .mobile-action-cluster {
   position: fixed;
@@ -3422,12 +3470,9 @@ body.mobile-ui .slot-key-hints {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ui-motion-target,
-  .game-panel,
   .chat-panel,
   .death-card,
   .death-overlay,
-  :is(.codex-detail, .petal-info-tooltip),
   .craft-panel.forge-mode,
   .craft-stage-slot,
   .craft-result-slot {
@@ -3691,130 +3736,3 @@ body.mobile-ui .slot-key-hints {
   width: 100%;
   height: 100%;
 }
-
-/* 等待房配置面板：固定居中，按 schema 生成控件。 */
-.room-config-panel {
-  position: fixed !important;
-  left: 50% !important;
-  top: 50% !important;
-  bottom: auto !important;
-  transform: translate(-50%, -50%) !important;
-  width: min(620px, calc(100vw - 24px));
-  max-height: min(80vh, 760px);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  z-index: 70;
-  padding: 10px 12px 12px;
-}
-.florr-ui .room-config-panel { visibility: hidden; opacity: 0; pointer-events: none; }
-.florr-ui .room-config-panel.open { visibility: visible; opacity: 1; pointer-events: auto; }
-.room-config-body { overflow: auto; display: flex; flex-direction: column; gap: 10px; min-height: 120px; }
-.room-config-group { display: flex; flex-direction: column; gap: 6px; }
-.room-config-group-title { font-weight: 700; opacity: .85; padding: 2px 0; }
-.room-config-row {
-  display: grid;
-  grid-template-columns: minmax(110px, 1fr) minmax(150px, 1.4fr) auto;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 6px;
-  border-radius: 4px;
-}
-.room-config-row.error { outline: 2px solid #d9534f; }
-.room-config-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.room-config-control { display: flex; align-items: center; gap: 6px; }
-.room-config-control input[type="number"] { width: 86px; }
-.room-config-control input[type="range"] { flex: 1; min-width: 70px; }
-.room-config-control select,
-.room-config-control input[type="text"] { width: 100%; min-width: 0; }
-.room-config-reset { flex: 0 0 auto; font-size: 12px; padding: 2px 6px; }
-.room-config-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  padding-top: 4px;
-}
-.room-config-status { flex: 1; min-height: 18px; font-size: 13px; opacity: .9; }
-.room-config-status.error { color: #ff8a80; opacity: 1; }
-body.mobile-ui .room-config-row { grid-template-columns: 1fr auto; grid-template-areas: "label reset" "control control"; }
-body.mobile-ui .room-config-label { grid-area: label; }
-body.mobile-ui .room-config-control { grid-area: control; }
-body.mobile-ui .room-config-reset { grid-area: reset; }
-body.mobile-ui .room-config-control input[type="range"] { min-height: 32px; }
-
-/* 集合参数：条目列表 + 子编辑界面 */
-.room-config-collection { display: flex; flex-direction: column; gap: 6px; }
-.room-config-collection.error { outline: 2px solid #d9534f; border-radius: 4px; }
-.room-config-collection-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.room-config-add,
-.room-config-entry-edit,
-.room-config-entry-remove,
-.room-config-back {
-  font-size: 12px;
-  padding: 2px 8px;
-}
-.room-config-entry {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 6px;
-  border-radius: 4px;
-  background: rgba(0, 0, 0, .12);
-}
-.room-config-entry-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.room-config-empty { font-size: 12px; opacity: .7; padding: 2px 6px; }
-.room-config-item-head { display: flex; align-items: center; gap: 10px; }
-.room-config-item-title { font-weight: 700; }
-.room-config-pick { align-self: flex-start; font-size: 13px; padding: 4px 10px; }
-
-/* 地图选点：目标地图的小地图样式缩略图 + 点击取坐标 */
-.room-config-map-picker {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  display: grid;
-  place-items: center;
-  background: rgba(0, 0, 0, .45);
-}
-.room-config-map-frame {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: min(560px, calc(100vw - 24px));
-  max-height: min(88vh, 800px);
-  padding: 10px 12px 12px;
-  border: 4px solid var(--game-panel-border, #bfa231);
-  border-radius: 6px;
-  background: var(--game-panel-background, #f4d03f);
-  color: #263241;
-}
-.room-config-map-status { min-height: 18px; font-size: 13px; }
-.room-config-map-status.error { color: #8a1f1f; }
-.room-config-map-stage { position: relative; display: flex; justify-content: center; min-height: 120px; overflow: auto; }
-.room-config-map-canvas {
-  display: block;
-  max-width: 100%;
-  max-height: 60vh;
-  width: auto;
-  height: auto;
-  image-rendering: pixelated;
-  cursor: crosshair;
-  border-radius: 4px;
-  background: #f4f5f2;
-}
-.room-config-map-marker {
-  position: absolute;
-  width: 14px;
-  height: 14px;
-  margin: -7px 0 0 -7px;
-  border: 2px solid #fff;
-  border-radius: 50%;
-  background: #d9534f;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, .5);
-  pointer-events: none;
-}
-.room-config-map-footer { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
-.room-config-map-value { flex: 1; font-size: 13px; font-variant-numeric: tabular-nums; }

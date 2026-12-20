@@ -5,7 +5,12 @@
     "name": "繁體中文"
   },
   "ui": {
-    "loadingStages": { "map": "載入地圖", "tiles": "載入附近地形", "scene": "準備畫面", "ready": "準備完成" },
+    "loadingStages": {
+      "map": "載入地圖",
+      "tiles": "載入附近地形",
+      "scene": "準備畫面",
+      "ready": "準備完成"
+    },
     "slotCounter": {
       "live": "即時數值：{value}",
       "inactive": "副槽花瓣未啟動，沒有即時蓄能",
@@ -51,6 +56,8 @@
       "logout": "登出",
       "loggedOut": "已登出",
       "startGame": "開始遊戲",
+      "ready": "進入遊戲",
+      "map": "地圖",
       "signedInAs": "目前帳戶",
       "close": "關閉帳戶面板",
       "socket": "連接地址",
@@ -58,6 +65,7 @@
       "password": "密碼",
       "email": "郵箱",
       "code": "驗證碼",
+      "invitationCode": "邀請碼（伺服器啟用時必填）",
       "sendCode": "發送驗證碼",
       "bindingNotice": "綁定並驗證郵箱後即可完成登入。",
       "emailBindingTitle": "郵箱綁定",
@@ -92,6 +100,7 @@
       "talentsWithPointsTitle": "天賦 [X] - {count} TP",
       "craft": "合成",
       "craftTitle": "合成 [C]",
+      "phantomBandage": "幻影繃帶鎖定狀態",
       "roomConfig": "房間設定",
       "roomConfigTitle": "房間設定",
       "settings": "設置",
@@ -161,7 +170,11 @@
       }
     },
     "settings": {
-      "tabs": { "game": "遊戲", "graphics": "畫面", "controls": "操作" },
+      "tabs": {
+        "game": "遊戲",
+        "graphics": "畫面",
+        "controls": "操作"
+      },
       "damageNumbers": "顯示傷害數字",
       "screenShake": "螢幕震動",
       "liveIcons": "動態槽位圖示",
@@ -227,7 +240,7 @@
       "close": "關閉天賦",
       "points": "{count} TP",
       "center": "回到中心",
-      "panHint": "拖動或滾輪旋轉 · Ctrl+滾輪縮放 · 長按節點",
+      "panHint": "拖動或滾輪旋轉 · 長按節點",
       "reset": "重置",
       "resetConfirm": "確認重置",
       "pending": "等待伺服器確認…",
@@ -253,6 +266,9 @@
         "attackRange": "攻擊範圍",
         "reloadCut": "冷卻縮減",
         "undead": "不死時間",
+        "lockDuration": "鎖定時間",
+        "detachmentCost": "剝離度消耗",
+        "overloadMultiplier": "過載倍率",
         "summonHp": "召喚物生命",
         "summonDmg": "召喚物傷害",
         "linkedHp": "連接生命",
@@ -337,6 +353,8 @@
       "attack": "攻擊",
       "defendLabel": "B",
       "defend": "防禦",
+      "phaseLabel": "自動",
+      "phase": "幻影繃帶在裝備時自動觸發",
       "swapLabel": "X",
       "swap": "交換整排主槽與副槽花瓣",
       "menu": "選單",
@@ -350,8 +368,6 @@
       "send": "傳送",
       "slotActions": "花瓣槽操作",
       "slotSwap": "主副槽換位",
-      "zoomIn": "放大天賦樹",
-      "zoomOut": "縮小天賦樹",
       "close": "關閉",
       "viewMore": "視野 ＋",
       "viewLess": "視野 －",
@@ -360,7 +376,28 @@
     },
     "codex": {
       "title": "生物圖鑑",
-      "close": "關閉生物圖鑑"
+      "close": "關閉生物圖鑑",
+      "expensiveExcluded": "擴展生物的擊殺不會解鎖圖鑑，也不計入普通品質的擊殺數。"
+    },
+    "dev": {
+      "rarity": "品質／修飾標記",
+      "applySelection": "套用至選取的實體"
+    },
+    "pallid": {
+      "detachment": "剝離度",
+      "detachmentPercent": "剝離度百分比",
+      "materialPlane": "物質位面",
+      "pallidPlane": "蒼白位面",
+      "locked": "剝離度已鎖定 · 剩餘 {seconds} 秒",
+      "lockAction": "裝備幻影繃帶後立刻鎖定剝離度",
+      "reloading": "幻影繃帶鎖定等待結算",
+      "settling": "幻影繃帶鎖定正在結算",
+      "actionStatus": "{action} · 剝離度 {detachment}%",
+      "petals": {
+        "phantomBandage": "裝備時鎖定剝離度並暫存期間的增減量。結束後結算並卸回背包，超過上限或低於下限時釋放多條資訊鏈。",
+        "phantomFang": "將生成時消耗的剝離度轉移給敵人，目標每高一個數值等級，轉移量減半。未轉出的部分返還，非接觸銷毀時雙倍返還生成消耗。",
+        "phantomGlass": "傷害乘以 max(自身剝離度−目標剝離度, 0)，受到傷害時也按自身與攻擊者的剝離度差縮放。無命中冷卻。"
+      }
     }
   },
   "status": {
@@ -382,6 +419,7 @@
     "menuInventoryLoading": "正在載入背包…",
     "accountEmpty": "賬號不能爲空",
     "passwordEmpty": "密碼不能爲空",
+    "invitationCodeInvalid": "邀請碼必須為 6 位英文字母或數字",
     "emailEmpty": "郵箱不能爲空",
     "verificationCodeEmpty": "驗證碼不能爲空",
     "bindingSessionExpired": "郵箱綁定工作階段已失效，請重新登入",
@@ -397,7 +435,44 @@
     "authenticated": "驗證成功",
     "authFailed": "驗證失敗",
     "renderScaleLowered": "為維持幀率，渲染解析度已自動降至 {scale}x",
-    "renderScaleRaised": "渲染解析度已自動回升至 {scale}x"
+    "renderScaleRaised": "渲染解析度已自動回升至 {scale}x",
+    "authMessages": {
+      "loggedIn": "登入成功。",
+      "registered": "帳號註冊成功。",
+      "reconnected": "重新連線成功。",
+      "loggedOut": "已登出。",
+      "accountOnline": "該帳號已在其他位置登入。",
+      "registrationSaving": "註冊資訊仍在儲存中，請稍後再嘗試登入。",
+      "authFailed": "登入失敗，請檢查帳號資訊後重試。",
+      "invitationUnavailable": "邀請碼無效或已被使用。請檢查邀請碼，或向服主取得新的邀請碼。",
+      "accountEmpty": "請輸入帳號。",
+      "passwordEmpty": "請輸入密碼。",
+      "accountExists": "該帳號已被註冊。",
+      "accountMissing": "該帳號不存在。",
+      "incorrectPassword": "密碼錯誤。",
+      "passwordRequired": "請輸入密碼以登入。",
+      "recoveryExpired": "儲存的登入憑證已過期或被撤銷，請輸入密碼。",
+      "loginRateLimited": "登入嘗試過於頻繁，請稍後重試。",
+      "registrationRateLimited": "註冊嘗試過於頻繁，請稍後重試。",
+      "authPending": "帳號請求正在處理中，請稍候。",
+      "authBusy": "登入服務繁忙，請稍後重試。",
+      "registrationInvalid": "註冊失敗，請檢查帳號資訊和邀請碼。",
+      "emailInvalid": "請輸入有效的電子郵件地址。",
+      "emailInUse": "該電子郵件地址已被使用。",
+      "emailDisabled": "此伺服器未啟用信箱綁定。",
+      "emailUnavailable": "電子郵件驗證服務暫不可用，請稍後重試。",
+      "emailBindingRequired": "請綁定並驗證信箱，以完成登入。",
+      "emailVerificationRequired": "請驗證已綁定的信箱，以完成登入。",
+      "bindingSessionExpired": "請重新登入後再綁定信箱。",
+      "codeSending": "正在傳送驗證碼…",
+      "codeSent": "驗證碼已傳送，請檢查收件匣。",
+      "codeFailed": "電子郵件驗證失敗，請檢查驗證碼後重試。",
+      "emailBound": "信箱綁定成功。",
+      "enteredGame": "已進入遊戲。",
+      "codeRequired": "請先取得驗證碼。",
+      "codeExpired": "驗證碼已過期，請重新取得。",
+      "codeIncorrect": "驗證碼錯誤，請檢查後重試。"
+    }
   },
   "commands": {
     "language": {
@@ -520,7 +595,7 @@
       "eternal": "永恆",
       "unique": "唯一",
       "primordial": "原初",
-      "exotic": "何異位"
+      "expensive": "擴展"
     },
     "petals": {
       "none": "無",
@@ -550,6 +625,9 @@
       "blood_sacrifice": "血祭",
       "corruption": "腐化",
       "bandage": "繃帶",
+      "phantom_bandage": "幻影繃帶",
+      "phantom_fang": "幻影尖牙",
+      "phantom_glass": "幻影玻璃",
       "heavy": "重",
       "faster": "更快",
       "yggdrasil": "世界樹",
@@ -652,8 +730,12 @@
       "bubble": "泡泡",
       "crab": "螃蟹",
       "jellyfish": "水母",
-      "magic_firefly": "魔法螢火蟲"
-      ,"firefly_larva": "螢火蟲幼蟲"
+      "magic_firefly": "魔法螢火蟲",
+      "firefly_larva": "螢火蟲幼蟲"
+    },
+    "expensive": {
+      "modifier": "修飾標記",
+      "description": "擴展是解鎖品質限制技能的修飾標記。屬性數值仍按實體的實際品質計算（預設為普通）。"
     }
   },
   "talents": {
@@ -791,7 +873,9 @@
       "firefly": "受擊後會追擊攻擊者。低於超級時，閃電反擊只響應生物的直接攻擊，玩家花朵和花瓣除外；超級起可反擊其他攻擊來源，更高稀有度還會主動放電。永恆、唯一和原初個體在戰鬥中可召喚生物。",
       "magic_firefly": "使用魔法連鎖閃電，反擊和主動放電條件與普通螢火蟲相同。永恆、唯一和原初個體在戰鬥中可召喚同稀有度的魔法螢火蟲。",
       "firefly_larva": "由頭部帶領多個體節行動，會咬住敵人並持續施加毒素。頭部和體節也能為經過的魔法閃電提供增傷。"
-    }
+    },
+    "nazarGuard": "守護時間：{seconds} 秒。超級：0.5 秒；永恆／唯一：1 秒；原初：3 秒。究極及以下和擴展無法觸發。",
+    "tombRemnant": "死亡後留下裝飾性墓碑，墓碑無碰撞。"
   },
   "maps": {
     "garden": "花園",
@@ -800,6 +884,8 @@
     "training_grounds": "訓練場",
     "waiting_room": "等待室",
     "garden_walltest": "花園（牆體測試）",
-    "test": "測試"
+    "test": "測試",
+    "pallid_trial": "蒼白試煉",
+    "ctf_verge": "奪旗邊境"
   }
 }

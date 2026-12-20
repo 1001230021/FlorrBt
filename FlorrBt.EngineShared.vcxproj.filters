@@ -39,6 +39,15 @@
     <ClInclude Include="src\Engine\map_tools.h">
       <Filter>src\Engine</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\map_types.h">
+      <Filter>src\Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\map_geometry.h">
+      <Filter>src\Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\number_parse.h">
+      <Filter>src\Engine</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\spatial_hash_grid.h">
       <Filter>src\Engine</Filter>
     </ClInclude>
@@ -98,6 +107,15 @@
       <Filter>src\Shared</Filter>
     </ClInclude>
     <ClInclude Include="src\Shared\shared.h">
+      <Filter>src\Shared</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Shared\chat_flag.h">
+      <Filter>src\Shared</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Shared\combat_feedback.h">
+      <Filter>src\Shared</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Shared\gameplay_types.h">
       <Filter>src\Shared</Filter>
     </ClInclude>
     <ClInclude Include="src\Shared\state_type.h">
@@ -199,5 +217,76 @@
   <ItemGroup>
     <ClInclude Include="src\Shared\client_features.h" />
     <ClInclude Include="src\Shared\account_identity.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\Shared\config\config_defaults.cpp">
+      <Filter>src\Shared</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Shared\config\config_registry.cpp">
+      <Filter>src\Shared</Filter>
+    </ClCompile>
+    <ClInclude Include="src\Shared\config\config_registry.h">
+      <Filter>src\Shared</Filter>
+    </ClInclude>
+    <None Include="src\Shared\config\entities_entries.inc">
+      <Filter>src\Shared</Filter>
+    </None>
+    <None Include="src\Shared\config\gameplay_entries.inc">
+      <Filter>src\Shared</Filter>
+    </None>
+    <ClInclude Include="src\Shared\config\mob_config.h">
+      <Filter>src\Shared</Filter>
+    </ClInclude>
+    <None Include="src\Shared\config\mob_defaults.inc">
+      <Filter>src\Shared</Filter>
+    </None>
+    <ClInclude Include="src\Shared\config\petal_config.h">
+      <Filter>src\Shared</Filter>
+    </ClInclude>
+    <None Include="src\Shared\config\petal_defaults.inc">
+      <Filter>src\Shared</Filter>
+    </None>
+    <None Include="src\Shared\config\runtime_entries.inc">
+      <Filter>src\Shared</Filter>
+    </None>
+    <ClInclude Include="src\Shared\config\server_config.h">
+      <Filter>src\Shared</Filter>
+    </ClInclude>
+    <None Include="src\Shared\config\server_defaults.inc">
+      <Filter>src\Shared</Filter>
+    </None>
+    <ClInclude Include="src\Shared\config\units.h">
+      <Filter>src\Shared</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Shared\config\world_config.h">
+      <Filter>src\Shared</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Shared\config\values.h">
+      <Filter>src\Shared</Filter>
+    </ClInclude>
+    <None Include="src\Shared\config\world_defaults.inc">
+      <Filter>src\Shared</Filter>
+    </None>
+    <None Include="src\Shared\config\world_entries.inc">
+      <Filter>src\Shared</Filter>
+    </None>
+    <ClInclude Include="src\Shared\protocol\client_messages.h">
+      <Filter>src\Shared</Filter>
+    </ClInclude>
+    <ClCompile Include="src\Shared\protocol\client_messages_codec.cpp">
+      <Filter>src\Shared</Filter>
+    </ClCompile>
+    <ClInclude Include="src\Shared\protocol\server_messages.h">
+      <Filter>src\Shared</Filter>
+    </ClInclude>
+    <ClCompile Include="src\Shared\protocol\server_messages_codec.cpp">
+      <Filter>src\Shared</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Shared\protocol\snapshot_codec.cpp">
+      <Filter>src\Shared</Filter>
+    </ClCompile>
+    <ClInclude Include="src\Shared\protocol\snapshot_types.h">
+      <Filter>src\Shared</Filter>
+    </ClInclude>
   </ItemGroup>
 </Project>

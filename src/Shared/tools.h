@@ -64,7 +64,7 @@ inline int GetLevel(ERarity rarity)
     switch (rarity)
     {
     case ERarity::Common:
-    case ERarity::Exotic:
+    case ERarity::Expensive:
         return 1;
     case ERarity::Unusual:
         return 2;

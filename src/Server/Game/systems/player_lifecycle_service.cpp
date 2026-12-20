@@ -1,11 +1,15 @@
 #include "player_lifecycle_service.h"
+#include "../../../Engine/map_geometry.h"
 #include "../../../Engine/logger.h"
-#include "../../../Shared/game_config.h"
+#include "../../../Shared/config/mob_config.h"
+#include "../../../Shared/config/world_config.h"
 #include "../../../Shared/tools.h"
 #include "../entities/flower.h"
 #include "../entities/mob.h"
 #include "../gameworld.h"
 #include "../player.h"
+#include "character_service.h"
+#include "gameplay_events.h"
 #include <cmath>
 #include <limits>
 #include <random>
@@ -139,7 +143,7 @@ void LogCheckpoint(const CPlayer& player, const std::string& msg) {}
 
 void UpdatePlayerCheckpoint(CPlayer& player)
 {
-    if (!player.IsAuthenticated()) return;
+    if (!player.IsAuthenticated() || player.HasNpcInventory()) return;
 
     CEntity* entity = player.GetEntity();
     if (!entity || entity->IsMarkedForDes() || entity->IsDead()) return;
@@ -182,6 +186,7 @@ void UpdatePlayerCheckpoint(CPlayer& player)
         }
 
         player.m_cp_stack.push_back({ checkpoint.id, checkpoint.level, count });
+        CCharacterService::SaveLocation(player);
         LogCheckpoint(player, "hit " + CheckpointLabel(checkpoint) + " pos=" + Vec2String(entity->Pos()) + " stack " +
                                   before_stack + " -> " + CheckpointStackLabel(player));
         return;
@@ -323,25 +328,33 @@ void CPlayerLifecycleService::ProcessDropPickups(const std::vector<std::unique_p
     for (const auto& player : players)
     {
         if (!player || !player->IsConnected() || !player->IsAuthenticated()) continue;
+        CCharacterService::SampleLocation(*player);
         if (ShouldUpdatePlayerCheckpoint(*player)) UpdatePlayerCheckpoint(*player);
         if (player->TickDropPickup())
         {
-            notifier.QueueInventory(*player);
+            notifier.QueueInventoryUpdate(*player);
             notifier.QueueOwnerStateUpdate(*player);
         }
     }
 }
 
-CEntity* CPlayerLifecycleService::SpawnPlayer(CPlayer& player, CGameWorld& world, EPlayerSpawnReason reason) const
+CEntity* CPlayerLifecycleService::SpawnPlayer(CPlayer& player, CGameWorld& world, EPlayerSpawnReason reason,
+                                             const SCharacterLocation* resume) const
 {
     if (!player.CanEnterWorld(world)) return nullptr;
     if (world.IsRecovering()) return nullptr;
     const bool entering_world = player.GetWorld() != &world;
+    const auto* previous_world = player.GetWorld();
+    const SWorldHandle previous_world_handle = previous_world
+        ? SWorldHandle{previous_world->GetId(), previous_world->GetInstanceGeneration()} : SWorldHandle{};
     std::vector<SPlayerCheckpointEntry> checkpoint_stack_before;
     if (reason == EPlayerSpawnReason::Respawn) checkpoint_stack_before = player.m_cp_stack;
 
     std::optional<florrbt::Vector2f> spawn_pos;
-    if (auto* controller = world.GetController()) spawn_pos = controller->SelectPlayerSpawn(world, player, reason);
+    if (resume && resume->alive && resume->has_position)
+        spawn_pos = florrbt::Vector2f{static_cast<float>(resume->x), static_cast<float>(resume->y)};
+    if (!spawn_pos)
+        if (auto* controller = world.GetController()) spawn_pos = controller->SelectPlayerSpawn(world, player, reason);
     if (!spawn_pos)
     {
         spawn_pos = reason == EPlayerSpawnReason::MenuResume ? PickRespawnPosition(player, world, false)
@@ -352,6 +365,12 @@ CEntity* CPlayerLifecycleService::SpawnPlayer(CPlayer& player, CGameWorld& world
     auto restore_checkpoint_stack = [&]() {
         if (reason == EPlayerSpawnReason::Respawn) player.m_cp_stack = checkpoint_stack_before;
     };
+    if (resume)
+    {
+        const auto safe = world.NearestUnblockedPosition(*spawn_pos, game_config::mob_player_flower_radius);
+        if (!safe) { restore_checkpoint_stack(); return nullptr; }
+        spawn_pos = safe;
+    }
 
     auto entity = CreateMob(EMobType::PlayerFlower, &world, *spawn_pos, ERarity::Common);
     auto* raw_flower = dynamic_cast<CPlayerFlower*>(entity.get());
@@ -363,6 +382,9 @@ CEntity* CPlayerLifecycleService::SpawnPlayer(CPlayer& player, CGameWorld& world
 
     auto* old_mob = dynamic_cast<CMobBase*>(player.GetEntity());
     auto* old_flower = dynamic_cast<CPlayerFlower*>(old_mob);
+    const auto inherited_lock = old_flower && old_flower->Detachment().HasDeferredLock()
+        ? std::optional{old_flower->Detachment()} : std::nullopt;
+    const EWorldPlane inherited_plane = old_flower ? old_flower->Plane() : EWorldPlane::Material;
     std::string scope_error;
     auto progress = player.PrepareGameplayScope(world, world.GetController(), raw_flower, scope_error);
     if (!progress)
@@ -376,6 +398,21 @@ CEntity* CPlayerLifecycleService::SpawnPlayer(CPlayer& player, CGameWorld& world
         if (const auto* prototype = FindMobPrototype(old_mob->GetMobType()); prototype && prototype->m_controller_factory)
             released_ai = prototype->m_controller_factory(old_mob->GetRarity());
     raw_flower->m_name = player.GetName();
+    if (inherited_lock)
+        raw_flower->RestorePlaneState(inherited_plane, *inherited_lock);
+    else if (resume && (resume->alive || resume->detachment_lock_slot >= 0))
+    {
+        SDetachmentState detachment;
+        detachment.value = static_cast<float>(resume->detachment);
+        detachment.phase = static_cast<EDetachmentPhase>(resume->detachment_phase);
+        detachment.lock_remaining = static_cast<float>(resume->detachment_lock_remaining);
+        detachment.deferred_delta = resume->detachment_deferred_delta;
+        detachment.lock_slot = resume->detachment_lock_slot;
+        detachment.lock_slot_epoch = resume->detachment_lock_slot_epoch;
+        detachment.lock_rarity = resume->detachment_lock_rarity;
+        raw_flower->RestorePlaneState(resume->plane == ECharacterPlane::Pallid ? EWorldPlane::Pallid : EWorldPlane::Material,
+                                      detachment);
+    }
     raw_flower = dynamic_cast<CPlayerFlower*>(world.InsertEntity(std::move(entity)));
     if (!raw_flower)
     {
@@ -383,10 +420,20 @@ CEntity* CPlayerLifecycleService::SpawnPlayer(CPlayer& player, CGameWorld& world
         return nullptr;
     }
 
-    if (old_flower) old_flower->PrepareRespawnDestroy(EEntityRemovalReason::Replaced);
+    if (old_flower)
+    {
+        if (inherited_lock)
+        {
+            auto transferred = old_flower->Detachment();
+            transferred.ClearDeferredLock();
+            old_flower->RestorePlaneState(old_flower->Plane(), transferred);
+        }
+        old_flower->PrepareRespawnDestroy(EEntityRemovalReason::Replaced);
+    }
     player.SetOwnedEntity(raw_flower);
     if (old_mob && !old_flower) old_mob->ReleasePlayerControl(std::move(released_ai));
     progress->Commit(old_flower);
+    if (raw_flower->Detachment().HasDeferredLock()) raw_flower->RebindPhantomBandageLockSource();
     raw_flower->SynchronizeEnvironment();
 
     if (auto* controller = world.GetController())
@@ -397,6 +444,15 @@ CEntity* CPlayerLifecycleService::SpawnPlayer(CPlayer& player, CGameWorld& world
     if (reason == EPlayerSpawnReason::Login) player.ConsumeUseNewPlayerSpawn();
     auto* ready_flower = dynamic_cast<CPlayerFlower*>(player.GetEntity());
     if (ready_flower) ready_flower->SynchronizeEnvironment();
+    if (ready_flower)
+    {
+        player.m_character_resume_pending = false;
+        CCharacterService::SaveLocation(player);
+        if (reason == EPlayerSpawnReason::Login || entering_world)
+            world.GameplayEvents().Publish(SAreaEntered{
+                CaptureGameplaySubject(world, ready_flower->GetHandle()), previous_world_handle,
+                reason == EPlayerSpawnReason::Login ? "login" : "spawn"});
+    }
 
     player.m_logged_missing_entity = false;
     LOG_INFO("network", "Player " + std::to_string(player.GetId()) +

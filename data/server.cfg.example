@@ -3,5 +3,7 @@
 set port 10012
 set account_backend json
 set email_enabled 0
+// Startup-only field geometry shared by every world. Supported range is 32..256 world units.
+set detachment_field_cell_size 64
 // For production MySQL/email/RCON configuration, see
 // deploy/windows/server.cfg.example. Keep credentials only in data/server.cfg.

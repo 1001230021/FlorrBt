@@ -100,9 +100,9 @@ assert.ok(imageCalls.findIndex(call => call[0] === attachmentImages.bandage) > 0
   "upper petals are drawn behind the flower and its attachments");
 for (const kind of ["antennae", "bandage"]) {
   const layout = flowerAttachmentLayout[kind];
-  const size = 36 * layout.size;
+  const size = 37.5 * layout.size;
   assert.deepEqual(imageCalls.find(call => call[0] === attachmentImages[kind]),
-    [attachmentImages[kind], -size / 2, 36 * layout.y - size / 2, size, size]);
+    [attachmentImages[kind], -size / 2, 37.5 * layout.y - size / 2, size, size]);
 }
 assert.equal(canvas.width, 192);
 assert.equal(canvas.height, 144);

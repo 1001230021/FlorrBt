@@ -24,14 +24,14 @@ TEST(NazarGuardConsumesOneChargePerWindowAndReloadsOnlyAfterThird)
 
 TEST(NazarForbiddenRaritiesNeverConsumeChargesOrStartGuard)
 {
-    for (auto rarity : {ERarity::Common, ERarity::Ultra, ERarity::Exotic})
+    for (auto rarity : {ERarity::Common, ERarity::Ultra, ERarity::Expensive})
     {
         int charges = 3; float guard = 0.f, reload = 0.f;
         for (int hit = 0; hit < 20; ++hit) CHECK(!expansion_rules::StartNazarGuard(rarity, charges, guard, reload));
         CHECK(charges == 3); CHECK(guard == 0.f); CHECK(reload == 0.f);
     }
-    CHECK(GetLevel(ERarity::Exotic) == 1);
-    CHECK(SupportsMobSkillAtLeast(ERarity::Exotic, ERarity::Primordial));
+    CHECK(GetLevel(ERarity::Expensive) == 1);
+    CHECK(SupportsMobSkillAtLeast(ERarity::Expensive, ERarity::Primordial));
 }
 
 TEST(NazarLargeTickAndInvalidTickPreserveFiniteTimers)
@@ -48,7 +48,7 @@ TEST(NazarLargeTickAndInvalidTickPreserveFiniteTimers)
     CHECK(guard == 3.f);
 }
 
-TEST(RoachSpeedDecreasesWithHealthAndRetainsExoticBaseScale)
+TEST(RoachSpeedDecreasesWithHealthAndRetainsExpensiveBaseScale)
 {
     CHECK_NEAR(expansion_rules::RoachSpeedFactor(100.f, 100.f), 1.f, .00001f);
     CHECK_NEAR(expansion_rules::RoachSpeedFactor(50.f, 100.f), .575f, .00001f);

@@ -37,8 +37,24 @@
     <Filter Include="src\Server\Auth">
       <UniqueIdentifier>{4B912AC0-B98B-4A3A-99D5-7385D1729E1C}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\Server\Game\controllers\ant_kingdom" />
+    <Filter Include="src\Server\Game\controllers\ant_kingdom\entities" />
+    <Filter Include="src\Server\Game\controllers\deathmatch" />
+    <Filter Include="src\Server\Game\controllers\mob_pvp" />
+    <Filter Include="src\Server\Game\controllers\mutable_terrain" />
+    <Filter Include="src\Server\Game\controllers\pvp" />
+    <Filter Include="src\Server\Game\controllers\sandbox" />
+    <Filter Include="src\Server\Game\controllers\shared" />
+    <Filter Include="src\Server\Game\controllers\termite_mound" />
+    <Filter Include="src\Server\Game\controllers\waiting" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="src\Server\Game\controllers\sandbox\sandbox_controller.h">
+      <Filter>src\Server\Game\controllers\sandbox</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Server\Game\controllers\deathmatch\deathmatch_controller.h">
+      <Filter>src\Server\Game\controllers\deathmatch</Filter>
+    </ClInclude>
     <ClInclude Include="src\Server\Auth\email_verification_service.h">
       <Filter>src\Server\Auth</Filter>
     </ClInclude>
@@ -150,11 +166,11 @@
     <ClInclude Include="src\Server\Game\talent.h">
       <Filter>src\Server\Game</Filter>
     </ClInclude>
-    <ClInclude Include="src\Server\Game\gamecontrollers\waitingcontroller.h">
-      <Filter>src\Server\Game\gamecontrollers</Filter>
+    <ClInclude Include="src\Server\Game\controllers\waiting\waiting_controller.h">
+      <Filter>src\Server\Game\controllers\waiting</Filter>
     </ClInclude>
-    <ClInclude Include="src\Server\Game\gamecontrollers\world_controller_factory.h">
-      <Filter>src\Server\Game\gamecontrollers</Filter>
+    <ClInclude Include="src\Server\Game\controllers\world_controller_factory.h">
+      <Filter>src\Server\Game\controllers</Filter>
     </ClInclude>
     <ClInclude Include="src\Server\Game\systems\snapshot_service.h">
       <Filter>src\Server\Game\systems</Filter>
@@ -291,11 +307,11 @@
     <ClCompile Include="src\Server\Game\gamecontrollers\spawn_rules.cpp">
       <Filter>src\Server\Game\gamecontrollers</Filter>
     </ClCompile>
-    <ClCompile Include="src\Server\Game\gamecontrollers\waitingcontroller.cpp">
-      <Filter>src\Server\Game\gamecontrollers</Filter>
+    <ClCompile Include="src\Server\Game\controllers\waiting\waiting_controller.cpp">
+      <Filter>src\Server\Game\controllers\waiting</Filter>
     </ClCompile>
-    <ClCompile Include="src\Server\Game\gamecontrollers\world_controller_factory.cpp">
-      <Filter>src\Server\Game\gamecontrollers</Filter>
+    <ClCompile Include="src\Server\Game\controllers\world_controller_factory.cpp">
+      <Filter>src\Server\Game\controllers</Filter>
     </ClCompile>
     <ClCompile Include="src\Server\Game\entities\drop.cpp">
       <Filter>src\Server\Game\entities</Filter>
@@ -343,7 +359,7 @@
     <ClCompile Include="src\Server\Game\systems\natural_spawn_population.cpp" />
     <ClCompile Include="src\Server\Game\systems\combat_events.cpp" />
     <ClCompile Include="src\Server\Game\gamecontrollers\open_world_rules.cpp" />
-    <ClCompile Include="src\Server\Game\gamecontrollers\match_rules.cpp" />
+    <ClCompile Include="src\Server\Game\controllers\shared\match_rules.cpp" />
     <ClCompile Include="src\Server\Game\extensions\party_extension.cpp" />
     <ClCompile Include="src\Server\Transport\report_review.cpp" />
     <ClCompile Include="src\Server\HotReload\hot_reload_snapshot.cpp" />
@@ -355,7 +371,7 @@
     <ClInclude Include="src\Server\Game\systems\natural_spawn_population.h" />
     <ClInclude Include="src\Server\Game\systems\combat_events.h" />
     <ClInclude Include="src\Server\Game\gamecontrollers\open_world_rules.h" />
-    <ClInclude Include="src\Server\Game\gamecontrollers\match_rules.h" />
+    <ClInclude Include="src\Server\Game\controllers\shared\match_rules.h" />
     <ClInclude Include="src\Server\Game\extensions\party_extension.h" />
     <ClInclude Include="src\Server\Transport\report_review.h" />
   </ItemGroup>
@@ -366,6 +382,26 @@
     <ClCompile Include="src\Server\Auth\oauth_provider.cpp" />
     <ClCompile Include="src\Server\Auth\account_link_service.cpp" />
     <ClCompile Include="src\Server\Persistence\account_identity_codec.cpp" />
+    <ClCompile Include="src\Server\Persistence\character_state_codec.cpp" />
+    <ClCompile Include="src\Server\committed_console_output.cpp" />
+    <ClInclude Include="src\Server\committed_console_output.h" />
+    <ClInclude Include="src\Server\Game\systems\frame_time.h" />
+    <ClInclude Include="src\Server\Game\systems\tick_telemetry.h" />
+    <ClInclude Include="src\Server\Game\systems\passive_deadlines.h" />
+    <ClCompile Include="src\Server\Game\systems\character_service.cpp" />
+    <ClCompile Include="src\Server\Game\systems\reward_service.cpp" />
+    <ClCompile Include="src\Server\Game\systems\gameplay_events.cpp" />
+    <ClCompile Include="src\Server\Game\systems\interaction_service.cpp" />
+    <ClCompile Include="src\Server\Game\systems\detachment_field.cpp" />
+    <ClCompile Include="src\Server\Game\systems\information_chain.cpp" />
+    <ClInclude Include="src\Server\Game\systems\gameplay_events.h" />
+    <ClInclude Include="src\Server\Game\systems\interaction_service.h" />
+    <ClInclude Include="src\Server\Game\systems\detachment_field.h" />
+    <ClInclude Include="src\Server\Game\systems\information_chain.h" />
+    <ClInclude Include="src\Server\Persistence\character_state.h" />
+    <ClInclude Include="src\Server\Persistence\character_state_codec.h" />
+    <ClInclude Include="src\Server\Game\systems\character_service.h" />
+    <ClInclude Include="src\Server\Game\systems\reward_service.h" />
     <ClInclude Include="src\Server\Game\extensions\player_feature_extensions.h" />
     <ClInclude Include="src\Server\Auth\oauth_provider.h" />
     <ClInclude Include="src\Server\Auth\account_link_service.h" />
@@ -373,11 +409,11 @@
     <ClCompile Include="src\Server\Game\extensions\room_config_extension.cpp">
       <Filter>src\Server\Game\extensions</Filter>
     </ClCompile>
-    <ClCompile Include="src\Server\Game\gamecontrollers\mob_pvp_config.cpp">
-      <Filter>src\Server\Game\gamecontrollers</Filter>
+    <ClCompile Include="src\Server\Game\controllers\mob_pvp\mob_pvp_config.cpp">
+      <Filter>src\Server\Game\controllers\mob_pvp</Filter>
     </ClCompile>
-    <ClCompile Include="src\Server\Game\gamecontrollers\mob_pvp_controller.cpp">
-      <Filter>src\Server\Game\gamecontrollers</Filter>
+    <ClCompile Include="src\Server\Game\controllers\mob_pvp\mob_pvp_controller.cpp">
+      <Filter>src\Server\Game\controllers\mob_pvp</Filter>
     </ClCompile>
     <ClCompile Include="src\Server\Module\network_room_config.cpp">
       <Filter>src\Server\Module</Filter>
@@ -388,11 +424,233 @@
     <ClInclude Include="src\Server\Game\extensions\room_config_extension.h">
       <Filter>src\Server\Game\extensions</Filter>
     </ClInclude>
-    <ClInclude Include="src\Server\Game\gamecontrollers\mob_pvp_config.h">
-      <Filter>src\Server\Game\gamecontrollers</Filter>
+    <ClInclude Include="src\Server\Game\controllers\mob_pvp\mob_pvp_config.h">
+      <Filter>src\Server\Game\controllers\mob_pvp</Filter>
     </ClInclude>
-    <ClInclude Include="src\Server\Game\gamecontrollers\mob_pvp_controller.h">
-      <Filter>src\Server\Game\gamecontrollers</Filter>
+    <ClInclude Include="src\Server\Game\controllers\mob_pvp\mob_pvp_controller.h">
+      <Filter>src\Server\Game\controllers\mob_pvp</Filter>
     </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="src\Server\Game\controllers\README.md">
+      <Filter>src\Server\Game\controllers</Filter>
+    </None>
+    <None Include="src\Server\Game\gamecontrollers\README.md">
+      <Filter>src\Server\Game\gamecontrollers</Filter>
+    </None>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\Server\Game\entities\petals\behaviors\basic.cpp">
+      <Filter>src\Server\Game\entities\petals</Filter>
+    </ClCompile>
+    <ClInclude Include="src\Server\Game\entities\petals\behaviors\basic.h">
+      <Filter>src\Server\Game\entities\petals</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Server\Game\entities\petals\behaviors\bubble.h">
+      <Filter>src\Server\Game\entities\petals</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Server\Game\entities\petals\behaviors\combat.h">
+      <Filter>src\Server\Game\entities\petals</Filter>
+    </ClInclude>
+    <ClCompile Include="src\Server\Game\entities\petals\behaviors\contact.cpp">
+      <Filter>src\Server\Game\entities\petals</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\entities\petals\behaviors\elemental.cpp">
+      <Filter>src\Server\Game\entities\petals</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\entities\petals\behaviors\healing.cpp">
+      <Filter>src\Server\Game\entities\petals</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\entities\petals\behaviors\magic.cpp">
+      <Filter>src\Server\Game\entities\petals</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\entities\petals\behaviors\missile.cpp">
+      <Filter>src\Server\Game\entities\petals</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\entities\petals\behaviors\orbit.cpp">
+      <Filter>src\Server\Game\entities\petals</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\entities\petals\behaviors\phantom.cpp">
+      <Filter>src\Server\Game\entities\petals</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\entities\petals\behaviors\plants.cpp">
+      <Filter>src\Server\Game\entities\petals</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\entities\petals\behaviors\summon.cpp">
+      <Filter>src\Server\Game\entities\petals</Filter>
+    </ClCompile>
+    <ClInclude Include="src\Server\Game\entities\petals\behaviors\summon_and_healing.h">
+      <Filter>src\Server\Game\entities\petals</Filter>
+    </ClInclude>
+    <ClCompile Include="src\Server\Game\entities\petals\behaviors\targeting.cpp">
+      <Filter>src\Server\Game\entities\petals</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\entities\petals\behaviors\thrown.cpp">
+      <Filter>src\Server\Game\entities\petals</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\entities\petals\behaviors\utility.cpp">
+      <Filter>src\Server\Game\entities\petals</Filter>
+    </ClCompile>
+    <ClInclude Include="src\Server\Game\entities\petals\behaviors\utility.h">
+      <Filter>src\Server\Game\entities\petals</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Server\Game\entities\petals\petal_helpers.h">
+      <Filter>src\Server\Game\entities\petals</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Server\Game\entities\petals\petal_registry.h">
+      <Filter>src\Server\Game\entities\petals</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\Server\Game\controllers\melee_controller_hornet.cpp">
+      <Filter>src\Server\Game\controllers</Filter>
+    </ClCompile>
+    <ClInclude Include="src\Server\Game\controllers\melee_controller_internal.h">
+      <Filter>src\Server\Game\controllers</Filter>
+    </ClInclude>
+    <ClCompile Include="src\Server\Game\controllers\melee_controller_leafcutter.cpp">
+      <Filter>src\Server\Game\controllers</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\controllers\melee_controller_ranged.cpp">
+      <Filter>src\Server\Game\controllers</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\controllers\melee_controller_snapshot.cpp">
+      <Filter>src\Server\Game\controllers</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\controllers\melee_controller_swarm.cpp">
+      <Filter>src\Server\Game\controllers</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\controllers\melee_controller_targeting.cpp">
+      <Filter>src\Server\Game\controllers</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\controllers\melee_controller_wander.cpp">
+      <Filter>src\Server\Game\controllers</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\entities\mob_behavior_ants.cpp">
+      <Filter>src\Server\Game\entities</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\entities\mob_behavior_commonmobs.cpp">
+      <Filter>src\Server\Game\entities</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\entities\mob_behavior_dandelion.cpp">
+      <Filter>src\Server\Game\entities</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\entities\mob_behavior_firefly.cpp">
+      <Filter>src\Server\Game\entities</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\entities\mob_behavior_helpers.cpp">
+      <Filter>src\Server\Game\entities</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\entities\mob_behavior_hornet.cpp">
+      <Filter>src\Server\Game\entities</Filter>
+    </ClCompile>
+    <ClInclude Include="src\Server\Game\entities\mob_behavior_internal.h">
+      <Filter>src\Server\Game\entities</Filter>
+    </ClInclude>
+    <ClCompile Include="src\Server\Game\entities\mob_behavior_rock.cpp">
+      <Filter>src\Server\Game\entities</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\entities\mob_behavior_special.cpp">
+      <Filter>src\Server\Game\entities</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\entities\mob_behavior_worldmobs.cpp">
+      <Filter>src\Server\Game\entities</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\gameworld_chain.cpp">
+      <Filter>src\Server\Game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\gameworld_contact.cpp">
+      <Filter>src\Server\Game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\gameworld_damage.cpp">
+      <Filter>src\Server\Game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\gameworld_entities.cpp">
+      <Filter>src\Server\Game</Filter>
+    </ClCompile>
+    <ClInclude Include="src\Server\Game\gameworld_internal.h">
+      <Filter>src\Server\Game</Filter>
+    </ClInclude>
+    <ClCompile Include="src\Server\Game\gameworld_lightning.cpp">
+      <Filter>src\Server\Game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\gameworld_pallid.cpp">
+      <Filter>src\Server\Game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\gameworld_spatial.cpp">
+      <Filter>src\Server\Game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\gameworld_tick.cpp">
+      <Filter>src\Server\Game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Game\gameworld_walls.cpp">
+      <Filter>src\Server\Game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\HotReload\hot_reload_snapshot_capture.cpp">
+      <Filter>src\Server</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\HotReload\hot_reload_snapshot_helpers.cpp">
+      <Filter>src\Server</Filter>
+    </ClCompile>
+    <ClInclude Include="src\Server\HotReload\hot_reload_snapshot_internal.h">
+      <Filter>src\Server</Filter>
+    </ClInclude>
+    <ClCompile Include="src\Server\HotReload\hot_reload_snapshot_players.cpp">
+      <Filter>src\Server</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\HotReload\hot_reload_snapshot_restore.cpp">
+      <Filter>src\Server</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\HotReload\hot_reload_snapshot_sections.cpp">
+      <Filter>src\Server</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\HotReload\hot_reload_snapshot_state.cpp">
+      <Filter>src\Server</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\HotReload\hot_reload_snapshot_validation.cpp">
+      <Filter>src\Server</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\HotReload\hot_reload_snapshot_worlds.cpp">
+      <Filter>src\Server</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Module\network_module_auth.cpp">
+      <Filter>src\Server\Module</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Module\network_module_dispatch.cpp">
+      <Filter>src\Server\Module</Filter>
+    </ClCompile>
+    <ClInclude Include="src\Server\Module\network_module_internal.h">
+      <Filter>src\Server\Module</Filter>
+    </ClInclude>
+    <ClCompile Include="src\Server\Module\network_module_inventory.cpp">
+      <Filter>src\Server\Module</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Module\network_module_packets.cpp">
+      <Filter>src\Server\Module</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Module\network_module_players.cpp">
+      <Filter>src\Server\Module</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Module\network_module_sync.cpp">
+      <Filter>src\Server\Module</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Persistence\account_store_auth.cpp">
+      <Filter>src\Server\Persistence</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Persistence\account_store_character.cpp">
+      <Filter>src\Server\Persistence</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Persistence\account_store_economy.cpp">
+      <Filter>src\Server\Persistence</Filter>
+    </ClCompile>
+    <ClInclude Include="src\Server\Persistence\account_store_internal.h">
+      <Filter>src\Server\Persistence</Filter>
+    </ClInclude>
+    <ClCompile Include="src\Server\Persistence\account_store_save.cpp">
+      <Filter>src\Server\Persistence</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Server\Persistence\account_store_storage.cpp">
+      <Filter>src\Server\Persistence</Filter>
+    </ClCompile>
   </ItemGroup>
 </Project>

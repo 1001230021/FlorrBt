@@ -17,7 +17,7 @@ enum class ERarity : int
     Eternal,
     Unique,
     Primordial,
-    Exotic
+    Expensive = 12
 };
 
 struct SRarityColor
@@ -54,10 +54,10 @@ inline bool IsKnownRarity(ERarity rarity)
 
 inline constexpr std::array<std::string_view, 13> rarity_names = {
     "Null",      "Common",   "Unusual", "Rare",    "Epic",      "Legendary", "Mythic",
-    "Ultra",     "Super",    "Eternal", "Unique",  "Primordial", "Exotic",
+    "Ultra",     "Super",    "Eternal", "Unique",  "Primordial", "Expensive",
 };
 
-static_assert(static_cast<int>(ERarity::Exotic) + 1 == static_cast<int>(rarity_names.size()),
+static_assert(static_cast<int>(ERarity::Expensive) + 1 == static_cast<int>(rarity_names.size()),
               "rarity names must stay aligned with ERarity");
 
 inline SRarityColor GetRarityColor(ERarity rarity)
@@ -92,7 +92,7 @@ inline float GetRaritySortRank(ERarity rarity)
         return 6.f;
     case ERarity::Ultra:
         return 7.f;
-    case ERarity::Exotic:
+    case ERarity::Expensive:
         return 7.5f;
     case ERarity::Super:
         return 8.f;

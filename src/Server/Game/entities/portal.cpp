@@ -1,5 +1,6 @@
 #include "portal.h"
-#include "../../../Shared/game_config.h"
+#include "../../../Shared/config/mob_config.h"
+#include "../../../Shared/config/world_config.h"
 #include "../../../Shared/tools.h"
 #include "../gamecontext.h"
 #include "../gameworld.h"
@@ -26,8 +27,16 @@ CPortal::CPortal(CGameWorld* world, florrbt::Vector2f pos, float radius, std::st
 
 void CPortal::OnTickActions(float dt)
 {
+    if (GameWorld() && GameWorld()->GetController() && !GameWorld()->GetController()->AllowsMapPortals())
+    { MarkForDestroy(EEntityRemovalReason::Replaced); return; }
     FacingAngle() += dt * game_config::portal_rotation_speed;
     if (FacingAngle() > game_config::pi * 2.f) FacingAngle() -= game_config::pi * 2.f;
+    if (IsPallidGate() && GameWorld())
+        std::erase_if(m_pallid_contacts, [&](const SEntityHandle& handle) {
+            const auto* entity = GameWorld()->ResolveEntity(handle);
+            const float reach = Radius() + (entity ? entity->Radius() : 0.f);
+            return !entity || entity->IsDead() || DistanceSq(Pos(), entity->Pos()) > reach * reach;
+        });
 }
 
 void CPortal::OnTickForces(float dt)
@@ -52,12 +61,26 @@ void CPortal::OnTickActionRequests(float dt)
 
 void CPortal::UpdatePlayerContact(CPlayer& player, float dt, bool transfer)
 {
+    if (GameWorld() && GameWorld()->GetController() && !GameWorld()->GetController()->AllowsMapPortals()) return;
     CEntity* entity = player.GetEntity();
     if (!entity || entity->GameWorld() != GameWorld() || entity->IsMarkedForDes() || entity->IsDead()) return;
 
     auto* flower = dynamic_cast<CPlayerFlower*>(entity);
     if (!flower) return;
     if (flower->HasState<CInvincibleState>()) return;
+
+    if (IsPallidGate())
+    {
+        const float reach = Radius() + flower->Radius();
+        const auto handle = flower->GetHandle();
+        if (transfer && DistanceSq(Pos(), flower->Pos()) <= reach * reach && !m_pallid_contacts.contains(handle))
+        {
+            const auto destination = flower->Plane() == EWorldPlane::Material ? EWorldPlane::Pallid : EWorldPlane::Material;
+            if (GameWorld()->QueuePlaneChange(*flower, destination)) m_pallid_contacts.insert(handle);
+        }
+        return;
+    }
+    if (!SharesPlane(*flower)) return;
 
     florrbt::Vector2f delta = Pos() - flower->Pos();
     float dist_sq = LengthSq(delta);

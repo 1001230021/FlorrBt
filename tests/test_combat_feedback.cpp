@@ -10,6 +10,10 @@ TEST(CombatFeedbackRoundTripAndPackedSize)
     std::vector<uint8_t> bytes(ServerMessage::GetPackedSize(msg));
     CHECK(bytes.size() == 2 + ServerMessage::combat_hit_size);
     CHECK(ServerMessage::pack(msg, bytes.data()) == bytes.size());
+    msg.combat_hits.front().world_plane = 1;
+    std::vector<uint8_t> other_plane(bytes.size());
+    CHECK(ServerMessage::pack(msg, other_plane.data()) == bytes.size());
+    CHECK(other_plane == bytes);
     const auto read = ServerMessage::parse(bytes.data(), bytes.size());
     CHECK(read.type == msg.type);
     CHECK(read.combat_hits.size() == 1);

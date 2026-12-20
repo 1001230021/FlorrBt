@@ -6,11 +6,14 @@
 #include "../../Shared/math_types.h"
 #include "entity.h"
 #include "extension.h"
+#include "systems/frame_time.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <chrono>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -24,6 +27,7 @@ class CFlower;
 class CPlayerFlower;
 class CMobBase;
 class ITalent;
+class CCharacterService;
 struct SCraftResult;
 struct STalentContext;
 struct ClientOperate;
@@ -47,10 +51,13 @@ class CPlayer
     void SetRemoteAddress(const std::string& address) { m_remote_address = address; }
     void DetachSocket();
     void TickTimeout(float dt);
+    void TickTimeout(const SFrameTime& frame);
     void MuteFor(float seconds);
     void Unmute();
-    bool IsMuted() const { return m_mute_timer > 0.f; }
+    bool IsMuted() const { return GetMuteTimer(SFrameTime::steady_clock::now()) > 0.f; }
     float GetMuteTimer() const { return m_mute_timer; }
+    float GetMuteTimer(SFrameTime::steady_clock::time_point now) const
+    { return static_cast<float>(std::min(static_cast<double>(m_mute_timer), m_mute_deadline.Remaining(now))); }
     bool IsReportDisabled() const { return m_report_disabled; }
     int GetInvalidReportCount() const { return m_invalid_report_count; }
     void RegisterValidReport();
@@ -99,6 +106,8 @@ class CPlayer
     bool CanEnterWorld(const CGameWorld& destination) const;
     SWorldHandle WorldStayScope() const { return m_world_stay; }
     float WorldStayRemaining() const { return m_world_stay_seconds; }
+    float WorldStayRemaining(SFrameTime::steady_clock::time_point now) const
+    { return static_cast<float>(std::min(static_cast<double>(m_world_stay_seconds), m_world_stay_deadline.Remaining(now))); }
     CGameContext* GameContext() const;
     void Authenticate(const std::string& account_name);
 
@@ -124,6 +133,7 @@ class CPlayer
     }
     const std::string&     GetName() const { return m_name; }
     const std::string& GetAccountName() const { return m_account_name; }
+    const std::string& CharacterId() const { return m_character_id; }
     // 登录身份固定，玩法进度作用域独立切换。
     const std::string& GetProgressAccountName() const
     { return m_progress_account.empty() ? m_account_name : m_progress_account; }
@@ -145,6 +155,9 @@ class CPlayer
     bool IsInStartMenu() const { return m_in_start_menu; }
     SWorldHandle MenuResumeWorld() const { return m_menu_resume_world; }
     bool MenuResumeAfterDeath() const { return m_menu_resume_after_death; }
+    const std::optional<SDetachmentState>& MenuResumeDetachment() const { return m_menu_resume_detachment; }
+    EWorldPlane MenuResumePlane() const { return m_menu_resume_plane; }
+    bool RestoreMenuBodyState(EWorldPlane plane, SDetachmentState state);
     bool RestoreStartMenuState(bool menu, SWorldHandle world, bool after_death);
     void ClearMenuResume();
     bool IsConnected() const { return m_connected; }
@@ -153,8 +166,12 @@ class CPlayer
     void SetVersionVerified(bool verified) { m_version_verified = verified; }
     bool IsRconAuthorized() const { return m_rcon_authorized; }
     void SetRconAuthorized(bool authorized) { m_rcon_authorized = authorized; }
-    bool IsTimedOut() const { return !m_connected && m_timeout_left <= 0.f; }
+    bool IsTimedOut() const { return IsTimedOut(SFrameTime::steady_clock::now()); }
+    bool IsTimedOut(SFrameTime::steady_clock::time_point now) const
+    { return !m_connected && (m_timeout_left <= 0.f || m_timeout_deadline.Remaining(now) <= 0.0); }
     float GetTimeoutLeft() const { return m_timeout_left; }
+    float GetTimeoutLeft(SFrameTime::steady_clock::time_point now) const
+    { return static_cast<float>(std::min(static_cast<double>(m_timeout_left), m_timeout_deadline.Remaining(now))); }
     bool GetUseNewPlayerSpawn() const { return m_use_new_player_spawn; }
     void RestoreDisconnectedSession(const std::string& remote_address, float timeout_left, float mute_timer,
                                     bool report_disabled, int invalid_report_count, float second_chance_cooldown,
@@ -171,6 +188,7 @@ class CPlayer
     friend class CWorldTransfer;
     friend class CGameWorld;
     friend class CPlayerLifecycleService;
+    friend class CCharacterService;
     struct SPreparedGameplayScope
     {
         explicit SPreparedGameplayScope(CPlayer& owner);
@@ -203,6 +221,7 @@ class CPlayer
     CGameWorld* m_p_world = nullptr;
     SWorldHandle m_world_stay;
     float m_world_stay_seconds = 0.f;
+    SSteadyDeadline m_world_stay_deadline;
     SEntityHandle m_entity_ref;
     bool m_connected = true;
     bool m_authenticated = false;
@@ -215,10 +234,18 @@ class CPlayer
     bool m_report_disabled = false;
     float m_timeout_left = 0.f;
     float m_mute_timer = 0.f;
+    SSteadyDeadline m_timeout_deadline;
+    SSteadyDeadline m_mute_deadline;
     int m_invalid_report_count = 0;
     uint32_t m_player_id = 0;
     std::string m_name;
     std::string m_account_name;
+    std::string m_character_id;
+    std::optional<SCharacterLocation> m_character_location;
+    bool m_character_resume_pending = false;
+    std::chrono::steady_clock::time_point m_character_location_sample{};
+    std::optional<SDetachmentState> m_menu_resume_detachment;
+    EWorldPlane m_menu_resume_plane = EWorldPlane::Material;
     std::string m_progress_account;
     SWorldHandle m_progress_world;
     std::string m_remote_address;

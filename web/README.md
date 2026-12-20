@@ -1,5 +1,13 @@
 # FlorrBt Web Client
 
+附属玩法的 JS、CSS、界面入口和专属资源按 controller 分目录维护，见 [客户端 controller 规范](src/controllers/README.md)。房间配置代码位于 `src/controllers/shared/`，等待房装配入口位于 `src/controllers/waiting/`。
+
+游戏、图鉴、花瓣卡片和地图使用 Canvas 绘制贴图。`assets/…svg`、`/data/tiles/…svg` 在运行时是绘图目录的键。原文件作为美术参考保留，客户端启动和绘制都不需要请求它们。
+
+- 新增或修改参考图后，从仓库根目录运行 `node tools/build_reference_textures.mjs`，提交生成的 `web/src/reference_texture_data.js`。生成器和像素对照测试使用项目的 Playwright / Edge 环境，支持通过 `FLORRBT_BROWSER_EXECUTABLE` 指定浏览器。
+- 普通贴图调用 `loadVisualImage(key)`。需要筛选图层、替换颜色或改变取景时，使用 `createReferenceTexture(key, options)`。有动画的部位分别绘制，缩放通过 `drawSpriteImage` 按设备像素重画。花瓣的卡片、单体、装备等变体集中在 `getPetalTexture`。
+- `node tools/build_reference_textures.mjs --check` 检查参考图与绘图目录是否一致。`node tools/test_reference_textures.mjs` 对比整库图像，`node tools/test_animated_sprite_textures.mjs` 在禁止 SVG 请求时验证生物动画。
+
 2026-11-01：视频参考 UI 的面板、卡片及动画已接入默认 `index.html`。
 `reference.html`（也可使用 `refresh.html`）保留独立显示设置，用于比较；两者都已删除位置预测、外推和输入提前排帧。
 详见 `docs/ui-motion-2026-11-01.md`。

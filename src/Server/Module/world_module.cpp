@@ -5,8 +5,9 @@
 #include "../Game/gamecontext.h"
 #include "../Game/player.h"
 #include "../Game/entities/flower.h"
-#include "../Game/gamecontrollers/world_controller_factory.h"
-#include "../Game/gamecontrollers/waitingcontroller.h"
+#include "../Game/controllers/world_controller_factory.h"
+#include "../Game/controllers/waiting/waiting_controller.h"
+#include "../Game/systems/player_lifecycle_service.h"
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -39,12 +40,15 @@ IWorldModule::IWorldModule()
         for (size_t instance = 0; instance < instance_count; ++instance)
         {
             auto world = std::make_unique<CGameWorld>(std::string(declaration.map_path),
-                                                      static_cast<std::uint32_t>(m_worlds.size()));
+                                                      static_cast<std::uint32_t>(m_worlds.size()),
+                                                      game_config::detachment_field_cell_size);
             if (!world->GetMap())
             {
                 LOG_ERROR("world", "Startup world skipped (map not loaded): " + std::string(declaration.map_path));
                 continue;
             }
+            if (declaration.controller_key == world_controller_keys::open)
+                m_persistent_public_worlds.push_back(MakeWorldRef(world.get()));
             m_worlds.emplace_back(std::move(world));
         }
     }
@@ -90,6 +94,18 @@ bool IWorldModule::IsMainWorld(const CGameWorld& world) const
     return MakeWorldRef(&world) == m_main_world_ref;
 }
 
+bool IWorldModule::IsPersistentPublicWorld(const CGameWorld& world) const
+{
+    if (FindWorldById(world.GetId()) != &world ||
+        (world.GetController() && world.GetController()->SnapshotKey() != world_controller_keys::open) ||
+        m_mounts.contains(world.GetId())) return false;
+    const auto ref = MakeWorldRef(&world);
+    if (std::find(m_persistent_public_worlds.begin(), m_persistent_public_worlds.end(), ref) == m_persistent_public_worlds.end()) return false;
+    for (const auto& [code, room] : m_rooms) if (room == ref) return false;
+    for (const auto& [code, room] : m_room_waiting_worlds) if (room == ref) return false;
+    return true;
+}
+
 size_t IWorldModule::OpenWorldInstancesForMap(std::string_view map_path) const
 {
     const std::string name = NormalizeMapName(std::string(map_path));
@@ -105,7 +121,8 @@ IWorldModule::STopologySnapshot IWorldModule::CaptureTopology() const
     STopologySnapshot result;
     result.main_world = m_main_world_ref.id;
     for (const auto& world : m_worlds)
-        if (world) result.worlds.push_back({world->GetId(), world->GetInstanceGeneration(), world->GetMapPath()});
+        if (world) result.worlds.push_back({world->GetId(), world->GetInstanceGeneration(), world->GetMapPath(),
+            std::find(m_persistent_public_worlds.begin(), m_persistent_public_worlds.end(), MakeWorldRef(world.get())) != m_persistent_public_worlds.end()});
     for (const auto& [code, active] : m_rooms)
     {
         if (!ResolveWorld(active)) continue;
@@ -190,7 +207,8 @@ bool IWorldModule::RestoreTopology(const STopologySnapshot& snapshot, std::strin
     {
         CGameWorld* existing = FindWorldById(blueprint.id);
         if (existing && existing->GetMapPath() == blueprint.map_path) continue;
-        auto world = std::make_unique<CGameWorld>(blueprint.map_path, blueprint.id);
+        auto world = std::make_unique<CGameWorld>(blueprint.map_path, blueprint.id,
+                                                  game_config::detachment_field_cell_size);
         if (!world->GetMap()) { error = "Cannot restore world map " + blueprint.map_path; return false; }
         staged.emplace(blueprint.id, std::move(world));
     }
@@ -211,9 +229,14 @@ bool IWorldModule::RestoreTopology(const STopologySnapshot& snapshot, std::strin
         restored.push_back(std::move(world));
     }
     m_worlds = std::move(restored);
+    m_persistent_public_worlds.clear();
+    for (const auto& blueprint : snapshot.worlds)
+        if (blueprint.persistent_public)
+            m_persistent_public_worlds.push_back(MakeWorldRef(FindWorldById(blueprint.id)));
     for (const auto& world : m_worlds) world->SetGameContext(context);
     m_main_world_ref = MakeWorldRef(FindWorldById(snapshot.main_world));
     m_rooms.clear();
+    m_finished_games.clear();
     m_room_waiting_worlds.clear();
     m_room_empty_seconds.clear();
     m_mount_entries.clear(); m_mount_closes.clear(); m_mounts.clear();
@@ -230,12 +253,21 @@ bool IWorldModule::RestoreTopology(const STopologySnapshot& snapshot, std::strin
 
 void IWorldModule::Tick(float dt)
 {
+    Tick(SFrameTime::Synthetic(dt));
+}
+
+void IWorldModule::Tick(const SFrameTime& frame)
+{
+    // A zero-step boundary still commits deferred transfers, mounts and closes;
+    // individual worlds skip physics for it. Administrative flushes use this.
+    if (!frame.valid || !std::isfinite(frame.simulation_dt) || frame.simulation_dt < 0.f ||
+        !std::isfinite(frame.real_elapsed_seconds) || frame.real_elapsed_seconds < 0.0) return;
     // 本帧创建的世界下帧才参与模拟；迁移等待全部源世界完成本帧。
     {
         struct CGuard { bool& value; CGuard(bool& v) : value(v) { value = true; } ~CGuard() { value = false; } } guard(m_simulating_worlds);
         const size_t participating_worlds = m_worlds.size();
         for (size_t i = 0; i < participating_worlds; ++i)
-            if (m_worlds[i]) m_worlds[i]->Tick(dt);
+            if (m_worlds[i]) m_worlds[i]->Tick(frame);
     }
     // 全部实体完成源世界模拟后，才提交排队迁移。
     auto requests = std::move(m_deferred_transfers);
@@ -267,8 +299,67 @@ void IWorldModule::Tick(float dt)
             }
         }
     }
-    UpdateMountedWorlds(dt);
-    UpdateRoomLifecycle(dt);
+    UpdateMountedWorlds(frame.real_elapsed_seconds);
+    ProcessFinishedGames();
+    UpdateRoomLifecycle(frame.real_elapsed_seconds);
+}
+
+bool IWorldModule::FinishRoomGame(CGameWorld& world)
+{
+    const auto ref = MakeWorldRef(&world);
+    if (std::none_of(m_rooms.begin(), m_rooms.end(), [&](const auto& room) { return room.second == ref; })) return false;
+    if (std::find(m_finished_games.begin(), m_finished_games.end(), ref) == m_finished_games.end()) m_finished_games.push_back(ref);
+    return true;
+}
+
+void IWorldModule::ProcessFinishedGames()
+{
+    auto finished = std::move(m_finished_games); m_finished_games.clear();
+    std::vector<SWorldRef> retry;
+    for (const auto& ref : finished)
+    {
+        CGameWorld* game = ResolveWorld(ref); if (!game) continue;
+        auto room = std::find_if(m_rooms.begin(), m_rooms.end(), [&](const auto& value) { return value.second == ref; });
+        if (room == m_rooms.end()) { if (!DestroyWorldById(game->GetId())) retry.push_back(ref); continue; }
+        const int code = room->first;
+        const auto waiting_ref = m_room_waiting_worlds.find(code);
+        CGameWorld* waiting = waiting_ref != m_room_waiting_worlds.end() ? ResolveWorld(waiting_ref->second) : nullptr;
+        if (!waiting)
+        {
+            waiting = CreateWorld(game_config::room_waiting_map_path, world_controller_keys::waiting);
+            if (!waiting) { retry.push_back(ref); continue; }
+            SWaitingControllerConfig config; config.room_code = code; config.game_map_path = game->GetMapPath();
+            config.game_controller_key = std::string(game->GetController()->SnapshotKey());
+            config.game_controller_params = game->GetController()->RoomRestartParams(); config.destination_world_id = game->GetId();
+            waiting->SetController(std::make_unique<CWaitingController>(config));
+            m_room_waiting_worlds[code] = MakeWorldRef(waiting);
+        }
+        auto* controller = dynamic_cast<CWaitingController*>(waiting->GetController());
+        if (!controller) { retry.push_back(ref); continue; }
+        if (game->IsRecovering() || waiting->IsRecovering()) { retry.push_back(ref); continue; }
+        if (controller->GetConfig().destination_world_id != SWaitingControllerConfig::invalid_world_id) controller->FinishRound();
+        bool returned = true;
+        for (CPlayer* player : game->Players())
+        {
+            if (!player || !player->IsAuthenticated()) continue;
+            if (player->IsInStartMenu())
+            {
+                if (!player->SynchronizeGameplayScope(*waiting)) { returned = false; continue; }
+                player->RestoreStartMenuState(true, {waiting->GetId(), waiting->GetInstanceGeneration()}, false);
+                continue;
+            }
+            auto* flower = dynamic_cast<CPlayerFlower*>(player->GetEntity());
+            if (!flower || flower->IsDead() || flower->IsMarkedForDes())
+                flower = dynamic_cast<CPlayerFlower*>(CPlayerLifecycleService{}.SpawnPlayer(*player, *game, EPlayerSpawnReason::Respawn));
+            if (!flower) { returned = false; continue; }
+            const auto moved = game->TransferPlayerEntityToWorld(*player, *waiting);
+            if (!moved || moved.recovering) returned = false;
+        }
+        if (!returned) { retry.push_back(ref); continue; }
+        m_rooms[code] = MakeWorldRef(waiting); m_room_empty_seconds[code] = 0.f;
+        if (!DestroyWorldById(game->GetId())) retry.push_back(ref);
+    }
+    m_finished_games = std::move(retry);
 }
 
 bool IWorldModule::DeferWorldTransfer(const SDeferredWorldTransfer& request)
@@ -334,7 +425,7 @@ CGameWorld* IWorldModule::CreateWorld(const std::string& map_path, std::string_v
     for (const auto& world : m_worlds)
         if (world) next_id = std::max(next_id, world->GetId() + 1);
 
-    auto world = std::make_unique<CGameWorld>(map_path, next_id);
+    auto world = std::make_unique<CGameWorld>(map_path, next_id, game_config::detachment_field_cell_size);
     if (!world->GetMap())
     {
         LOG_ERROR("world", "CreateWorld failed: cannot load map " + map_path);
@@ -533,7 +624,7 @@ int IWorldModule::NextRoomCode() const
     return -1;
 }
 
-void IWorldModule::UpdateRoomLifecycle(float dt)
+void IWorldModule::UpdateRoomLifecycle(double real_elapsed_seconds)
 {
     if (m_rooms.empty()) return;
 
@@ -550,7 +641,8 @@ void IWorldModule::UpdateRoomLifecycle(float dt)
         const size_t player_count = (active_world ? AffiliatedPlayerCount(*active_world) : 0) + waiting_players;
 
         // 空等待房间可独立回收，但不能清理仍有玩家的等待房间。
-        if (has_separate_waiting && waiting_players == 0) retired_waiting_worlds.push_back(room_code);
+        const bool retained = active_world && active_world->GetController() && active_world->GetController()->RetainsWaitingRoom();
+        if (has_separate_waiting && waiting_players == 0 && !retained) retired_waiting_worlds.push_back(room_code);
 
         if (player_count > 0)
         {
@@ -559,7 +651,8 @@ void IWorldModule::UpdateRoomLifecycle(float dt)
         }
 
         float& empty_seconds = m_room_empty_seconds[room_code];
-        empty_seconds += dt;
+        empty_seconds = static_cast<float>(std::min(static_cast<double>((std::numeric_limits<float>::max)()),
+            static_cast<double>(empty_seconds) + real_elapsed_seconds));
         if (empty_seconds >= game_config::room_idle_destroy_seconds) idle_room_codes.push_back(room_code);
     }
 

@@ -6,6 +6,11 @@ void CEnvironmentSystem::Synchronize(CGameWorld& world, CMobBase& mob,
                                     std::optional<florrbt::Vector2f> movement_start) const
 {
     if (mob.GameWorld() != &world) return;
+    if (mob.Plane() == EWorldPlane::Pallid)
+    {
+        if (mob.IsInShortcut()) mob.SetShortcutContact(false);
+        return;
+    }
     const bool player_controlled = mob.IsPlayerControlled();
     if (!player_controlled && mob.IsInShortcut() && !mob.IsDead() && !mob.IsMarkedForDes())
     {

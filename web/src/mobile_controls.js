@@ -60,6 +60,7 @@ export function createMobileControls({ isUiTarget, movementSurface, onAction, on
   root.setAttribute("aria-label", t("ui.mobile.ariaLabel"));
   const slotMenu = document.createElement("div");
   slotMenu.className = "mobile-slot-menu hidden";
+  slotMenu.dataset.uiMotion = "bottom";
   slotMenu.setAttribute("role", "dialog");
   slotMenu.setAttribute("aria-label", t("ui.mobile.slotActions"));
   const joystick = document.createElement("div");
@@ -74,7 +75,9 @@ export function createMobileControls({ isUiTarget, movementSurface, onAction, on
   const attackButton = createButton("ui.mobile.attackLabel", "mobile-control-button mobile-attack-button", "ui.mobile.attack");
   const defendButton = createButton("ui.mobile.defendLabel", "mobile-control-button mobile-defend-button", "ui.mobile.defend");
   const swapButton = createButton("ui.mobile.swapLabel", "mobile-control-button mobile-swap-button", "ui.mobile.swap");
-  cluster.append(attackButton, defendButton, swapButton);
+  const phaseButton = createButton("ui.mobile.phaseLabel", "mobile-control-button mobile-phase-button", "ui.mobile.phase");
+  cluster.append(attackButton, defendButton, swapButton, phaseButton);
+  phaseButton.hidden = true;
   root.append(slotMenu, joystick, cluster);
   document.body.appendChild(root);
 
@@ -90,10 +93,11 @@ export function createMobileControls({ isUiTarget, movementSurface, onAction, on
   // Inventory editing is allowed while gameplay remains blocked by its panel.
   const canEditSlots = () => isActive() && (!blocked || document.body.classList.contains("mobile-inventory-open"));
 
-  function closeSlotMenu() {
-    slotMenuOpen = false; slotMenu.classList.add("hidden");
+  function closeSlotMenu(immediate = false) {
+    slotMenuOpen = false;
+    setAnimatedVisibility(slotMenu, false, immediate ? { exitDuration: 0 } : undefined);
+    if (slotMenu.classList.contains("hidden")) slotMenu.replaceChildren();
     root.classList.remove("menu-open");
-    slotMenu.replaceChildren();
   }
 
   function runAction(action) {
@@ -101,6 +105,8 @@ export function createMobileControls({ isUiTarget, movementSurface, onAction, on
     onAction?.(action, "down");
     onAction?.(action, "up");
   }
+
+  phaseButton.addEventListener("click", () => { if (canPlay()) runAction("phase"); });
 
   function resetMovement() {
     const pointer = movementPointerId;
@@ -235,20 +241,22 @@ export function createMobileControls({ isUiTarget, movementSurface, onAction, on
         reset();
       }
     },
-    closeSlotActions: closeSlotMenu,
+    // The parent has dismissed the inventory. Revoke detached actions immediately.
+    closeSlotActions: () => closeSlotMenu(true),
+    isSlotMenuOpen: () => slotMenuOpen,
     showSlotActions({ title, onSwap, onRemove }) {
       if (!canEditSlots() || slotMenuOpen) return;
-      closeSlotMenu(); reset(); slotMenuOpen = true;
+      closeSlotMenu(); slotMenu.replaceChildren(); reset(); slotMenuOpen = true;
       const heading = document.createElement("strong"); heading.textContent = title; slotMenu.appendChild(heading);
       for (const [label, callback] of [["slotSwap", onSwap], ["unequip", onRemove], ["cancel", null]]) {
         const button = createButton(`ui.mobile.${label}`, "mobile-menu-button");
         button.addEventListener("click", () => {
-          if (!slotMenuOpen || !canEditSlots()) return;
+          if (!slotMenuOpen || button.parentElement !== slotMenu || !canEditSlots()) return;
           closeSlotMenu(); callback?.();
         });
         slotMenu.appendChild(button);
       }
-      slotMenu.classList.remove("hidden"); root.classList.add("menu-open");
+      setAnimatedVisibility(slotMenu, true); root.classList.add("menu-open");
     },
     getSafeInsets: () => safeInsets,
     hasMovement() { const move = this.getMove(); return move.x !== 0 || move.y !== 0; },
@@ -259,6 +267,11 @@ export function createMobileControls({ isUiTarget, movementSurface, onAction, on
     },
     isAttacking: () => canPlay() && heldPointers.get("attack").size > 0,
     isDefending: () => canPlay() && heldPointers.get("defend").size > 0,
+    setPhaseAvailable(value, { disabled = false, label } = {}) {
+      phaseButton.hidden = !value;
+      phaseButton.disabled = disabled;
+      if (label) { phaseButton.title = label; phaseButton.setAttribute("aria-label", label); }
+    },
     reset,
   };
 }

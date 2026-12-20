@@ -1,31 +1,11 @@
 import { requestRedraw } from "./render_invalidate.js";
+import { createReferenceTexture } from "./reference_textures.js";
+import { installUiGlyphs } from "./ui_glyphs.js";
 
-// 资源须完成获取、SVG 变换及解码才就绪；原图与衍生图共用源文本。
-const sourceTexts = new Map();
 const images = new Map();
+const domUrls = new WeakMap();
 const timeoutMs = 20000;
 
-function sourceKey(src) {
-  return new URL(src, globalThis.document?.baseURI || "http://assets.local/").href;
-}
-
-export function readSvgSource(src) {
-  const key = sourceKey(src);
-  if (!sourceTexts.has(key)) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const job = fetch(src, { signal: controller.signal }).then(response => {
-      if (!response.ok) throw new Error(`SVG ${src}: HTTP ${response.status}`);
-      return response.text();
-    }).finally(() => clearTimeout(timer));
-    sourceTexts.set(key, job);
-    // 显式再次准备可重试失败请求。
-    job.catch(() => { if (sourceTexts.get(key) === job) sourceTexts.delete(key); });
-  }
-  return sourceTexts.get(key);
-}
-
-// 不挂载 SVG 即解析起点和终点，支持导出素材中的紧凑路径语法。
 export function parseSvgPathEndpoints(pathData, fallback = { x: 0, y: 0 }) {
   const tokens = String(pathData || "").match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?|[a-z]/gi) || [];
   const parameterCounts = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, A: 7 };
@@ -79,12 +59,12 @@ export function parseSvgPathEndpoints(pathData, fallback = { x: 0, y: 0 }) {
   return { start: start || { ...safeFallback }, end };
 }
 
-function createVisualImage(resolveSource) {
+function loadBitmap(src) {
   const image = new Image();
   image.decoding = "async";
   image.visualState = "loading";
   image.visualReady = new Promise(resolve => {
-    let settled = false, blobUrl = "";
+    let settled = false;
     const finish = ok => {
       if (settled) return;
       settled = true;
@@ -92,44 +72,26 @@ function createVisualImage(resolveSource) {
       image.onload = image.onerror = null;
       image.failed = !ok;
       image.visualState = ok ? "ready" : "failed";
-      // 成功且数量有限的资源 URL 保留整页生命周期，供其他图片节点复用。
-      if (blobUrl && !ok) URL.revokeObjectURL(blobUrl);
       resolve(ok);
       requestRedraw();
     };
     const timer = setTimeout(() => finish(false), timeoutMs);
     image.onload = async () => {
-      try { await image.decode?.(); } catch { /* 旧浏览器可能在图像已加载后仍拒绝显式解码。 */ }
+      try { await image.decode?.(); } catch { /* Some browsers already decoded it on load. */ }
       finish(image.naturalWidth > 0);
     };
     image.onerror = () => finish(false);
-    Promise.resolve().then(resolveSource).then(source => {
-      if (settled) return;
-      if (typeof source === "string") image.src = source;
-      else {
-        blobUrl = URL.createObjectURL(source);
-        image.src = blobUrl;
-      }
-    }).catch(() => finish(false));
+    image.src = src;
   });
   return image;
 }
 
-export function prepareSvgImage(src, variant, transform = text => text, { retry = false } = {}) {
+export function loadVisualImage(src, { retry = false } = {}) {
   if (!src) return null;
-  const key = `${variant}:${sourceKey(src)}`;
+  if (/\.svg(?:[?#]|$)/i.test(src)) return createReferenceTexture(src);
+  const key = new URL(src, globalThis.document?.baseURI || "http://assets.local/").href;
   if (retry && images.get(key)?.failed) images.delete(key);
-  if (!images.has(key)) images.set(key, createVisualImage(async () =>
-    new Blob([await transform(await readSvgSource(src))], { type: "image/svg+xml" })));
-  return images.get(key);
-}
-
-export function loadVisualImage(src, options = {}) {
-  if (!src) return null;
-  if (/\.svg(?:[?#]|$)/i.test(src)) return prepareSvgImage(src, "original", text => text, options);
-  const key = `image:${sourceKey(src)}`;
-  if (options.retry && images.get(key)?.failed) images.delete(key);
-  if (!images.has(key)) images.set(key, createVisualImage(() => src));
+  if (!images.has(key)) images.set(key, loadBitmap(src));
   return images.get(key);
 }
 
@@ -151,17 +113,42 @@ export function whenVisualReady(image) {
   });
 }
 
+// DOM image elements and CSS need URLs. Encode each immutable canvas only on first DOM use.
+export function visualImageUrl(resource) {
+  if (!resource) return "";
+  if (typeof resource.toDataURL !== "function") return resource.currentSrc || resource.src || "";
+  if (!domUrls.has(resource)) {
+    if (resource.ensureRaster && !resource.ensureRaster()) return "";
+    try {
+      const url = resource.toDataURL("image/png");
+      if (url === 'data:,') return "";
+      domUrls.set(resource, url);
+    } catch { return ""; }
+  }
+  return domUrls.get(resource);
+}
+
 export function assignVisualImage(target, resource) {
+  if (resource && target.visualResource === resource) return;
   target.visualResource = resource;
   const assign = ok => {
     if (target.visualResource !== resource) return;
-    if (ok) target.src = resource.src;
+    if (ok) {
+      const url = visualImageUrl(resource);
+      if (url) target.src = url;
+      else target.visualResource = null;
+    }
     else target.remove?.();
   };
-  if (resource?.visualState === "ready") assign(true);
+  if (resource?.visualState === "ready" || (resource?.complete && resource.naturalWidth > 0)) assign(true);
   else whenVisualReady(resource).then(assign);
 }
 
-export function getPreparedVisualImages() {
-  return [...images.values()].filter(image => image.visualState === "ready");
+export function installUiTextures(root) {
+  installUiGlyphs(root);
+  for (const name of ["settings", "mob", "quick_backpack", "quick_talent", "quick_craft", "slot_base"]) {
+    const path = name === "slot_base" ? "./assets/slot_base.svg" : `./assets/ui/${name}.svg`;
+    const url = visualImageUrl(createReferenceTexture(path, {width: 96, height: 96}));
+    if (url) root.style.setProperty(`--texture-${name.replaceAll("_", "-")}`, `url("${url}")`);
+  }
 }

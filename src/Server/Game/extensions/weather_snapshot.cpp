@@ -1,6 +1,6 @@
 #include "weather_snapshot.h"
 #include "weather_extension.h"
-#include "../../../Shared/game_config.h"
+#include "../../../Shared/config/world_config.h"
 
 CJsonOwner CaptureWeatherSnapshot(const CWeatherExtension& system)
 {

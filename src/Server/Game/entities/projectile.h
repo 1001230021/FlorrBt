@@ -1,7 +1,7 @@
 #pragma once
-#include "../../../Shared/game_config.h"
+#include "../../../Shared/config/values.h"
 #include "../../../Shared/math_types.h"
-#include "../../../Shared/shared.h"
+#include "../../../Shared/gameplay_types.h"
 #include "../entity.h"
 #include <algorithm>
 #include <cmath>
@@ -22,6 +22,7 @@ class CProjectile : public CEntity
         AllowSkipTick() = owner && owner->AllowSkipTick();
         if (owner)
         {
+            RestorePlaneState(owner->Plane(), {});
             TickMode() = owner->TickMode();
             TickHorizon() = owner->TickHorizon();
         }

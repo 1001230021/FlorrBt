@@ -3,8 +3,8 @@ import { mobPresentations, petalPresentations, presentationImage, drawRegistered
   drawProceduralCactus, drawExpansionEquipment, drawTombRemnants, PresentationScene, PresentationAction } from './entity_presentation.js';
 import { MOB_IDS, PETAL_IDS, RARITY_NAMES } from './generated_ids.js';
 import { getPetalIconPath, buildPetalInfo } from './petal_info.js';
-import { prepareSvgImage, whenVisualReady } from './visual_assets.js';
-import { centerPetalArtSvg, stripLivePetalLabel } from './petal_svg.js';
+import { whenVisualReady } from './visual_assets.js';
+import { getPetalTexture } from './petal_svg.js';
 import { drawSandstorm } from './garden_mob_sprite.js';
 const canvas = document.querySelector('#canvas'), ctx = canvas.getContext('2d');
 const kind = document.querySelector('#kind'), rarity = document.querySelector('#rarity'), action = document.querySelector('#action');
@@ -14,10 +14,10 @@ let paused = false, t = 0, previous = performance.now(), scene = new Presentatio
 const actors = new Map([...mobPresentations].map(([id]) => [id, { snapshot: { entityType: id, entityId: id, entityGeneration: '1', radius: 30, hpPercent: 1, flags: 0, pos: {x:0,y:0}, angle: -.3 }, renderAngle: -.3, snapshotAt: 0, motionBlend: .8 }]));
 const images = [...mobPresentations.values()].map(e => presentationImage(e));
 images.push(...[...petalPresentations.values()].map(e => presentationImage(e, true)));
-const hammer = prepareSvgImage(getPetalIconPath(PETAL_IDS.fragment, 10), 'qa-hammer', s => centerPetalArtSvg(stripLivePetalLabel(s)));
+const hammer = getPetalTexture(getPetalIconPath(PETAL_IDS.fragment, 10), 'centered');
 images.push(hammer);
 const decoded = await Promise.all(images.map(whenVisualReady));
-document.querySelector('#status').textContent = `${decoded.filter(Boolean).length}/${images.length} SVGs decoded`;
+document.querySelector('#status').textContent = `${decoded.filter(Boolean).length}/${images.length} textures ready`;
 document.querySelector('#pause').onclick = event => { paused = !paused; event.target.textContent = paused ? 'Play' : 'Pause'; };
 const tomb = { snapshot: { entityType:MOB_IDS.tomb, entityId:900, entityGeneration:'1', radius:36, hpPercent:0, flags:4, angle:0, pos:{x:1050,y:440} } };
 kind.addEventListener('change', () => {

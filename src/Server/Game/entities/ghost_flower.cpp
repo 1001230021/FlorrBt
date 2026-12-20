@@ -20,6 +20,7 @@ CGhostFlower::CGhostFlower(CGameWorld* world, florrbt::Vector2f pos, float radiu
                          ERarity rarity, const SFlowerStats& stats)
     : CFlower(world, pos, radius, type, rarity, stats)
 {
+    RestorePlaneState(Plane(), {ghost_detachment_value, EDetachmentPhase::Stable, 0.f});
     SetPetalSlotCapacity(15);
     SetPetalSlotCount(expansion_rules::GhostBasicCount(rarity));
     if (const auto* basic = FindPetalPrototype(EPetalType::Basic))
@@ -56,7 +57,10 @@ bool CanPerceiveGhost(const CEntity* observer, ERarity rarity)
     {
         if (const auto* ghost = dynamic_cast<const CMobBase*>(observer); ghost && ghost->GetMobType() == EMobType::Ghost) return true;
         if (const auto* flower = dynamic_cast<const CFlower*>(observer))
+        {
+            if (flower->Plane() == EWorldPlane::Pallid) return true;
             return CanFlowerAffectGhost(*flower, rarity);
+        }
         if (const auto* petal = dynamic_cast<const CPetal*>(observer)) { observer = petal->GetOwner(); continue; }
         if (const auto* shot = dynamic_cast<const CProjectile*>(observer)) { observer = shot->GetOwner(); continue; }
         if (const auto* mob = dynamic_cast<const CMobBase*>(observer))

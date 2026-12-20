@@ -1,7 +1,11 @@
+import { assignVisualImage, loadVisualImage } from "./visual_assets.js";
+import { setAnimatedVisibility } from "./ui_motion.js";
+
 // 类型选择器只处理类型，稀有度由调用表单管理。
 export function createDebugTypePicker({ host, getIcon, getName = entry => entry.name }) {
   let pending = null;
-  const overlay = document.createElement("div"); overlay.className = "dev-picker-shade"; overlay.hidden = true;
+  const overlay = document.createElement("div"); overlay.className = "dev-picker-shade hidden";
+  overlay.dataset.uiMotion = "center";
   const panel = document.createElement("section"); panel.className = "dev-picker";
   panel.setAttribute("role", "dialog"); panel.setAttribute("aria-label", "选择生物或花瓣类型");
   const heading = document.createElement("h3");
@@ -11,7 +15,7 @@ export function createDebugTypePicker({ host, getIcon, getName = entry => entry.
   panel.append(heading, search, grid, close); overlay.append(panel); host.append(overlay);
   let entries = [];
   function finish(value) {
-    const resolve = pending; pending = null; overlay.hidden = true; grid.replaceChildren();
+    const resolve = pending; pending = null; setAnimatedVisibility(overlay, false);
     resolve?.(value);
   }
   function render() {
@@ -23,7 +27,8 @@ export function createDebugTypePicker({ host, getIcon, getName = entry => entry.
       const cell = document.createElement("button"); cell.type = "button"; cell.className = "dev-type-cell";
       const src = getIcon?.(entry);
       if (src) {
-        const image = document.createElement("img"); image.src = src; image.alt = ""; image.draggable = false;
+        const image = document.createElement("img"); image.alt = ""; image.draggable = false;
+        assignVisualImage(image, loadVisualImage(src));
         image.addEventListener("error", () => image.remove(), { once: true }); cell.append(image);
       }
       const title = document.createElement("span"); title.textContent = label;
@@ -39,13 +44,13 @@ export function createDebugTypePicker({ host, getIcon, getName = entry => entry.
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); finish(null); }
   });
   return {
-    isOpen: () => !overlay.hidden,
+    isOpen: () => overlay.getAttribute('aria-hidden') === 'false',
     close: () => finish(null),
     open(kind, catalogue) {
       finish(null); entries = catalogue.filter(entry => entry.kind === kind)
         .sort((a, b) => String(getName(a)).localeCompare(String(getName(b))) || a.id - b.id);
       heading.textContent = kind === "mob" ? "选择生物 type" : "选择花瓣 type";
-      search.value = ""; overlay.hidden = false; render(); search.focus();
+      search.value = ""; setAnimatedVisibility(overlay, true); render(); search.focus();
       return new Promise(resolve => { pending = resolve; });
     },
   };

@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   shared-ids-sync:
     name: Shared enum -> JS ids in sync
@@ -17,16 +21,8 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Regenerate client ids from C++ enums
-        run: node tools/generate_shared_ids.js
-
-      - name: Fail if generated ids changed
-        run: |
-          if ! git diff --exit-code -- web/src/generated_ids.js; then
-            echo "::error::web/src/generated_ids.js is out of date."
-            echo "Run 'node tools/generate_shared_ids.js' locally and commit the result."
-            exit 1
-          fi
+      - name: Check client ids without modifying the checkout
+        run: node tools/generate_shared_ids.js --check
 
   client-deps-ratchet:
     name: Client import cycles must not grow
@@ -42,75 +38,78 @@ jobs:
       - name: Check source repository hygiene
         run: node tools/check_source_hygiene.mjs
 
-  client-input-tests:
-    name: Client input binding tests
+      - name: Check versions, Visual Studio sources and map references
+        run: |
+          node tools/ci/check_project_inputs.mjs
+          node tools/generators/publish_web_data.mjs
+
+      - name: Save static map data
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-data
+          path: build/web/data
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Check offline load tools
+        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+
+  script-tests:
+    name: Regression scripts (${{ matrix.suite }})
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [fast, browser, native]
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: .github/workflows/build-server.yml
 
-      - name: Run input hold regression tests
-        run: node tools/test_input_holds.mjs
+      - name: Install isolated rendering fixtures
+        if: matrix.suite != 'native'
+        run: npm install --prefix build/render-qa --no-save --no-audit --no-fund @napi-rs/canvas@1.0.13 playwright-core@1.64.1
 
-      - name: Check map movement and minimap transitions
+      - name: Select runner Chrome
+        if: matrix.suite == 'browser'
         run: |
-          node tools/test_minimap_transition.mjs
-          node tools/test_map_loading.mjs
-          node tools/test_shortcuts.mjs
-          node tools/test_render_pipeline.mjs
-          npm install --prefix build/render-qa --no-save @napi-rs/canvas@1.0.13
-          node tools/test_map_seams.mjs --pixels
+          chrome="$(command -v google-chrome)"
+          "$chrome" --version
+          echo "FLORRBT_BROWSER_EXECUTABLE=$chrome" >> "$GITHUB_ENV"
 
-      - name: Check analog motion and live slot values
-        run: node tools/test_motion_and_slot_values.mjs
+      - name: Discover and run regression scripts
+        run: node tools/ci/run_ci_tests.mjs ${{ matrix.suite }}
 
-      - name: Check craft motion and talent tree models
-        run: node tools/test_craft_talent_ui.mjs
-
-      - name: Check account recovery and economic request boundaries
-        run: |
-          node tools/test_auth_recovery.mjs
-          node tools/test_menu_inventory.mjs
-          node tools/test_menu_petal_motion.mjs
-          node tools/test_client_features.mjs
-          node tools/test_oauth_callback.mjs
-          node tools/test_economy_requests.mjs
-          node tools/test_boundary_contracts.mjs
-          node tools/test_architecture_obvious_fixes.mjs
-          node tools/test_engineering_contracts.mjs
-
-      - name: Check flower rendering and combat feedback
-        run: node tools/test_flower_feedback.mjs
-
-      - name: Check entity identity and generation protocol
-        run: |
-          node tools/test_snapshot_identity.mjs
-          node tools/test_party_identity.mjs
-
-      - name: Check offline load/weather protocol tools
-        run: |
-          python3 -m unittest discover -s tests -p test_load_clients.py -v
-          node tools/test_weather_protocol.mjs
-          node tools/test_extensions_architecture.mjs
-          node tools/test_world_transactions.mjs
-
-      - name: Check entity animation and UI regressions
-        run: |
-          node tools/test_entity_motion.mjs
-          node tools/test_codex_ui.mjs
-          node tools/test_death_presentation.mjs
+      - name: Save regression diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: regression-${{ matrix.suite }}
+          path: artifacts/ci/${{ matrix.suite }}/*.log
+          retention-days: 7
 
   web-bridge-tests:
-    name: Web bridge unit tests
+    name: Web bridge and client unit tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-
-      - name: Run bridge tests
-        run: node --test tests/web_bridge/test_bridge.test.mjs
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Run bridge and client tests
+        run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=web.xml tests/web_bridge/*.test.mjs tests/web_client/*.test.mjs
+      - name: Save Web test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-junit
+          path: web.xml
+          retention-days: 7
 
   build:
     name: ${{ matrix.name }}
@@ -123,11 +122,11 @@ jobs:
           - name: Linux x64
             os: ubuntu-latest
             platform: linux-x64
-            executable: build/FlorrBt_Server
+            executable: build/ci/FlorrBt_Server
           - name: Windows x64
             os: windows-latest
             platform: windows-x64
-            executable: build/Release/FlorrBt_Server.exe
+            executable: build/ci/Release/FlorrBt_Server.exe
 
     steps:
       - name: Check out repository
@@ -159,48 +158,69 @@ jobs:
         shell: pwsh
         run: vcpkg install jansson:x64-windows-static
 
+      - name: Request CMake target metadata
+        shell: pwsh
+        run: New-Item -ItemType File -Force build/ci/.cmake/api/v1/query/codemodel-v2
+
       - name: Configure Linux build
         if: runner.os == 'Linux'
         shell: bash
-        run: >-
-          cmake -S . -B build
-          -DCMAKE_BUILD_TYPE=Release
-          -DBUILD_SHARED_LIBS=OFF
-          -DFLORRBT_BUILD_RUNTIME_TESTS=ON
+        run: cmake --preset ci
 
       - name: Configure Windows build
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          cmake -S . -B build -A x64 `
-            -DBUILD_SHARED_LIBS=OFF `
-            -DFLORRBT_BUILD_RUNTIME_TESTS=ON `
+          cmake --preset ci -A x64 `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-windows-static
 
+      - name: Compare CMake and Visual Studio targets
+        run: node tools/ci/check_project_inputs.mjs --cmake
+
       - name: Build server and regression tests
-        run: cmake --build build --config Release --target FlorrBt_Server FlorrBt_Tests FlorrBt_RuntimeTests FlorrBt_AccountTests FlorrBt_TransportTests --parallel
+        run: cmake --build --preset ci --parallel 3
 
       - name: Run headless server regressions
-        run: ctest --test-dir build -C Release --output-on-failure
+        run: ctest --preset ci --output-junit results.xml
+
+      - name: Save CTest report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ctest-${{ matrix.platform }}
+          path: |
+            build/ci/results.xml
+            build/ci/Testing/Temporary/LastTestsFailed.log
+          retention-days: 7
 
       - name: Prepare artifact
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force package/FlorrBt_Server | Out-Null
           Copy-Item "${{ matrix.executable }}" package/FlorrBt_Server/
-          Copy-Item build/curl-COPYING.txt package/FlorrBt_Server/
+          Copy-Item build/ci/curl-COPYING.txt package/FlorrBt_Server/
           # libmysql.dll loads the OpenSSL runtime DLLs dynamically on
           # Windows. Keep them beside the executable in downloadable builds.
           $runtimeNames = @("libmysql.dll", "libssl-3-x64.dll", "libcrypto-3-x64.dll", "libcurl.dll")
           foreach ($runtimeName in $runtimeNames) {
-            $runtimePath = Join-Path "build/Release" $runtimeName
+            $runtimePath = Join-Path "build/ci/Release" $runtimeName
             if (Test-Path $runtimePath) {
               Copy-Item $runtimePath package/FlorrBt_Server/
             }
           }
-          Copy-Item data package/FlorrBt_Server/data -Recurse
+          # Export committed resources only. Tests may have written local runtime files.
+          git archive --format=tar --output=package/data.tar HEAD data
+          if ($LASTEXITCODE) { throw "Failed to export tracked data" }
+          tar -xf package/data.tar -C package/FlorrBt_Server
+          if ($LASTEXITCODE) { throw "Failed to unpack tracked data" }
           Copy-Item data/server.cfg.example package/FlorrBt_Server/data/server.cfg
+          $root = (Resolve-Path package/FlorrBt_Server).Path
+          Get-ChildItem -LiteralPath $root -Recurse -File | Sort-Object FullName | ForEach-Object {
+            $relative = [IO.Path]::GetRelativePath($root, $_.FullName).Replace('\', '/')
+            "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $relative"
+          } | Set-Content package/SHA256SUMS -Encoding utf8NoBOM
+          Copy-Item package/SHA256SUMS package/FlorrBt_Server/
 
       - name: Upload server artifact
         uses: actions/upload-artifact@v7

@@ -1,5 +1,6 @@
 #pragma once
-#include "../../Engine/map_tools.h"
+#include "../../Engine/map_types.h"
+#include "../../Engine/number_parse.h"
 #include "../../Shared/mob_type.h"
 #include "entities/mob.h"
 #include "../../Shared/math_types.h"

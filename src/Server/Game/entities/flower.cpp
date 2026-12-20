@@ -5,6 +5,7 @@
 #include "../gameworld.h"
 #include "../player.h"
 #include "../states/states.h"
+#include "../systems/information_chain.h"
 #include "../talent.h"
 #include "../zone_mob_tools.h"
 #include "../world_transition.h"
@@ -22,6 +23,7 @@ constexpr float screen_clockwise = 1.f;
 constexpr float screen_counter_clockwise = -1.f;
 constexpr int mecha_flower_base_cogwheel_count = 4;
 constexpr int mecha_flower_max_cogwheel_count = 15;
+constexpr auto phantom_bandage_type = ToPetalType(EModPetalType::PhantomBandage);
 
 struct yin_yang_layout
 {
@@ -63,33 +65,12 @@ SFlowerStats BuildPlayerFlowerLevelStats(SFlowerStats stats, int level)
 
 std::int64_t GetRequiredPlayerExperience(int level)
 {
-    const int safe_level = std::max(1, level);
-    const long double base_exp = std::max(1.0L, static_cast<long double>(game_config::player_level_exp_base));
-    const long double level_growth = std::max(1.0L, static_cast<long double>(game_config::player_level_exp_growth));
-
-    // 经验曲线以旧公式的 50 级成本为锚点，调整后续增长率时保持该点不变。
-    const long double legacy_growth = std::max(1.0L, static_cast<long double>(game_config::player_level_exp_legacy_growth));
-    const long double legacy_50 = base_exp * std::pow(legacy_growth, 49.0L);
-    const long double cost_base = legacy_50 / std::pow(level_growth, 49.0L);
-
-    const long double required =
-        (cost_base * std::pow(level_growth, static_cast<long double>(safe_level - 1))) * (7.0L / 8.0L) - 24.0L;
-    const long double max_exp = static_cast<long double>(std::numeric_limits<std::int64_t>::max());
-    if (!std::isfinite(static_cast<double>(required)) || required >= max_exp)
-        return std::numeric_limits<std::int64_t>::max();
-    return std::max<std::int64_t>(1, static_cast<std::int64_t>(std::llround(required)));
+    return RequiredCharacterExperience(level);
 }
 
 int CalculateTalentPointsForLevel(int level)
 {
-    if (level <= 1) return 0;
-
-    int gain = game_config::player_talent_point_base_gain;
-    const int minor_interval = game_config::player_talent_point_minor_level_interval;
-    const int major_interval = game_config::player_talent_point_major_level_interval;
-    if (minor_interval > 0 && level % minor_interval == 0) gain += game_config::player_talent_point_minor_bonus;
-    if (major_interval > 0 && level % major_interval == 0) gain += game_config::player_talent_point_major_bonus;
-    return gain;
+    return CharacterTalentPointsForLevel(level);
 }
 
 }
@@ -398,6 +379,7 @@ float CFlower::EffectivePetalLuck() const
     if (!world || !AllowsStatModifiers()) return 0.f;
     const float tile = world->GetMap() ? static_cast<float>(world->GetMap()->tile_width) : game_config::garden_tile_world_size;
     world->ForEachEntityInEdgeRange(Pos(), tile * 2.f, [&](CEntity* entity) {
+        if (!SharesPlane(*entity)) return;
         const auto* flower = dynamic_cast<const CFlower*>(entity);
         if (!flower || flower == this || flower->IsDead() || flower->IsMarkedForDes() || !CheckTeam(Team(), flower->Team())) return;
         if (LengthSq(flower->Pos() - Pos()) > tile * tile * 4.f) return;
@@ -410,7 +392,8 @@ bool CFlower::TryCompleteDarkMark(CPlayerFlower& corpse, ERarity rarity)
 {
     auto* context = GameContext();
     auto* source = GameWorld();
-    if (!context || !source || corpse.GameWorld() != source || !corpse.m_is_dead || corpse.IsMarkedForDes()) return false;
+    if (!context || !source || !SharesPlane(corpse) || !corpse.m_is_dead ||
+        corpse.IsMarkedForDes() || corpse.Detachment().ReadyToTransform()) return false;
     auto* player = context->FindPlayerFromEntity(&corpse);
     if (!player || !player->IsAuthenticated()) return false;
     auto destinations = context->Worlds().FindWorldsByMapName("hel");
@@ -658,6 +641,25 @@ float CFlower::GetPetalRotationAngle() const
     return std::fmod(base_index * step, 2.f * game_config::pi);
 }
 
+float CFlower::GetPetalRotationVelocity() const
+{
+    float direction = screen_clockwise;
+    if (m_final_stats.petal_rotation_mode == EPetalRotationMode::YinYang)
+        direction = GetYinYangLayout(m_yinyang_layout_count).direction;
+    float speed = m_final_stats.petal_rotation_speed * GetPulseMovementMultiplier(this) * direction;
+    if (!m_final_stats.petal_rotation_quantized || m_total_copies <= 1) return speed;
+
+    const float step = 2.f * game_config::pi / static_cast<float>(m_total_copies);
+    const float normalized = std::fmod(std::fmod(m_petal_rotation_angle, 2.f * game_config::pi) +
+                                           2.f * game_config::pi,
+                                       2.f * game_config::pi);
+    const float phase = std::fmod(normalized / step, 1.f);
+    if (phase <= game_config::default_cogwheel_stop_fraction) return 0.f;
+    const float moving_fraction = std::max(game_config::flower_cogwheel_moving_fraction_min,
+                                           1.f - game_config::default_cogwheel_stop_fraction);
+    return speed / moving_fraction;
+}
+
 void CFlower::RebuildFinalStats()
 {
     float old_max = m_final_stats.max_health;
@@ -688,12 +690,17 @@ bool CFlower::EquipPetal(int slot_index, const CPetalPrototype* proto, ERarity r
 
     if (!proto->m_p_behavior->GetPetalStats(rarity).stack) ApplyExclusivity(proto->m_type);
     MarkFinalStatsDirty();
+    TryActivatePhantomBandage(slot_index);
     return true;
 }
 
 void CFlower::InstallPreparedLoadout(std::vector<std::optional<CPetalSlot>> prepared)
 {
     assert(prepared.size() == m_slots.size());
+    std::vector<int> changed_slots;
+    changed_slots.reserve(prepared.size());
+    for (size_t i = 0; i < prepared.size(); ++i)
+        if (prepared[i]) changed_slots.push_back(static_cast<int>(i));
     // 槽位已完成校验和分配；先完成所有清理回调，再转移限制并重算互斥，因为回调可能撤销其他槽位的效果。
     for (size_t i = 0; i < prepared.size(); ++i)
         if (prepared[i]) m_slots[i].ClearPetal();
@@ -706,6 +713,7 @@ void CFlower::InstallPreparedLoadout(std::vector<std::optional<CPetalSlot>> prep
     for (const auto& slot : m_slots)
         if (slot.m_p_proto) ApplyExclusivity(slot.m_p_proto->m_type);
     MarkFinalStatsDirty();
+    for (int slot : changed_slots) TryActivatePhantomBandage(slot);
 }
 
 void CFlower::InstallPreparedProgress(std::vector<CPetalSlot> prepared, int capacity)
@@ -723,6 +731,8 @@ void CFlower::InstallPreparedProgress(std::vector<CPetalSlot> prepared, int capa
     for (const auto& slot : m_slots)
         if (slot.m_p_proto) ApplyExclusivity(slot.m_p_proto->m_type);
     MarkFinalStatsDirty();
+    for (int slot = 0; slot < static_cast<int>(m_slots.size()); ++slot)
+        TryActivatePhantomBandage(slot);
 }
 
 void CFlower::RefreshTargetRadiusFromFinalStats()
@@ -758,6 +768,7 @@ void CFlower::LoadPetalSlot(int slot_index, const CPetalPrototype* proto, ERarit
     slot.SetPetal(proto, slot_index, rarity);
     if (!proto->m_p_behavior->GetPetalStats(rarity).stack) ApplyExclusivity(proto->m_type);
     MarkFinalStatsDirty();
+    TryActivatePhantomBandage(slot_index);
 }
 
 bool CFlower::UnequipPetal(int slot_index)
@@ -816,6 +827,112 @@ bool CFlower::CanUnequipPetal(int slot_index) const
     return true;
 }
 
+bool CFlower::TryActivatePhantomBandage(int slot_index)
+{
+    if (!GameWorld() || IsDead() || IsMarkedForDes() ||
+        Detachment().HasDeferredLock() ||
+        slot_index < 0 || slot_index >= static_cast<int>(m_slots.size()))
+        return false;
+    const CPetalSlot& slot = m_slots[slot_index];
+    if (!slot.m_available || slot.IsBanned() || !slot.m_p_proto ||
+        slot.m_p_proto->m_type != phantom_bandage_type || !IsKnownRarity(slot.m_stored_rarity))
+        return false;
+    if (Detachment().Locked())
+    {
+        SDetachmentState state = Detachment();
+        state.deferred_delta = 0.0;
+        state.lock_slot = slot_index;
+        state.lock_slot_epoch = slot.GetLifecycleEpoch();
+        state.lock_rarity = static_cast<std::uint8_t>(slot.m_stored_rarity);
+        RestorePlaneState(Plane(), state);
+        return true;
+    }
+    const float duration = GetBandageUndeadDuration(slot.m_stored_rarity);
+    return TryLockDetachment(duration, slot_index, slot.GetLifecycleEpoch(), slot.m_stored_rarity);
+}
+
+bool CFlower::RebindPhantomBandageLockSource()
+{
+    SDetachmentState state = Detachment();
+    if (!state.HasDeferredLock() || state.lock_slot < 0 ||
+        state.lock_slot >= static_cast<int>(m_slots.size()))
+        return false;
+    const CPetalSlot& slot = m_slots[state.lock_slot];
+    const auto rarity = static_cast<ERarity>(state.lock_rarity);
+    if (!slot.m_p_proto || slot.m_p_proto->m_type != phantom_bandage_type ||
+        slot.m_stored_rarity != rarity || !IsKnownRarity(rarity))
+        return false;
+    state.lock_slot_epoch = slot.GetLifecycleEpoch();
+    RestorePlaneState(Plane(), state);
+    return true;
+}
+
+void CFlower::ResolveExpiredPhantomBandage(bool flower_dying)
+{
+    const SDetachmentState locked = Detachment();
+    if ((!flower_dying && locked.Locked()) || !locked.HasDeferredLock()) return;
+
+    const int slot_index = locked.lock_slot;
+    const std::uint64_t slot_epoch = locked.lock_slot_epoch;
+    ERarity source_rarity = static_cast<ERarity>(locked.lock_rarity);
+    if (!IsKnownRarity(source_rarity)) source_rarity = GetRarity();
+    if (!IsKnownRarity(source_rarity)) source_rarity = ERarity::Common;
+
+    const double returned = static_cast<double>(locked.value) + locked.DeferredDelta();
+    SDetachmentState settled = locked;
+    settled.ClearDeferredLock();
+    double chain_budget = 0.0;
+    if (returned > 1.0)
+    {
+        settled.value = 1.f;
+        settled.phase = EDetachmentPhase::Collapsing;
+        chain_budget = (returned - 1.0) * information_chain::overload_multiplier;
+    }
+    else if (returned < 0.0)
+    {
+        settled.value = 0.f;
+        settled.phase = EDetachmentPhase::Stable;
+        chain_budget = returned * information_chain::overload_multiplier;
+    }
+    else
+    {
+        settled.value = static_cast<float>(returned);
+        settled.phase = settled.value >= DetachmentThreshold()
+            ? EDetachmentPhase::Collapsing : EDetachmentPhase::Stable;
+    }
+    if (flower_dying)
+        chain_budget = returned * information_chain::overload_multiplier;
+    RestorePlaneState(Plane(), settled);
+
+    if (slot_index >= 0 && slot_index < static_cast<int>(m_slots.size()))
+    {
+        CPetalSlot& slot = m_slots[slot_index];
+        if (slot.GetLifecycleEpoch() == slot_epoch && slot.m_p_proto &&
+            slot.m_p_proto->m_type == phantom_bandage_type && slot.m_stored_rarity == source_rarity)
+        {
+            const std::uint8_t old_type = static_cast<std::uint8_t>(slot.m_p_proto->m_type);
+            const std::uint8_t old_rarity = static_cast<std::uint8_t>(slot.m_stored_rarity);
+            ForceUnequipPetal(slot_index);
+            CGameContext* context = GameContext();
+            CPlayer* player = context ? context->FindPlayerFromEntity(this) : nullptr;
+            if (player && player->IsAuthenticated())
+            {
+                {
+                    CAccountDataStore::CSaveBatch save_batch;
+                    CAccountDataStore::AddItem(player->GetInventoryAccountName(), old_type, old_rarity, 1);
+                    CAccountDataStore::ClearSlot(player->GetInventoryAccountName(), static_cast<std::uint8_t>(slot_index));
+                }
+                context->PlayerUpdates().QueueInventoryUpdate(*player);
+            }
+        }
+    }
+
+    if (chain_budget != 0.0) EmitInformationBurst(*this, chain_budget, source_rarity);
+    if (!flower_dying)
+        for (int index = 0; index < static_cast<int>(m_slots.size()); ++index)
+            if (TryActivatePhantomBandage(index)) break;
+}
+
 void CFlower::ApplyExclusivity(EPetalType type)
 {
     bool changed = false;
@@ -871,7 +988,7 @@ bool CPlayerFlower::CollidesWithWalls() const
     if (HasActivePetal(EPetalType::Nullification, ERarity::Primordial)) return false;
     CGameWorld* world = GameWorld();
     const IGameController* controller = world ? world->GetController() : nullptr;
-    return !(controller && controller->ForcesPrimordialNullification());
+    return !(controller && controller->ForcesPrimordialNullificationFor(*this));
 }
 
 void CFlower::RefreshNullificationState()
@@ -886,11 +1003,10 @@ void CFlower::RefreshNullificationState()
     }
 
     // 世界规则可以强制维持玩家花朵的无效化状态。
-    if (best_rarity == ERarity::Null)
     {
         CGameWorld* world = GameWorld();
         const IGameController* controller = world ? world->GetController() : nullptr;
-        if (controller && controller->ForcesPrimordialNullification()) best_rarity = ERarity::Primordial;
+        if (controller && controller->ForcesPrimordialNullificationFor(*this)) best_rarity = ERarity::Primordial;
     }
 
     auto states = FindStates<CNullificationState>();
@@ -927,6 +1043,7 @@ static bool InsideCorruptionSpreadRange(const CFlower* self)
 
     bool in_range = false;
     self->GameWorld()->GetSpatialGrid().ForEachInRange(self->Pos(), query_radius, [&](CEntity* entity) {
+        if (!self->SharesPlane(*entity)) return;
         if (in_range || !entity || entity == self || entity->IsMarkedForDes() || entity->IsDead()) return;
         const auto* flower = dynamic_cast<const CFlower*>(entity);
         if (!flower) return;
@@ -994,6 +1111,7 @@ void CFlower::RefreshCorruptionState()
     if (radius <= 0.f || !GameWorld()) return;
 
     GameWorld()->GetSpatialGrid().ForEachInRange(Pos(), radius, [this, best_rarity](CEntity* entity) {
+        if (!SharesPlane(*entity)) return;
         if (!entity || entity == this || entity->IsMarkedForDes() || entity->IsDead()) return;
         auto* flower = dynamic_cast<CFlower*>(entity);
         if (!flower) return;
@@ -1307,7 +1425,7 @@ void CPlayerFlower::OnTakeDamage(float dmg, CEntity* attacker, EDamageType damag
     if (IsMarkedForDes()) EnterDeathState();
 }
 
-void CPlayerFlower::EnterDeathState()
+void CPlayerFlower::EnterDeathState(bool detached)
 {
     if (m_is_dead) return;
 
@@ -1315,7 +1433,9 @@ void CPlayerFlower::EnterDeathState()
     const float death_radius = Radius();
     const float death_mass = Mass();
 
-    ConsumeCorruptionPetalsOnDeath();
+    ResolveExpiredPhantomBandage(true);
+
+    if (!detached) ConsumeCorruptionPetalsOnDeath();
 
     m_is_dead = true;
     CancelDestroy();
@@ -1323,7 +1443,7 @@ void CPlayerFlower::EnterDeathState()
     m_vel = { 0.f, 0.f };
     m_attacking = false;
     m_defending = false;
-    BeginBloodSacrifice();
+    if (!detached && Plane() == EWorldPlane::Material) BeginBloodSacrifice();
     if (GameWorld()) GameWorld()->DestroySummonedMobsOwnedBy(GetHandle());
     DestroyPetalEntities();
 
@@ -1343,7 +1463,7 @@ void CPlayerFlower::PrepareRespawnDestroy(EEntityRemovalReason reason)
 
 bool CPlayerFlower::ReviveFromYggdrasil(float health_fraction)
 {
-    if (!m_is_dead || IsMarkedForDes()) return false;
+    if (!m_is_dead || IsMarkedForDes() || Detachment().ReadyToTransform()) return false;
 
     for (auto* undead : FindStates<CUndeadState>())
     {

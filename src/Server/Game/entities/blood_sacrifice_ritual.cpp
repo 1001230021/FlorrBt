@@ -1,6 +1,7 @@
 #include "blood_sacrifice_ritual.h"
 #include "../../../Engine/logger.h"
-#include "../../../Shared/game_config.h"
+#include "../../../Shared/config/server_config.h"
+#include "../../../Shared/config/world_config.h"
 #include "../gamecontext.h"
 #include "../gameworld.h"
 #include "mob.h"

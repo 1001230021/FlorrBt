@@ -2,7 +2,7 @@
 #include "../extension.h"
 #include "../game_services.h"
 #include "../../../Shared/math_types.h"
-#include "../../../Shared/network_msg.h"
+#include "../../../Shared/chat_flag.h"
 #include "../../../Shared/party.h"
 #include <memory>
 #include <string>

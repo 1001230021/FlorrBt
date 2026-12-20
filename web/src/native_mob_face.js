@@ -4,22 +4,17 @@ import { stepFlowerFace } from './flower_renderer.js';
 const specs = {
   digger: { eyes: [3, 7], pupils: [5, 9], frames: [6, 10], clips: ['b', 'c'], pupilCenters: [[49.167, 49.167], [65.5, 49.167]], mouth: 11 },
 };
-function sourcePath(node) {
-  if (!node) return null;
-  const matrix = node.transform?.baseVal?.consolidate()?.matrix;
-  return { path: new Path2D(node.getAttribute('d') || ''), fill: node.getAttribute('fill') || '#000',
-    stroke: node.getAttribute('stroke'), width: Number(node.getAttribute('stroke-width')) || 1,
-    join: node.getAttribute('stroke-linejoin') || 'round', cap: node.getAttribute('stroke-linecap') || 'round',
-    matrix: matrix && [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f] };
+function sourcePath(layer) {
+  return { path: new Path2D(layer.d), fill: layer.fill, stroke: layer.stroke,
+    width: layer.lineWidth, join: layer.lineJoin, cap: layer.lineCap, matrix: layer.transform };
 }
-export function prepareNativeFace(root, key) {
+export function prepareNativeFace(reference, paths, key) {
   const spec = specs[key];
   if (!spec) return null;
-  const paths = [...root.querySelectorAll('path')];
-  return { key, spec, eyes: spec.eyes.map(i => sourcePath(paths[i])), pupils: spec.pupils.map(i => sourcePath(paths[i])),
-    frames: spec.frames.map(i => sourcePath(paths[i])), clips: spec.clips.map(id =>
-      sourcePath([...root.querySelectorAll('clipPath')].find(n => n.id === id)?.querySelector('path'))),
-    mouth: sourcePath(paths[spec.mouth]) };
+  const source = index => sourcePath(paths.get(index));
+  return { key, spec, eyes: spec.eyes.map(source), pupils: spec.pupils.map(source),
+    frames: spec.frames.map(source), clips: spec.clips.map(id => sourcePath(reference.clips[id][0])),
+    mouth: source(spec.mouth) };
 }
 function paint(ctx, source) {
   if (!source) return;

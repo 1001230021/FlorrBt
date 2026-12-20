@@ -1,6 +1,7 @@
 import { drawSpriteImage } from "./sprite_raster_cache.js";
 import { getLimbMotionAmount, getSpritePhase } from "./sprite_motion.js";
-import { prepareSvgImage, whenVisualReady } from "./visual_assets.js";
+import { spriteLayers, spriteLayerTexture } from "./animated_sprite_layers.js";
+import { whenVisualReady } from "./visual_assets.js";
 
 const ASSET = "./assets/firefly_larva.svg";
 const BASE_FACE_ANGLE = -Math.PI * 0.75;
@@ -86,44 +87,41 @@ export function prepareFireflyLarvaSprites() {
   return Promise.all(jobs);
 }
 
+function inPart(layer, id) {
+  return layer.id === id || layer.groups?.some(group => group.id === id);
+}
+
+function croppedPart(key, segment, side, filter) {
+  const id = `segment-${segment}`;
+  const segmentLayer = spriteLayers(ASSET).find(layer => inPart(layer, id));
+  const group = segmentLayer?.groups.find(group => group.id === id);
+  if (!group?.data?.center) return null;
+  const [x, y] = group.data.center.split(/[\s,]+/).map(Number);
+  const [a, b, c, d, tx, ty] = group.transform;
+  const viewBox = [a*x + c*y + tx - side/2, b*x + d*y + ty - side/2, side, side];
+  return spriteLayerTexture(ASSET, key, filter, {viewBox});
+}
+
 function bodyImage(segment) {
   if (!cache.bodies.has(segment)) {
-    cache.bodies.set(
-      segment,
-      prepareSvgImage(ASSET, `larva-segment-${segment}`, (text) =>
-        extractLayer(text, { kind: "body", segment, cropSide: BODY_CROP_SIDE }),
-      ),
-    );
+    cache.bodies.set(segment, croppedPart(`larva-segment-${segment}`, segment, BODY_CROP_SIDE, layer =>
+      inPart(layer, `segment-${segment}`) || inPart(layer, `use${9 + segment}`) ||
+      (segment === 5 && inPart(layer, "tail-glow"))));
   }
   return cache.bodies.get(segment);
 }
 
 function legImage(index) {
   if (!cache.legs[index]) {
-    cache.legs[index] = prepareSvgImage(ASSET, `larva-leg-${index}`, (text) =>
-      extractLayer(text, {
-        kind: "leg",
-        segment: 2,
-        partIndex: index,
-        cropSide: LEGS_CROP_SIDE,
-      }),
-    );
+    const leg = spriteLayers(ASSET).filter(layer => inPart(layer, "legs"))[index];
+    cache.legs[index] = croppedPart(`larva-leg-${index}`, 2, LEGS_CROP_SIDE, layer => layer === leg);
   }
   return cache.legs[index];
 }
 
 function mouthImage(index) {
-  if (!cache.mouth[index]) {
-    cache.mouth[index] = prepareSvgImage(ASSET, `larva-mandible-${index}`, (text) =>
-      extractLayer(text, {
-        kind: "mouth",
-        segment: 1,
-        partIndex: index,
-        cropSide: MOUTH_CROP_SIDE,
-      }),
-    );
-  }
-  return cache.mouth[index];
+  return cache.mouth[index] ||= croppedPart(`larva-mandible-${index}`, 1, MOUTH_CROP_SIDE, layer =>
+    inPart(layer, "mandibles") && inPart(layer, `use${index + 1}`));
 }
 
 function drawLegs(ctx, radius, entityId, motion, time, worldScale) {
@@ -203,137 +201,6 @@ function drawFallbackSegment(ctx, radius, tail) {
   ctx.arc(0, 0, radius, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
-}
-
-function extractLayer(svgText, options) {
-  if (typeof DOMParser === "undefined" || typeof XMLSerializer === "undefined")
-    return svgText;
-  const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
-  const root = doc.documentElement;
-  const art = root?.querySelector("#g24");
-  const segment = root?.querySelector(`#segment-${options.segment}`);
-  if (!root || !art || !segment) return svgText;
-
-  const center = transformedSegmentCenter(segment, root);
-  const keep = new Set();
-  if (options.kind === "body") {
-    keep.add(`segment-${options.segment}`);
-    keep.add("dorsal-spines");
-    if (options.segment === 5) keep.add("tail-glow");
-  } else if (options.kind === "leg") {
-    keep.add("legs");
-  } else if (options.kind === "mouth") {
-    keep.add("mandibles");
-  }
-
-  for (const child of Array.from(art.children)) {
-    if (!keep.has(child.id)) child.remove();
-  }
-
-  const spines = art.querySelector("#dorsal-spines");
-  if (spines) {
-    Array.from(spines.children).forEach((node, index) => {
-      if (index !== options.segment - 1) node.remove();
-    });
-  }
-  const legs = art.querySelector("#legs");
-  if (legs && options.kind === "leg") {
-    Array.from(legs.children).forEach((node, index) => {
-      if (index !== options.partIndex) node.remove();
-    });
-  }
-  const mouthparts = root.querySelector("#needle-mouthparts");
-  if (mouthparts && options.kind === "mouth") {
-    Array.from(mouthparts.children).forEach((node, index) => {
-      if (index !== options.partIndex) node.remove();
-    });
-  }
-
-  const side = options.cropSide;
-  root.setAttribute(
-    "viewBox",
-    `${center.x - side * 0.5} ${center.y - side * 0.5} ${side} ${side}`,
-  );
-  root.removeAttribute("width");
-  root.removeAttribute("height");
-  return new XMLSerializer().serializeToString(root);
-}
-
-function transformedSegmentCenter(segment, root) {
-  const values = String(segment.getAttribute("data-center") || "55 55")
-    .trim()
-    .split(/[\s,]+/)
-    .map(Number);
-  let point = {
-    x: Number.isFinite(values[0]) ? values[0] : 55,
-    y: Number.isFinite(values[1]) ? values[1] : 55,
-  };
-  let matrix = identityMatrix();
-  for (let node = segment; node && node !== root; node = node.parentElement) {
-    matrix = multiplyMatrices(parseTransform(node.getAttribute("transform")), matrix);
-  }
-  point = applyMatrix(matrix, point);
-  return point;
-}
-
-function identityMatrix() {
-  return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
-}
-
-function multiplyMatrices(lhs, rhs) {
-  return {
-    a: lhs.a * rhs.a + lhs.c * rhs.b,
-    b: lhs.b * rhs.a + lhs.d * rhs.b,
-    c: lhs.a * rhs.c + lhs.c * rhs.d,
-    d: lhs.b * rhs.c + lhs.d * rhs.d,
-    e: lhs.a * rhs.e + lhs.c * rhs.f + lhs.e,
-    f: lhs.b * rhs.e + lhs.d * rhs.f + lhs.f,
-  };
-}
-
-function applyMatrix(matrix, point) {
-  return {
-    x: matrix.a * point.x + matrix.c * point.y + matrix.e,
-    y: matrix.b * point.x + matrix.d * point.y + matrix.f,
-  };
-}
-
-function parseTransform(value) {
-  let result = identityMatrix();
-  const text = String(value || "");
-  const pattern = /(matrix|translate|scale|rotate)\s*\(([^)]*)\)/gi;
-  let match;
-  while ((match = pattern.exec(text))) {
-    const values = match[2]
-      .trim()
-      .split(/[\s,]+/)
-      .map(Number)
-      .filter(Number.isFinite);
-    let next = identityMatrix();
-    if (match[1].toLowerCase() === "matrix" && values.length >= 6) {
-      [next.a, next.b, next.c, next.d, next.e, next.f] = values;
-    } else if (match[1].toLowerCase() === "translate") {
-      next.e = values[0] || 0;
-      next.f = values.length > 1 ? values[1] : 0;
-    } else if (match[1].toLowerCase() === "scale") {
-      next.a = values[0] ?? 1;
-      next.d = values.length > 1 ? values[1] : next.a;
-    } else if (match[1].toLowerCase() === "rotate") {
-      const angle = ((values[0] || 0) * Math.PI) / 180;
-      const cos = Math.cos(angle);
-      const sin = Math.sin(angle);
-      const rotate = { a: cos, b: sin, c: -sin, d: cos, e: 0, f: 0 };
-      if (values.length >= 3) {
-        const [cx, cy] = values.slice(1, 3);
-        next = multiplyMatrices(
-          { a: 1, b: 0, c: 0, d: 1, e: cx, f: cy },
-          multiplyMatrices(rotate, { a: 1, b: 0, c: 0, d: 1, e: -cx, f: -cy }),
-        );
-      } else next = rotate;
-    }
-    result = multiplyMatrices(result, next);
-  }
-  return result;
 }
 
 function isReady(image) {

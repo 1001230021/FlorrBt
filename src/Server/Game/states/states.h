@@ -1,5 +1,5 @@
 #pragma once
-#include "../../../Shared/shared.h"
+#include "../../../Shared/gameplay_types.h"
 #include "../../../Shared/math_types.h"
 #include "../entities/flower.h"
 #include "../state.h"

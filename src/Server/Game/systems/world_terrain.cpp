@@ -1,6 +1,6 @@
 #include "world_terrain.h"
 #include "../../../Engine/logger.h"
-#include "../../../Shared/game_config.h"
+#include "../../../Shared/config/petal_config.h"
 #include "../../HotReload/snapshot_archive.h"
 #include "../entities/flower.h"
 #include "../gamecontext.h"

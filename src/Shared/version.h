@@ -8,8 +8,8 @@ namespace florrbt
 inline constexpr std::string_view name = "FlorrBt";
 // 首包校验协议版本，须与客户端及构建版本同步。
 inline constexpr std::uint8_t version_major = 1;
-inline constexpr std::uint8_t version_minor = 1;
+inline constexpr std::uint8_t version_minor = 2;
 inline constexpr std::uint8_t version_patch = 5;
-inline constexpr std::string_view version = "1.1.5";
-inline constexpr std::string_view version_label = "FlorrBt v1.1.5";
+inline constexpr std::string_view version = "1.2.5";
+inline constexpr std::string_view version_label = "FlorrBt v1.2.5";
 }

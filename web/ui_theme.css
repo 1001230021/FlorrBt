@@ -1,4 +1,4 @@
-/* 视频内容区为 1910×884；浏览器标题栏不计入坐标。 */
+/* Florr components share the same palette in menus, panels and overlays. */
 :root {
   --florr-blue-edge: #4b85ae; --florr-blue-surface: #5c9ed5; --florr-blue-well: #4c87b7;
   --florr-orange-edge: #b58148; --florr-orange-surface: #d99c58; --florr-orange-well: #b78349;
@@ -6,8 +6,20 @@
   --florr-yellow-edge: #b5b13e; --florr-yellow-surface: #dddb4c; --florr-yellow-well: #b8b43e;
   --florr-grey-edge: #858887; --florr-grey-surface: #aaa; --florr-grey-well: #8d8e8c;
   --florr-text-shadow: #33433b;
+  --florr-ink: #202020;
+  --florr-close: #d85a5e;
+  --florr-close-edge: #ad484a;
+  --florr-purple-surface: #9867b2;
+  --florr-purple-edge: #755086;
+  --florr-tooltip: rgba(0, 0, 0, .6);
 }
-body.florr-ui { font-family: var(--ui-font-family); }
+body.florr-ui { font-family: var(--ui-font-family); font-weight: 700; }
+.florr-ui :is(button, input, select, textarea) { font-family: inherit; }
+.florr-ui :is(button, select, input[type="checkbox"]) { -webkit-tap-highlight-color: transparent; }
+.florr-ui :is(button, input, select, textarea):focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.florr-ui :is(button, select):disabled { cursor: default; }
+.florr-ui .loading-screen { background: #181818; }
+.florr-ui .loading-screen-label { color: #fff; font: 700 clamp(32px, 4.5vw, 64px)/1.2 sans-serif; text-shadow: none; }
 .florr-ui .auth-panel { background: none; border: 0; box-shadow: none; width: min(280px, calc(100vw - 24px)); }
 .florr-ui .auth-version { display: block; letter-spacing: 0; font-size: 12px; margin: 8px 0; }
 .florr-ui .auth-health-notice { display: none; }
@@ -15,7 +27,7 @@ body.florr-ui { font-family: var(--ui-font-family); }
 .florr-ui .auth-code-row button { margin-block: 6px; }
 .florr-ui .auth-panel .ui-text-input { border: 3px solid #155733; border-radius: 3px; background: #eee; color: #222; text-shadow: none; }
 .florr-ui :is(.auth-panel, .account-panel) .ui-text-input { height: 34px; padding: 0 8px; font-size: 14px; line-height: 1.25; }
-/* 表单会在首页和账户窗口之间移动，尺寸不能依赖它是否是面板的直接子元素。 */
+/* 登录表单位于左上角账户窗口。 */
 .florr-ui :is(.auth-panel, .account-panel) button:not(.panel-close):not(.account-back) {
   display: flex; align-items: center; justify-content: center;
   height: auto; min-height: 34px; padding: 4px 8px; line-height: 1.25;
@@ -24,10 +36,10 @@ body.florr-ui { font-family: var(--ui-font-family); }
 .florr-ui.mobile-ui :is(.auth-panel, .account-panel) .ui-text-input { font-size: 16px; }
 .florr-ui #connectBtn { background: #72cd50; border: 4px solid #59a541; border-radius: 4px; }
 .florr-ui #connectBtn { width: 100%; font-size: 14px; }
-.florr-ui .top-action-account { background: #9867b2; border-color: #755086; color: #fff; }
-.account-icon { display: block; width: 28px; height: 28px; margin: auto; }
+.florr-ui .top-action-account { background: var(--florr-purple-surface); border-color: var(--florr-purple-edge); color: #fff; }
+.account-icon { display: block; width: 28px; height: 28px; margin: auto; background: currentColor; mask: var(--glyph-account) center / contain no-repeat; }
 body.florr-ui #accountPanel.game-panel {
-  --game-panel-border: #755086; --game-panel-background: #9867b2;
+  --game-panel-border: var(--florr-purple-edge); --game-panel-background: var(--florr-purple-surface);
   --account-panel-top: max(calc(var(--top-action-top, 8px) + var(--top-action-size, 48px) + 10px), calc(var(--mobile-vv-top, 0px) + 8px));
   --game-panel-width: 280px;
   --game-panel-max-height: calc(var(--mobile-vv-height, 100dvh) + var(--mobile-vv-top, 0px) - var(--account-panel-top) - max(10px, env(safe-area-inset-bottom)));
@@ -60,33 +72,81 @@ body.florr-ui #accountPanel.game-panel {
 .account-binding-row button:disabled { opacity: .55; cursor: default; }
 #accountBindingPasswordRow { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
 .account-panel #logoutBtn { background: #b35d74; border: 3px solid #88465a; border-radius: 4px; }
+.florr-ui #authPanel {
+  top: 47%; width: min(520px, calc(100vw - 28px)); padding: 0;
+  overflow: visible; max-height: none; text-align: center;
+}
+.florr-ui #authPanel h1 {
+  margin: 0 0 clamp(32px, 6vh, 54px); color: #fff;
+  font: 900 clamp(48px, calc(76px * var(--ui-scale)), 76px)/1.1 var(--ui-font-family);
+  -webkit-text-stroke: clamp(3px, calc(5px * var(--ui-scale)), 5px) #111;
+  paint-order: stroke fill; text-shadow: none;
+}
+.florr-ui #authPanel .auth-version { display: none; }
+.start-player-row { display: flex; align-items: center; justify-content: center; gap: 15px; }
+.start-identity {
+  max-width: min(260px, 47vw); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: #fff; font: 900 clamp(18px, calc(28px * var(--ui-scale)), 26px)/1.25 var(--ui-font-family);
+  -webkit-text-stroke: max(1px, calc(1.8px * var(--ui-scale))) #111; paint-order: stroke fill; text-shadow: none;
+}
+.start-identity:empty { display: none; }
 .florr-ui #startGameBtn {
-  width: max-content; min-width: calc(144px * var(--ui-scale)); min-height: max(44px, calc(56px * var(--ui-scale)));
-  margin: 0 auto; gap: calc(10px * var(--ui-scale)); padding: calc(5px * var(--ui-scale)) calc(14px * var(--ui-scale));
-  background: #00ce12; border: max(4px, calc(5px * var(--ui-scale))) solid #13b41c; border-radius: max(8px, calc(11px * var(--ui-scale)));
-  color: white; font: 900 max(20px, calc(28px * var(--ui-scale)))/1.15 var(--ui-font-family);
-  -webkit-text-stroke: max(1.5px, calc(2.6px * var(--ui-scale))) #14331b; paint-order: stroke fill; text-shadow: none;
+  flex: 0 0 auto; width: max-content; min-width: 122px; min-height: 44px;
+  margin: 0; gap: 12px; padding: 5px 11px;
+  background: #00ce12; border: 5px solid #13b41c; border-radius: 9px;
+  color: white; font: 900 clamp(20px, calc(27px * var(--ui-scale)), 25px)/1.15 var(--ui-font-family);
+  -webkit-text-stroke: 1.7px #14331b; paint-order: stroke fill; text-shadow: none;
 }
 .florr-ui #startGameBtn::after {
   content: ''; flex: none; width: 0; height: 0;
-  border-block: calc(13px * var(--ui-scale)) solid transparent;
-  border-left: calc(22px * var(--ui-scale)) solid #0caf16;
+  border-block: 11px solid transparent; border-left: 18px solid #0caf16;
 }
-#authPanel.remembered-account { top: 40.3%; width: min(520px, calc(100vw - 24px)); overflow: visible; }
-#authPanel.remembered-account h1 { margin-bottom: calc(58px * var(--ui-scale)); }
-#authPanel.remembered-account #startStatus { position: absolute; top: 100%; left: 0; width: 100%; }
+.start-map-picker {
+  width: 456px; max-width: calc(100vw - 32px); margin: 18px auto 0; padding: 6px;
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px;
+  background: rgba(0, 0, 0, .2); border-radius: 5px; box-sizing: border-box;
+}
+.florr-ui #authPanel .start-map-button {
+  min-width: 0; min-height: 34px; height: 34px; padding: 1px 4px;
+  border: 3px solid #147e40; border-radius: 5px; background: #219747;
+  color: #fff; font: 900 13px/1 var(--ui-font-family);
+  -webkit-text-stroke: .8px #26362b; paint-order: stroke fill; text-shadow: none;
+}
+@media (max-width: 460px) {
+  .start-map-picker { width: 282px; grid-template-columns: repeat(6,minmax(0,1fr)); }
+  .florr-ui #authPanel .start-map-button { grid-column: span 2; }
+  .florr-ui #authPanel .start-map-button:nth-child(4) { grid-column: 2 / span 2; }
+  .florr-ui #authPanel .start-map-button:nth-child(5) { grid-column: 4 / span 2; }
+}
+.florr-ui #authPanel .start-map-button:disabled {
+  opacity: 1; border-color: transparent; background: #ffffff12; color: #cae5d3;
+  cursor: default; filter: none;
+}
+.florr-ui #authPanel #startStatus { margin: 10px 0 0; }
+.florr-ui #authPanel #startStatus:empty { display: none; }
+.florr-ui.mobile-ui #authPanel { top: 45%; }
+.florr-ui.mobile-ui #authPanel .start-map-button { min-height: 44px; height: 44px; }
+@media (max-height: 450px) {
+  .florr-ui #authPanel, .florr-ui.mobile-ui #authPanel { top: 50%; }
+  .florr-ui #authPanel h1 { margin-bottom: 18px; font-size: 44px; }
+  .start-map-picker { margin-top: 13px; }
+}
 .account-panel .auth-status:empty { display: none; }
-#authPanel.remembered-account .auth-version, #authPanel.remembered-account .reference-switch { display: none; }
-.auth-panel.remembered-account #startStatus:empty { display: none; }
 .reference-switch { display: block; text-align: center; color: white; font: 13px var(--ui-font-family); margin-top: 8px; text-shadow: 1px 1px #344; }
-.florr-ui .panel-title { font-family: var(--ui-font-family); }
-.florr-ui .game-panel { box-shadow: none; }
-.florr-ui .panel-close { background: #c97672; border-color: #a45e5a; color: #eee; border-radius: 6px; }
+.florr-ui .panel-title { font-family: var(--ui-font-family); text-shadow: none; }
+.florr-ui .panel-title > span {
+  color: #fff; -webkit-text-stroke: 2px var(--florr-ink); paint-order: stroke fill;
+}
+.florr-ui .game-panel { box-shadow: none; color: #fff; z-index: 65; }
+.florr-ui .panel-close {
+  background: var(--florr-close); border-color: var(--florr-close-edge); color: #fff;
+  border-radius: 4px; font-family: var(--ui-font-family); font-weight: 700;
+  -webkit-text-stroke: 1px var(--florr-ink); paint-order: stroke fill; text-shadow: none;
+}
 .florr-ui .quick-action, .florr-ui .top-action { box-shadow: none; }
 .florr-ui .quick-action-backpack { background-color: #5c9ed5; border-color: #4b85ae; }
-.florr-ui .quick-action-talent { background-color: #d85a5e; border-color: #ad484a; }
 .florr-ui .quick-action-craft { background-color: #d99c58; border-color: #b58148; }
-.florr-ui .quick-action-room-config { background-color: #aaa; border-color: #858887; }
+
 .florr-ui .top-action-settings { background-color: #aaa; border-color: #858887; }
 .top-action-exit {
   display: grid; place-items: center; background-color: #9a7979; border-color: #795f5f;
@@ -112,38 +172,174 @@ html[lang^="zh"] .florr-ui .backpack-panel::before { content: "拖动花瓣以�
 .florr-ui:not(.mobile-ui) .inventory-grid { grid-template-columns: repeat(auto-fill, calc(58px * var(--ui-scale))); gap: calc(4px * var(--ui-scale)); }
 .florr-ui:not(.mobile-ui) .inventory-item,
 .florr-ui:not(.mobile-ui) .inventory-item .petal-stack { width: calc(58px * var(--ui-scale)); height: calc(58px * var(--ui-scale)); }
-.florr-ui .inventory-search { background: #eee; border: 3px solid #111; color: #222; border-radius: 0; }
+.florr-ui .inventory-search { background: #eee; border: 3px solid #444; color: #222; border-radius: 4px; }
 body.florr-ui:not(.mobile-ui) .inventory-stacking { font-size: max(13px, calc(16px * var(--ui-scale))); }
 .florr-ui .inventory-stacking input { accent-color: #555; }
 .florr-ui .inventory-section-title { text-align: center; }
 .florr-ui .inventory-list { background: transparent; border-radius: 0; }
 .florr-ui .inventory-group-title { margin: calc(8px * var(--ui-scale)) 2px; }
 .florr-ui .inventory-stacking input { appearance: none; width: calc(28px * var(--ui-scale)); height: calc(28px * var(--ui-scale)); border: 3px solid #444; background: #666; }
-.florr-ui .inventory-stacking input:checked { background: #ddd; }
+.florr-ui .inventory-stacking input:checked { background: #ddd var(--glyph-check) center / 85% no-repeat; }
 .florr-ui .craft-list { background: transparent; }
 .florr-ui:not(.mobile-ui) .craft-matrix { grid-template-columns: repeat(var(--craft-rarity-count, 9), calc(58px * var(--ui-scale))); gap: calc(4px * var(--ui-scale)); width: max-content; }
 .florr-ui .craft-list { overflow-x: auto; }
 .florr-ui .craft-action button { color: white; background: var(--craft-target-color, #999); border: 4px solid var(--craft-target-border, #777); border-radius: 6px; }
 .florr-ui .craft-action button:disabled { opacity: .65; }
 .florr-ui .craft-failure-note { color: #ddd; }
-.florr-ui .talent-panel { background: #d85a5e; border-color: #ad484a; }
+.florr-ui .talent-panel {
+  --florr-red-edge: #a9474b; --florr-red-surface: #d2575b; --florr-red-well: #bd4c50;
+}
+.florr-ui .talent-panel .panel-title {
+  text-shadow: -2px -2px #793134, 2px -2px #793134, -2px 2px #793134, 2px 2px #793134;
+}
+.florr-ui .talent-panel .panel-title > span { -webkit-text-stroke: 0; text-shadow: inherit; }
+.florr-ui .talent-panel .panel-close {
+  background: #d35757; border-color: #983c3c; border-radius: 5px;
+  color: #f8eeee; font-weight: 900; -webkit-text-stroke: 0;
+}
 .florr-ui .settings-panel { --settings-control-bg: #ddd; --settings-control-border: #555; --settings-control-fill-off: #666; --settings-control-fill-off-border: #444; }
 .florr-ui .settings-panel .panel-title { background: #aaa; }
-.florr-ui .settings-tabs button { background: #999; border-color: #858585; }
-.florr-ui .settings-tabs button.active { background: #aaa; }
 .florr-ui .settings-list { background: #aaa; }
 .florr-ui .settings-choice { color: #222; background: #ddd; border-color: #555; text-shadow: none; }
 .florr-ui:not(.mobile-ui) .codex-grid { --codex-card-size: calc(56px * var(--ui-scale)); }
 .florr-ui:not(.mobile-ui) .game-panel.codex-panel { width: var(--codex-width); height: var(--codex-height); }
 .florr-ui .codex-grid { overflow-x: auto; }
-.florr-ui .petal-info-tooltip { background: rgba(46, 30, 10, .76); border: 0; border-radius: 4px; backdrop-filter: none; }
+.florr-ui :is(.petal-info-tooltip, .codex-detail, .talent-tooltip) {
+  background: var(--florr-tooltip); border: 0; border-radius: 4px; backdrop-filter: none;
+  box-shadow: none; color: #fff; font-weight: 700; font-size: 14px; line-height: 1.4;
+  padding: 12px; max-height: calc(100dvh - 16px); overflow-y: auto; overflow-wrap: anywhere;
+  text-shadow: -1px -1px var(--florr-ink), 1px -1px var(--florr-ink), -1px 1px var(--florr-ink), 1px 1px var(--florr-ink);
+}
+.florr-ui .petal-info-tooltip { max-width: min(340px, calc(100vw - 16px)); }
+.florr-ui :is(.petal-info-title, .talent-tooltip strong) { font-size: 24px; line-height: 1.2; }
+.florr-ui .codex-detail-title { font-size: 18px; line-height: 1.2; }
+.florr-ui :is(.petal-info-subtitle, .codex-detail-rarity, .talent-tooltip-rarity) {
+  display: block; margin: 2px 0 10px; font-size: 14px; line-height: 1.3;
+}
+.florr-ui :is(.codex-detail-desc, .talent-tooltip p) { font-size: 14px; line-height: 1.4; margin: 10px 0; }
+.florr-ui :is(.petal-info-stats, .codex-stats) { display: grid; gap: 5px; margin: 10px 0 0; }
+.florr-ui :is(.petal-info-tooltip, .codex-detail) .petal-info-row {
+  grid-template-columns: minmax(0, 1fr) auto; gap: 16px; min-height: 20px;
+  font-size: 16px; line-height: 1.3; font-weight: 700;
+}
+.florr-ui :is(.petal-info-tooltip, .codex-detail) .petal-info-label { color: #fff; }
+.florr-ui :is(.petal-info-tooltip, .codex-detail) .petal-info-value { text-shadow: inherit; font-variant-numeric: tabular-nums; }
+.florr-ui .codex-stats-note { font-size: 12px; color: #ddd; line-height: 1.4; }
+.florr-ui .codex-loot { margin-top: 12px; padding-top: 10px; border-top: 1px solid #ffffff30; gap: 8px; }
+.florr-ui .codex-loot-group { grid-template-columns: repeat(auto-fill, 48px); gap: 8px 4px; }
+.florr-ui .codex-loot-entry .petal-stack { width: 48px; height: 48px; }
+.florr-ui .codex-loot-rate { color: #fff; text-shadow: inherit; font-size: 12px; }
 .florr-ui .petal-card-name { font-size: min(calc(var(--petal-label-font-cqw, 25) * 1cqw), 20cqw); bottom: 12%; }
 .florr-ui .petal-stack > .petal-count { font-size: 20cqw; right: 0; top: -2cqw; }
 .florr-ui .chat-hint { background: rgba(0, 0, 0, .22); border: 0; border-radius: 3px; }
-@media (prefers-reduced-motion: reduce) {
-  :root { --m-enter-dur: 1ms; --m-exit-dur: 1ms; }
-}
 
+/* Shared controls also cover the account, controller and developer windows. */
+.florr-ui :is(.auth-status, .start-identity, .inventory-stacking, .inventory-section-title,
+  .inventory-group-title, .craft-notes, .craft-selection, .craft-chance, .talent-points,
+  .settings-label, .settings-tabs button, .settings-action,
+  .slot-key-hint, .slot-swap-hint, .chat-hint, .chat-compose-channel,
+  .death-title, .death-source, .death-loot-title, .slider-title, .slider-value) {
+  color: #fff;
+  text-shadow: -1px -1px var(--florr-ink), 1px -1px var(--florr-ink), -1px 1px var(--florr-ink), 1px 1px var(--florr-ink);
+}
+.florr-ui :is(.quick-action, .top-action) { background-clip: padding-box; }
+.florr-ui :is(.quick-action, .top-action):hover:not(:disabled) { filter: brightness(1.08); }
+.florr-ui :is(.quick-action, .top-action):active:not(:disabled) { filter: brightness(1.15); }
+.florr-ui :is(.quick-action, .top-action).active { filter: brightness(1.12); }
+.florr-ui :is(.quick-action, .top-action) kbd {
+  background: transparent; border: 0; color: #fff; box-shadow: none;
+  text-shadow: -1px -1px #202020, 1px -1px #202020, -1px 1px #202020, 1px 1px #202020;
+}
+.florr-ui .inventory-search::placeholder { color: #777; opacity: 1; }
+.florr-ui .inventory-stacking input { border-radius: 3px; flex: none; }
+.florr-ui .inventory-stacking input:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+.florr-ui .inventory-stacking input:checked { background-color: #66b94e; }
+.florr-ui :is(.inventory-item, .craft-matrix-cell, .codex-cell, .petal-stack) { box-shadow: none; }
+.florr-ui .craft-stage { background: transparent; border: 0; }
+.florr-ui .craft-action button { text-shadow: -1px -1px #202020, 1px -1px #202020, -1px 1px #202020, 1px 1px #202020; }
+.florr-ui .craft-panel.forge-mode {
+  --game-panel-border: #555; --game-panel-background: #777; --game-panel-well: #666;
+  background: var(--game-panel-background); border-color: var(--game-panel-border);
+}
+.florr-ui .settings-tabs button {
+  border-radius: 4px; background: #888; border-color: #707070;
+}
+.florr-ui .settings-tabs button.active { background: #bbb; border-color: #888; }
+.florr-ui .settings-choice {
+  border-radius: 4px; border-width: 3px; font-weight: 700;
+  background: #ddd; color: #222; text-shadow: none;
+}
+.florr-ui .settings-choice option { background: #ddd; color: #222; }
+.florr-ui .settings-square-toggle { border: 3px solid #555; border-radius: 3px; background: #777; box-shadow: none; }
+.florr-ui .settings-square-toggle-fill { background-color: #777; border: 0; }
+.florr-ui .settings-square-toggle.enabled { border-color: #559b43; background: #71cd50; }
+.florr-ui .settings-square-toggle.enabled .settings-square-toggle-fill {
+  background: #71cd50 var(--glyph-check) center / 85% no-repeat; border: 0;
+}
+.florr-ui .settings-action { background: #999; border: 3px solid #777; border-radius: 4px; box-shadow: none; }
+.florr-ui .talent-tooltip-action { color: #fff; }
+.florr-ui :is(.petal-info-title, .codex-detail-title, .talent-tooltip strong) {
+  -webkit-text-stroke: 2px #202020; paint-order: stroke fill; text-shadow: none;
+}
+.florr-ui .chat-composer { background: rgba(0, 0, 0, .25); border: 0; border-radius: 3px; }
+.florr-ui .chat-composer:focus-within { border: 0; box-shadow: none; }
+.florr-ui .chat-input { color: #fff; background: transparent; text-shadow: 1px 1px #202020; }
+.florr-ui .chat-input::placeholder { color: #eee; opacity: .8; }
+.florr-ui .chat-channel input { accent-color: #66b94e; }
+.florr-ui .slider-panel {
+  color: white; background: var(--florr-grey-surface); border: 4px solid var(--florr-grey-edge);
+  border-radius: 4px; box-shadow: none;
+}
+.florr-ui .slider-close { background: var(--florr-close); border-color: var(--florr-close-edge); color: #fff; border-radius: 3px; }
+.florr-ui :is(.slider-input, .room-config-control input[type="range"]) { accent-color: #666; }
+.florr-ui .email-binding-panel {
+  color: white; background: var(--florr-purple-surface); border: 4px solid var(--florr-purple-edge);
+  border-radius: 5px; box-shadow: none; z-index: 100;
+}
+.florr-ui .email-binding-panel h1 { font-size: 24px; -webkit-text-stroke: 2px #202020; paint-order: stroke fill; text-shadow: none; }
+.florr-ui .email-binding-panel :is(.auth-intro, label) { color: white; text-shadow: 1px 1px #202020; }
+.florr-ui .email-binding-panel button { background: #80549a; border: 3px solid #65417a; border-radius: 4px; color: #fff; }
+.florr-ui .console-panel { border: 0; border-radius: 4px; background: rgba(0, 0, 0, .65); box-shadow: none; }
+.florr-ui .console-input { color: white; border: 0; border-top: 2px solid #ffffff30; background: transparent; }
+.florr-ui .mobile-slot-menu { color: white; background: var(--florr-blue-surface); border: 4px solid var(--florr-blue-edge); border-radius: 4px; box-shadow: none; }
+.florr-ui .mobile-slot-menu button { color: white; background: var(--florr-blue-well); border-color: var(--florr-blue-edge); text-shadow: 1px 1px #202020; }
+.florr-ui .mobile-joystick-base { background: rgba(0, 0, 0, .15); border: 0; }
+.florr-ui .mobile-joystick-knob { background: rgba(0, 0, 0, .25); border: 0; }
+.florr-ui .mobile-control-button { background: rgba(0, 0, 0, .25); border: 3px solid rgba(0, 0, 0, .2); }
+.florr-ui .mobile-control-button.pressed { background: rgba(255, 255, 255, .2); }
+
+body.florr-ui .game-panel.room-config-panel {
+  background: var(--florr-blue-surface); border-color: var(--florr-blue-edge); border-radius: 4px;
+}
+.florr-ui :is(.room-config-group, .room-config-collection) { background: var(--florr-blue-well); border-color: var(--florr-blue-edge); border-radius: 4px; }
+.florr-ui .room-config-heading strong { -webkit-text-stroke: 2px #202020; paint-order: stroke fill; text-shadow: none; }
+.florr-ui .room-config-footer { background: var(--florr-blue-well); border-color: var(--florr-blue-edge); }
+.florr-ui .room-config-panel button:not(.panel-close) { background: var(--florr-blue-surface); border-color: var(--florr-blue-edge); }
+.florr-ui .room-config-panel .room-config-apply { background: #71cd50; border-color: #559b43; }
+.florr-ui .room-config-panel .room-config-entry-remove { background: var(--florr-close); border-color: var(--florr-close-edge); }
+.florr-ui .room-config-panel :is(input:not([type="range"]):not([type="checkbox"]), select) { border-color: #444; background: #ddd; color: #222; }
+.florr-ui .dev-debug {
+  color-scheme: light; background: #999; color: #fff; font-family: var(--ui-font-family);
+  --dev-line: #777; --dev-surface: #aaa; --dev-muted: #eee;
+}
+.florr-ui .dev-debug h3 { color: white; font-family: inherit; }
+.florr-ui :is(.dev-header, .dev-toolbar, .dev-view-footer, .dev-console-header) { background: #999; }
+.florr-ui :is(.dev-brand strong, .dev-brand small, .dev-status, .dev-console-header strong, .dev-command-form > span) { color: #fff; }
+.florr-ui .dev-debug :is(button, select, input) { background: #ddd; border: 2px solid #777; color: #222; border-radius: 3px; }
+.florr-ui .dev-debug button:hover { background: #eee; }
+.florr-ui .dev-debug .danger { color: #9d242a; }
+.florr-ui .dev-debug .error { color: #8b2525; }
+.florr-ui .dev-debug .warn { color: #61440a; }
+.florr-ui .dev-debug .success { color: #1e663c; }
+.florr-ui .dev-log.error { color: #ffb6b0; }
+.florr-ui .dev-log.warn { color: #ffe65d; }
+.florr-ui .dev-log.success { color: #7eef6d; }
+.florr-ui .dev-debug .primary { background: var(--florr-blue-surface); border-color: var(--florr-blue-edge); color: #fff; }
+.florr-ui .dev-debug .dev-player { border-color: #888; }
+.florr-ui .dev-debug .dev-player.nearby { border-left-color: #71cd50; }
+.florr-ui :is(.dev-console, .dev-viewport) { background: #555; }
+.florr-ui .dev-menu { background: #aaa; border: 3px solid #888; color: #fff; border-radius: 4px; box-shadow: none; }
+.florr-ui .dev-menu button { background: #999; color: white; border-color: #777; }
 /* 位移和透明度由同一个可中断动画驱动；不再叠加横移、缩放两套过渡。 */
 .florr-ui .game-panel { transform: none; transition: none; visibility: hidden; opacity: 0; }
 .florr-ui .game-panel.open { transform: none; transition: none; visibility: visible; opacity: 1; }
@@ -151,23 +347,53 @@ body.florr-ui:not(.mobile-ui) .inventory-stacking { font-size: max(13px, calc(16
 .florr-ui .game-panel.ui-panel-exiting { transform: none; transition: none; visibility: visible; will-change: transform, opacity; }
 .florr-ui .game-panel.ui-panel-entering { pointer-events: auto; }
 .florr-ui .game-panel.ui-panel-exiting { pointer-events: none; }
-.florr-ui :is(.codex-detail,.petal-info-tooltip).ui-motion-entering,
-.florr-ui :is(.codex-detail,.petal-info-tooltip).ui-motion-exiting { transform: none; }
-.florr-ui .talent-node.available { background-color: #777; background-image: none; }
-.florr-ui .talent-node.owned { background-color: var(--talent-color); background-image: none; }
-.florr-ui .talent-links line { stroke-width: 3; stroke: #9c4247; stroke-dasharray: none; opacity: .55; }
-.florr-ui .talent-cost { font-size: 16px; color: #eee; }
-.florr-ui:not(.mobile-ui) .talent-home,
-.florr-ui:not(.mobile-ui) .talent-help,
-.florr-ui:not(.mobile-ui) .talent-zoom-control { display: none; }
-.florr-ui:not(.mobile-ui) .talent-footer { justify-content: flex-end; }
-.florr-ui:not(.mobile-ui) .talent-reset { font-size: 12px; padding: 2px 8px; height: 24px; min-height: 0; }
 .florr-ui .talent-tree { overflow: clip; }
 .florr-ui .talent-node,
 .florr-ui .talent-root { rotate: var(--talent-counter-rotation, 0rad); }
-/* Keep native glyphs and counter-rotation. Touch feedback uses the card and status text. */
-.florr-ui.mobile-ui .talent-node.holding { transform: none; filter: brightness(1.2); }
-.florr-ui.mobile-ui .talent-hold-ring { display: none; }
 .florr-ui.mobile-ui .talent-help { font-size: 13px; }
 .florr-ui.mobile-ui .slot.selected { filter: brightness(1.2); }
 .florr-ui.mobile-ui .slot:active { filter: brightness(1.3); }
+
+/* Individual translate/scale animations preserve centered layout transforms. */
+.florr-ui [data-ui-motion].ui-motion-target { transition: none; }
+.florr-ui :is(.ui-panel-entering, .ui-panel-exiting) { visibility: visible; will-change: translate, scale, opacity; }
+.florr-ui .ui-panel-exiting { pointer-events: none; }
+.florr-ui .console-panel {
+  top: var(--layout-safe-top); visibility: hidden; opacity: 0; transition: none;
+}
+.florr-ui .console-panel.open { top: var(--layout-safe-top); visibility: visible; opacity: 1; }
+.florr-ui .console-panel:is(.ui-panel-entering, .ui-panel-exiting) { visibility: visible; }
+body.florr-ui .game-panel.room-config-panel { transform: translate(-50%, -50%); }
+body.florr-ui #accountPanel.game-panel {
+  --account-panel-top: max(calc(var(--top-action-top) + var(--top-action-size)), var(--mobile-vv-top, 0px));
+}
+.florr-ui .slider-panel { top: var(--layout-safe-top); right: var(--layout-safe-right); z-index: 910; }
+body.florr-ui .death-loot-panel { top: var(--layout-safe-top); right: var(--layout-safe-right); }
+body.florr-ui.mobile-ui .mobile-action-cluster { right: var(--mobile-right); }
+body.florr-ui:not(.mobile-inventory-open):has(#deathOverlay:not(.hidden,.closed)) :is(.quick-actions,.slots-panel,.chat-panel) { opacity: .54; }
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
+  body.florr-ui.mobile-ui.mobile-inventory-open .backpack-panel[data-mobile-instruction]:not([data-mobile-instruction=""]) {
+    grid-template-columns: minmax(150px, 1fr) minmax(280px, 1.6fr) 48px;
+    grid-template-rows: 44px auto minmax(0, 1fr);
+  }
+  body.florr-ui.mobile-ui .backpack-panel .panel-title { grid-area: 1 / 1 / 2 / -1; justify-content: start; padding-left: 4px; }
+  body.florr-ui.mobile-ui.mobile-inventory-open .backpack-panel[data-mobile-instruction]:not([data-mobile-instruction=""]) .inventory-controls {
+    grid-area: 1 / 2; z-index: 1;
+  }
+  body.florr-ui.mobile-ui .backpack-panel::before { grid-column: 1 / -1; }
+  body.florr-ui.mobile-ui .backpack-panel .inventory-list { grid-column: 1 / -1; }
+  body.florr-ui.mobile-ui .backpack-panel .inventory-group { margin-bottom: 4px; }
+  body.florr-ui.mobile-ui .backpack-panel .inventory-group-title { margin-block: 3px; }
+  body.florr-ui.mobile-ui .backpack-panel .inventory-grid { padding-block: 4px; }
+  body.florr-ui.mobile-ui .talent-help { flex: 1; }
+  body.florr-ui.mobile-ui .talent-panel { grid-template-rows: auto auto minmax(100px, 1fr); }
+  body.florr-ui.mobile-ui .talent-points { position: absolute; top: calc(var(--mobile-top) + 10px); left: var(--mobile-left); }
+}
+body.florr-ui.mobile-ui .game-panel { z-index: 65; }
+body.florr-ui.mobile-ui.mobile-inventory-open .slots-panel { z-index: 66; }
+body.florr-ui.mobile-ui.mobile-inventory-open .mobile-controls { z-index: 67; }
+body.florr-ui.mobile-ui :is(.petal-info-tooltip, .codex-detail) { z-index: 90; }
+.florr-ui .slot-row { margin-bottom: 0; }
+
+/* Animated card artwork shares the panel's compositor layer on phones. */
+.florr-ui.mobile-ui :is(.petal-live-visual, .ui-motion-target) { will-change: auto; }

@@ -10,11 +10,17 @@ assert.match(report, /job\.diagnostic/);
 assert.match(mail, /remote_transport::SendMail/);
 assert.match(mail, /m_cancellation\.request_stop\(\)/);
 assert.match(read("src/Server/main.cpp"), /if \(server\.Init\(\)\) server\.Run\(\)/);
-const cmake = read("CMakeLists.txt"), workflow = read(".github/workflows/build-server.yml");
-const buildLine = workflow.split("\n").find(line => line.includes("cmake --build") && line.includes("--target"));
-assert.ok(buildLine);
-const builtTargets = new Set(buildLine.split("--target")[1].trim().split(/\s+/));
-for (const match of cmake.matchAll(/add_test\(NAME \S+ COMMAND (FlorrBt_\w+)/g)) {
+const cmake = ["CMakeLists.txt", "tests/CMakeLists.txt", "tests/RuntimeTests.cmake"].map(read).join("\n");
+const workflow = read(".github/workflows/build-server.yml");
+assert.match(workflow, /cmake --build --preset ci\b/);
+assert.match(workflow, /ctest --preset ci\b/);
+const presets = JSON.parse(read("CMakePresets.json"));
+const builtTargets = new Set(presets.buildPresets.find(p => p.name === "ci").targets);
+assert.ok(builtTargets.has("FlorrBt_Server"));
+assert.equal(presets.configurePresets.find(p => p.name === "ci").cacheVariables.FLORRBT_BUILD_RUNTIME_TESTS, "ON");
+const registered = [...cmake.matchAll(/add_test\(\s*NAME\s+\S+\s+COMMAND\s+(\w+)/g)];
+assert.ok(registered.length > 0, "No native tests found in CMake");
+for (const match of registered) {
   assert.ok(builtTargets.has(match[1]), `CTest executable ${match[1]} must be built on a clean CI runner`);
 }
 assert.match(workflow, /libcurl\.dll/);

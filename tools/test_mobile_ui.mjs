@@ -173,6 +173,8 @@ emit(staleMenuButton, "click"); assert.equal(operations.length, beforeClose, "cl
 ui.showSlotActions(slotActions); assert.ok(find("mobile-slot-menu").classList.contains("hidden"));
 ui.setBlocked(false);
 ui.showSlotActions(slotActions); assert.ok(!find("mobile-slot-menu").classList.contains("hidden"), "normal gameplay slot menu remains available");
+emit(staleMenuButton, "click");
+assert.equal(operations.length, beforeClose, "reopening must not reactivate an old callback");
 ui.closeSlotActions();
 
 // Touch long press is deliberate; moving or pointer cancellation cancels it.

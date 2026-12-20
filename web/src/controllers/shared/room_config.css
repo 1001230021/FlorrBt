@@ -1,0 +1,158 @@
+/* 配置窗口采用内容高度；仅字段区滚动，标题与提交区始终可见。 */
+body.florr-ui .game-panel.room-config-panel {
+  position: fixed; inset: auto; left: 50%; top: 50%; bottom: auto;
+  transform: translate(-50%, -50%); transition: none;
+  width: min(620px, calc(100vw - 24px)); height: auto;
+  max-height: calc(100dvh - 40px); min-height: 0;
+  display: flex; flex-direction: column; gap: 0; z-index: 70;
+  padding: 0; border: 4px solid #437b9f; border-radius: 8px;
+  background: #5c9dca; color: #fff; font-size: 14px; line-height: 1.4;
+  text-shadow: none; box-sizing: border-box; overflow: hidden;
+}
+.room-config-panel.hidden { display: none !important; }
+.florr-ui .room-config-panel { visibility: hidden; opacity: 0; pointer-events: none; }
+.florr-ui .room-config-panel.open { visibility: visible; opacity: 1; pointer-events: auto; }
+.room-config-header { position: relative; flex: none; display: flex; align-items: center; gap: 10px; padding: 14px 50px 12px 16px; }
+.room-config-icon { width: 30px; height: 30px; opacity: .95; background: var(--texture-settings) center / contain no-repeat; }
+.room-config-heading { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.room-config-heading strong { font-size: 22px; font-weight: 900; text-shadow: 0 2px #3d6d8f; }
+.room-config-heading > span { font-size: 12px; color: #e4f2fc; }
+body.florr-ui .room-config-panel .panel-close { top: 10px; right: 10px; width: 28px; height: 28px; min-width: 28px; min-height: 28px; font-size: 24px; }
+.room-config-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 16px 10px; flex: none; }
+.room-config-summary { font-size: 12px; color: #e4f2fc; }
+.room-config-body { overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 0 12px 12px; }
+.room-config-group, .room-config-collection { flex-shrink: 0; padding: 10px; border: 2px solid #487fa6; border-radius: 5px; background: #518fbb; }
+.room-config-group { display: flex; flex-direction: column; gap: 2px; }
+.room-config-group-title { font-size: 15px; font-weight: 900; padding: 0 3px 7px; }
+.room-config-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 1fr) minmax(130px, 1.25fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 3px;
+  border-radius: 4px;
+}
+.room-config-row + .room-config-row { border-top: 1px solid #ffffff14; }
+.room-config-row.error { background: #973f4355; box-shadow: inset 3px 0 #ffb9b4; }
+.room-config-label { min-width: 0; font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+.room-config-label small { display: block; color: #d5e9f8; font-size: 11px; font-weight: 400; line-height: 1.35; margin-top: 2px; }
+.room-config-control { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.room-config-panel :is(input:not([type=range]):not([type=checkbox]), select) { box-sizing: border-box; height: 34px; padding: 4px 7px; border: 2px solid #3e7093; border-radius: 4px; background: #f3f8fc; color: #233e52; font: 700 13px/1.3 var(--ui-font-family); text-shadow: none; }
+.room-config-control input[type="number"] { width: 78px; max-width: 100%; flex-shrink: 0; }
+.room-config-control input[type="range"] { flex: 1; min-width: 70px; }
+.room-config-control input[type="checkbox"] { width: 22px; height: 22px; margin: 0; accent-color: #72ce53; }
+.room-config-control select,
+.room-config-control input[type="text"] { width: 100%; min-width: 0; }
+.room-config-panel button:not(.panel-close) { border: 2px solid #3e7195; border-radius: 4px; background: #609fcb; color: white; font: 700 12px/1.3 var(--ui-font-family); min-height: 30px; padding: 4px 9px; text-shadow: none; cursor: pointer; }
+.room-config-panel button:not(.panel-close):hover:not(:disabled) { filter: brightness(1.08); }
+.room-config-panel :is(button, input, select):disabled { opacity: .55; cursor: default; }
+.room-config-reset { flex: 0 0 auto; }
+.room-config-footer {
+  display: flex; flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px; border-top: 2px solid #487fa6; background: #528fbb;
+}
+.room-config-status { flex: 1; min-width: 0; min-height: 18px; font-size: 12px; color: #e4f2fc; overflow-wrap: anywhere; }
+.room-config-status.error { color: #ffe0bc; }
+.room-config-panel .room-config-apply { background: #78c85c; border-color: #599945; min-width: 92px; min-height: 36px; font-size: 14px; text-shadow: 0 1px #426d35; flex-shrink: 0; }
+.room-config-placeholder { padding: 28px 12px; display: grid; gap: 6px; text-align: center; }
+.room-config-placeholder span { color: #d5e9f8; font-size: 12px; }
+
+/* 集合参数：条目列表 + 子编辑界面 */
+.room-config-collection { display: flex; flex-direction: column; gap: 6px; }
+.room-config-collection.error { border-color: #ffc1b9; }
+.room-config-collection-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.room-config-add,
+.room-config-entry-edit,
+.room-config-entry-remove,
+.room-config-back {
+  font-size: 12px;
+  padding: 2px 8px;
+}
+.room-config-entry {
+  display: grid;
+  grid-template-columns: 25px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, .12);
+}
+.room-config-entry-summary { overflow-wrap: anywhere; font-size: 12px; }
+.room-config-entry-number { font-size: 12px; color: #d5e9f8; font-variant-numeric: tabular-nums; }
+.room-config-panel .room-config-entry-remove { background: #ac646d; border-color: #85505a; }
+.room-config-empty { font-size: 12px; opacity: .7; padding: 2px 6px; }
+.room-config-item-head { display: flex; align-items: center; gap: 10px; }
+.room-config-item-title { font-weight: 700; }
+.room-config-pick { align-self: flex-start; font-size: 13px; padding: 4px 10px; }
+
+/* 地图选点：目标地图的小地图样式缩略图 + 点击取坐标 */
+.room-config-map-picker {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, .45);
+}
+.room-config-map-frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(560px, calc(100vw - 24px));
+  max-height: min(88vh, 800px);
+  padding: 10px 12px 12px;
+  border: 4px solid var(--game-panel-border, #bfa231);
+  border-radius: 6px;
+  background: var(--game-panel-background, #f4d03f);
+  color: #263241;
+}
+.room-config-map-status { min-height: 18px; font-size: 13px; }
+.room-config-map-status.error { color: #8a1f1f; }
+.room-config-map-stage { position: relative; display: flex; justify-content: center; min-height: 120px; overflow: auto; }
+.room-config-map-canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  width: auto;
+  height: auto;
+  image-rendering: pixelated;
+  cursor: crosshair;
+  border-radius: 4px;
+  background: #f4f5f2;
+}
+.room-config-map-marker {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #d9534f;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .5);
+  pointer-events: none;
+}
+.room-config-map-footer { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.room-config-map-value { flex: 1; font-size: 13px; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 560px) {
+  body.florr-ui .game-panel.room-config-panel { width: calc(100vw - 16px); max-height: calc(100dvh - 24px); border-width: 3px; }
+  .room-config-header { padding: 10px 52px 10px 12px; }
+  body.florr-ui .room-config-panel .panel-close { width: 40px; height: 40px; top: 4px; right: 4px; }
+  .room-config-heading strong { font-size: 19px; }
+  .room-config-body { padding-inline: 8px; gap: 8px; }
+  .room-config-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'label reset' 'control control'; gap: 5px 8px; }
+  .room-config-label { grid-area: label; }
+  .room-config-control { grid-area: control; }
+  .room-config-reset { grid-area: reset; }
+  .room-config-control :is(input, select), .room-config-panel button:not(.panel-close) { min-height: 40px; }
+  .room-config-control input:not([type=range]):not([type=checkbox]), .room-config-control select { font-size: 16px; }
+  .room-config-control input[type=checkbox] { min-height: 24px; }
+  .room-config-entry { grid-template-columns: 20px minmax(0, 1fr) auto; }
+  .room-config-entry-edit { grid-column: 2; }
+  .room-config-entry-remove { grid-column: 3; }
+  .room-config-map-frame { max-height: calc(100dvh - 24px); }
+}

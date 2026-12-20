@@ -7,8 +7,10 @@
 #include "../Shared/utf8.h"
 #include "../Shared/version.h"
 #include "Game/entities/mob.h"
-#include "Game/entities/petals/petals_behavior.h"
+#include "Game/entities/flower.h"
+#include "Game/entities/petals/petal_registry.h"
 #include "Game/gamecontext.h"
+#include "Game/systems/tick_telemetry.h"
 #include "Game/extensions/weather_extension.h"
 #include "HotReload/hot_reload_snapshot.h"
 #include "HotReload/snapshot_archive.h"
@@ -58,6 +60,7 @@ struct SPerformanceWindow
     double tick_ms_sum = 0.0;
     double max_tick_ms = 0.0;
     double max_schedule_lag_ms = 0.0;
+    STickCostTelemetry costs;
 
     void Reset(server_clock::time_point now)
     {
@@ -186,6 +189,7 @@ bool CServer::Init()
     RegisterDropRates();
     m_console.InstallCommands();
     ExecuteStartupConfigCommands();
+    game_config::LockStartupConfig();
     InstallLogSink();
     LOG_INFO("server", std::string(florrbt::version_label) + " starting");
     EnsureRconPasswordInitialized();
@@ -234,6 +238,11 @@ bool CServer::Init()
 CGameWorld* CServer::GetMainWorld() const
 {
     return m_p_world_module ? m_p_world_module->GetMainWorld() : nullptr;
+}
+
+bool CServer::IsPersistentPublicWorld(const CGameWorld& world) const
+{
+    return m_p_world_module && m_p_world_module->IsPersistentPublicWorld(world);
 }
 
 void CServer::RequestHotReload(std::string candidate)
@@ -339,6 +348,11 @@ bool CServer::DeferWorldTransfer(const SDeferredWorldTransfer& request)
     return m_p_world_module && m_p_world_module->DeferWorldTransfer(request);
 }
 
+bool CServer::FinishRoomGame(CGameWorld& world)
+{
+    return m_p_world_module && m_p_world_module->FinishRoomGame(world);
+}
+
 IUniquePetalRegistry* CServer::GetUniquePetalRegistry() const
 {
     return m_p_data_store ? &m_p_data_store->UniquePetals() : nullptr;
@@ -387,7 +401,8 @@ bool CServer::ClaimUniquePetal(CPlayer& claimant, EPetalType type)
 
 bool CServer::CanTitanForgePetal(EPetalType type) const
 {
-    return IsForgeablePetalType(type) && m_titan_forge_cooldowns[static_cast<std::size_t>(type)] <= 0.f;
+    return IsForgeablePetalType(type) &&
+           SUtcDeadline{m_titan_forge_deadlines[static_cast<std::size_t>(type)]}.Remaining(SFrameTime::utc_clock::now()) <= 0.0;
 }
 
 void CServer::StartTitanForgeCooldown(EPetalType type)
@@ -395,6 +410,8 @@ void CServer::StartTitanForgeCooldown(EPetalType type)
     if (!IsForgeablePetalType(type)) return;
     m_titan_forge_cooldowns[static_cast<std::size_t>(type)] =
         std::max(0.f, game_config::titan_forge_cooldown_seconds);
+    m_titan_forge_deadlines[static_cast<std::size_t>(type)] =
+        SUtcDeadline::After(game_config::titan_forge_cooldown_seconds, SFrameTime::utc_clock::now()).unix_ms;
 }
 
 void CServer::RestoreTitanForgeCooldowns(TTitanForgeCooldowns cooldowns)
@@ -403,20 +420,38 @@ void CServer::RestoreTitanForgeCooldowns(TTitanForgeCooldowns cooldowns)
     for (float& cooldown : cooldowns)
         cooldown = std::isfinite(cooldown) ? std::max(0.f, cooldown) : 0.f;
     m_titan_forge_cooldowns = std::move(cooldowns);
+    const auto now = SFrameTime::utc_clock::now();
+    for (std::size_t i = 0; i < m_titan_forge_cooldowns.size(); ++i)
+        m_titan_forge_deadlines[i] = SUtcDeadline::After(m_titan_forge_cooldowns[i], now).unix_ms;
+}
+
+void CServer::RestoreTitanForgeDeadlines(TTitanForgeDeadlines deadlines)
+{
+    deadlines[static_cast<std::size_t>(EPetalType::None)] = 0;
+    const auto now = SFrameTime::utc_clock::now();
+    for (std::size_t i = 0; i < deadlines.size(); ++i)
+    {
+        deadlines[i] = std::max<std::int64_t>(0, deadlines[i]);
+        m_titan_forge_cooldowns[i] = static_cast<float>(SUtcDeadline{deadlines[i]}.Remaining(now));
+    }
+    m_titan_forge_deadlines = std::move(deadlines);
 }
 
 void CServer::MergeLegacyTitanForgeCooldownForRestore(float cooldown)
 {
     if (!std::isfinite(cooldown) || cooldown <= 0.f) return;
     for (std::size_t i = static_cast<std::size_t>(EPetalType::None) + 1; i < m_titan_forge_cooldowns.size(); ++i)
+    {
         m_titan_forge_cooldowns[i] = std::max(m_titan_forge_cooldowns[i], cooldown);
+        m_titan_forge_deadlines[i] = std::max(m_titan_forge_deadlines[i],
+            SUtcDeadline::After(cooldown, SFrameTime::utc_clock::now()).unix_ms);
+    }
 }
 
-void CServer::TickTitanForgeCooldowns(float dt)
+void CServer::TickTitanForgeCooldowns(const SFrameTime& frame)
 {
-    if (!std::isfinite(dt) || dt <= 0.f) return;
     for (std::size_t i = static_cast<std::size_t>(EPetalType::None) + 1; i < m_titan_forge_cooldowns.size(); ++i)
-        m_titan_forge_cooldowns[i] = std::max(0.f, m_titan_forge_cooldowns[i] - dt);
+        m_titan_forge_cooldowns[i] = static_cast<float>(SUtcDeadline{m_titan_forge_deadlines[i]}.Remaining(frame.utc_now));
 }
 
 std::vector<CGameWorld*> CServer::GetWorlds() const
@@ -706,12 +741,19 @@ bool CServer::BroadcastMobSpawnReport(CGameWorld& source_world, std::string_view
 
 void CServer::TickModules(float dt)
 {
+    TickModules(SFrameTime::Synthetic(dt));
+}
+
+void CServer::TickModules(const SFrameTime& frame)
+{
+    m_frame_time = frame;
+    const float dt = frame.simulation_dt;
     // 模拟前执行控制台/界面的边界命令；网络输入输出顺序不依赖模块注册顺序。
     for (auto& module : m_modules)
         if (module.get() != m_p_world_module && module.get() != m_p_network_module) module->Tick(dt);
     if (m_p_network_module) m_p_network_module->BeginTick(dt);
     if (m_extensions) m_extensions->Tick(dt);
-    if (m_p_world_module) m_p_world_module->Tick(dt);
+    if (m_p_world_module) m_p_world_module->Tick(frame);
     if (m_p_network_module) m_p_network_module->EndTick(dt);
 }
 
@@ -725,6 +767,7 @@ void CServer::Run()
         return;
     }
     m_fixed_dt_seconds = dt;
+    m_frame_clock.Reset();
 
     const auto tick_interval =
         std::max(server_clock::duration{ 1 },
@@ -752,6 +795,8 @@ void CServer::Run()
         m_performance_telemetry.sample_seconds = sample_seconds;
         m_performance_telemetry.average_tick_ms = window.tick_ms_sum / static_cast<double>(window.ticks);
         m_performance_telemetry.max_tick_ms = window.max_tick_ms;
+        m_performance_telemetry.p95_tick_ms = window.costs.P95Ms();
+        m_performance_telemetry.p99_tick_ms = window.costs.P99Ms();
         m_performance_telemetry.max_schedule_lag_ms = window.max_schedule_lag_ms;
         m_performance_telemetry.ticks_in_sample = window.ticks;
         m_performance_telemetry.overruns_in_sample = window.overruns;
@@ -807,11 +852,12 @@ void CServer::Run()
             try
             {
                 report::ProcessAsyncResults();
-                TickTitanForgeCooldowns(dt);
+                const auto frame = m_frame_clock.Sample(dt, tick_start, SFrameTime::utc_clock::now());
+                TickTitanForgeCooldowns(frame);
                 {
                     // 每帧合并为一个不可变保存快照；热重载的持久化屏障前解除批处理。
                     CAccountDataStore::CSaveBatch account_batch;
-                    TickModules(dt);
+                    TickModules(frame);
                 }
                 ++m_tick;
                 ProcessHotReloadRequest();
@@ -832,6 +878,7 @@ void CServer::Run()
                 ++window.ticks;
                 window.tick_ms_sum += tick_ms;
                 window.max_tick_ms = std::max(window.max_tick_ms, tick_ms);
+                window.costs.Record(tick_ms, target_tick_ms);
                 if (tick_ms > target_tick_ms)
                 {
                     ++window.overruns;

@@ -26,7 +26,11 @@ try {
     if (!localStorage.getItem('florrbt.web.settings'))
       localStorage.setItem('florrbt.web.settings', JSON.stringify({ version: 15, renderScaleMode: 'native' }));
   });
-  const page = await context.newPage(), errors = [];
+  const page = await context.newPage(), errors = [], svgRequests = [];
+  await page.route(/\.svg(?:[?#]|$)/i, route => {
+    svgRequests.push(route.request().url());
+    return route.abort();
+  });
   page.on('pageerror', error => errors.push(String(error)));
   const ready = async () => {
     await page.waitForFunction(() => document.documentElement.dataset.clientReady === 'true');
@@ -72,6 +76,7 @@ try {
   assert.notEqual(resumedAfter, offAfter);
   await page.screenshot({ path: resolve(output, 'on.png') });
   assert.deepEqual(errors, []);
+  assert.deepEqual(svgRequests, [], 'client should render the scene without requesting an SVG reference');
   const result = { systemReducedMotion: true, defaultAnimates: true, offHidesAll: true,
     offPersistsOnReload: true, onResumes: true, errors };
   await writeFile(resolve(output, 'result.json'), JSON.stringify(result, null, 2));

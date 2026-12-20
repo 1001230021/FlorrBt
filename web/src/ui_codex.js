@@ -1,4 +1,4 @@
-import { dom, state } from "./app_context.js";
+import { dom, state, ui } from "./app_context.js";
 import { createVirtualRows } from "./virtual_rows.js";
 import { mobInfo } from './codex_mob_info.js';
 import { renderMobStats } from './mob_info_view.js';
@@ -49,7 +49,7 @@ import {
   workerFireAntType,
   workerTermiteType,
 } from "./game_ids.js";
-import { rarityExotic } from "./game_ids.js";
+import { rarityExpensive } from "./game_ids.js";
 import {
   MobNames,
   mobTypeName,
@@ -169,9 +169,9 @@ export const codexMobOrder = [
   leafcutterSoldierType, titanType, fireflyType, magicFireflyType, fireflyLarvaType,
 ];
 
-// Exotic 不进入图鉴：既不显示独立列，也不把击杀数合并到 Common。
+// Expensive 不进入图鉴：既不显示独立列，也不把击杀数合并到 Common。
 export const codexRarityOrder = rarityDisplayOrder.filter(
-  (rarity) => rarity !== rarityExotic,
+  (rarity) => rarity !== rarityExpensive,
 );
 
 export function codexKillCount(mobType, rarity) {
@@ -185,8 +185,8 @@ export function codexMobDescription(mobType, rarity = 0) {
   });
   const entry = mobPresentations.get(mobType);
   if (!entry) return description;
-  if (entry.key === 'nazar_beetle') return `${description} Guard: ${nazarGuardSeconds(rarity)}s. Super 0.5s; Eternal/Unique 1s; Primordial 3s. Ultra and below: disabled.`.trim();
-  const extra = entry.key === 'tomb' ? 'After death, leaves a decorative client-only tomb with no collision. ' : '';
+  if (entry.key === 'nazar_beetle') return `${description} ${t("codex.nazarGuard", { seconds: nazarGuardSeconds(rarity) })}`.trim();
+  const extra = entry.key === 'tomb' ? t("codex.tombRemnant") : '';
   return `${description} ${extra}`.trim();
 }
 
@@ -203,6 +203,8 @@ export function toggleCodex(force) {
   codexRows?.setVisible(next);
   codexBtn?.setAttribute("aria-pressed", String(state.codexOpen));
   if (state.codexOpen) {
+    ui.panelManager.closeGroup('main', ui.panelManager.panels.get('codex'));
+    ui.panelManager.noteOpen('codex');
     toggleBackpack(false);
     toggleCraft(false);
     toggleTalent(false);

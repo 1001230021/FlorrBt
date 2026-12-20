@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { stepSnapshotPose } from "../web/src/snapshot_pose.js";
+import { stepSnapshotPose, stepSnapshotRadius } from "../web/src/snapshot_pose.js";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { PETAL_IDS, MOB_IDS } from "../web/src/generated_ids.js";
@@ -27,7 +27,7 @@ for (const owner of [false, true]) for (const type of [1, 104]) {
   const source = readFileSync(new URL('../web/src/sim_entities.js',import.meta.url),'utf8');
   const body = source.slice(source.indexOf('export function updateRenderPositions('),source.indexOf('export function hasPlayerSnapPetal(')).replace(/^export /,'');
   const update = vm.runInNewContext(body+'\nupdateRenderPositions',{state,performance:{now:()=>0},flowerFaceTypes:new Set(),flagDead:4,
-    stepDeathViewFactor:x=>x,stepSnapshotPose,stepEntityAppearance:()=>false,stepEntityGait(){},hurtFlashDuration:.1,serverFixedDt:.05});
+    stepDeathViewFactor:x=>x,stepSnapshotPose,stepSnapshotRadius,stepEntityAppearance:()=>false,stepEntityGait(){},hurtFlashDuration:.1,serverFixedDt:.05});
   update(0);
   assert.deepEqual(trapper.renderPos,{x:1010,y:0},'nearby flowers/Moons cannot override an authoritative petal position');
 }

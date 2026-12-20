@@ -1,0 +1,1400 @@
+{
+  "type": "tileset",
+  "name": "garden_autumn",
+  "version": "1.10",
+  "tiledversion": "1.11.2",
+  "tilewidth": 256,
+  "tileheight": 256,
+  "columns": 0,
+  "margin": 0,
+  "spacing": 0,
+  "tilerendersize": "grid",
+  "grid": {
+    "width": 1,
+    "height": 1,
+    "orientation": "orthogonal"
+  },
+  "tiles": [
+    {
+      "id": 0,
+      "image": "garden_autumn_floor_0_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 1,
+      "image": "garden_autumn_floor_0_1.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 2,
+      "image": "garden_autumn_floor_0_2.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 3,
+      "image": "garden_autumn_floor_0_3.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 4,
+      "image": "garden_autumn_floor_1_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 5,
+      "image": "garden_autumn_floor_1_1.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 6,
+      "image": "garden_autumn_floor_1_2.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 7,
+      "image": "garden_autumn_floor_1_3.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 8,
+      "image": "garden_autumn_wall_tl_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 128,
+                "y": 0
+              },
+              {
+                "x": 133,
+                "y": 27
+              },
+              {
+                "x": 110,
+                "y": 35
+              },
+              {
+                "x": 125,
+                "y": 53
+              },
+              {
+                "x": 104,
+                "y": 75
+              },
+              {
+                "x": 97,
+                "y": 98
+              },
+              {
+                "x": 65,
+                "y": 92
+              },
+              {
+                "x": 68,
+                "y": 116
+              },
+              {
+                "x": 41,
+                "y": 123
+              },
+              {
+                "x": 24,
+                "y": 111
+              },
+              {
+                "x": 0,
+                "y": 128
+              },
+              {
+                "x": 0,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 9,
+      "image": "garden_autumn_patch_tl.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 10,
+      "image": "garden_autumn_wall_tr_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 128
+              },
+              {
+                "x": 229,
+                "y": 133
+              },
+              {
+                "x": 221,
+                "y": 110
+              },
+              {
+                "x": 203,
+                "y": 125
+              },
+              {
+                "x": 181,
+                "y": 104
+              },
+              {
+                "x": 158,
+                "y": 97
+              },
+              {
+                "x": 164,
+                "y": 65
+              },
+              {
+                "x": 140,
+                "y": 68
+              },
+              {
+                "x": 133,
+                "y": 41
+              },
+              {
+                "x": 145,
+                "y": 24
+              },
+              {
+                "x": 128,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 11,
+      "image": "garden_autumn_patch_tr.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 12,
+      "image": "garden_autumn_wall_t_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 128
+              },
+              {
+                "x": 19,
+                "y": 114
+              },
+              {
+                "x": 44,
+                "y": 134
+              },
+              {
+                "x": 57,
+                "y": 119
+              },
+              {
+                "x": 85,
+                "y": 145
+              },
+              {
+                "x": 111,
+                "y": 137
+              },
+              {
+                "x": 121,
+                "y": 116
+              },
+              {
+                "x": 142,
+                "y": 130
+              },
+              {
+                "x": 174,
+                "y": 110
+              },
+              {
+                "x": 195,
+                "y": 131
+              },
+              {
+                "x": 231,
+                "y": 139
+              },
+              {
+                "x": 256,
+                "y": 128
+              },
+              {
+                "x": 256,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 13,
+      "image": "garden_autumn_patch_t.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 14,
+      "image": "garden_autumn_wall_bl_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 128
+              },
+              {
+                "x": 27,
+                "y": 123
+              },
+              {
+                "x": 35,
+                "y": 146
+              },
+              {
+                "x": 53,
+                "y": 131
+              },
+              {
+                "x": 75,
+                "y": 152
+              },
+              {
+                "x": 98,
+                "y": 159
+              },
+              {
+                "x": 92,
+                "y": 191
+              },
+              {
+                "x": 116,
+                "y": 188
+              },
+              {
+                "x": 123,
+                "y": 215
+              },
+              {
+                "x": 111,
+                "y": 232
+              },
+              {
+                "x": 128,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 15,
+      "image": "garden_autumn_patch_bl.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 16,
+      "image": "garden_autumn_wall_l_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 128,
+                "y": 256
+              },
+              {
+                "x": 114,
+                "y": 237
+              },
+              {
+                "x": 134,
+                "y": 212
+              },
+              {
+                "x": 119,
+                "y": 199
+              },
+              {
+                "x": 145,
+                "y": 171
+              },
+              {
+                "x": 137,
+                "y": 145
+              },
+              {
+                "x": 116,
+                "y": 135
+              },
+              {
+                "x": 130,
+                "y": 114
+              },
+              {
+                "x": 110,
+                "y": 82
+              },
+              {
+                "x": 131,
+                "y": 61
+              },
+              {
+                "x": 139,
+                "y": 25
+              },
+              {
+                "x": 128,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 0,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 17,
+      "image": "garden_autumn_patch_l.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 18,
+      "image": "garden_autumn_wall_diag1_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 128
+              },
+              {
+                "x": 229,
+                "y": 133
+              },
+              {
+                "x": 221,
+                "y": 110
+              },
+              {
+                "x": 203,
+                "y": 125
+              },
+              {
+                "x": 181,
+                "y": 104
+              },
+              {
+                "x": 158,
+                "y": 97
+              },
+              {
+                "x": 164,
+                "y": 65
+              },
+              {
+                "x": 140,
+                "y": 68
+              },
+              {
+                "x": 133,
+                "y": 41
+              },
+              {
+                "x": 145,
+                "y": 24
+              },
+              {
+                "x": 128,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 0
+              }
+            ]
+          },
+          {
+            "id": 2,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 128
+              },
+              {
+                "x": 27,
+                "y": 123
+              },
+              {
+                "x": 35,
+                "y": 146
+              },
+              {
+                "x": 53,
+                "y": 131
+              },
+              {
+                "x": 75,
+                "y": 152
+              },
+              {
+                "x": 98,
+                "y": 159
+              },
+              {
+                "x": 92,
+                "y": 191
+              },
+              {
+                "x": 116,
+                "y": 188
+              },
+              {
+                "x": 123,
+                "y": 215
+              },
+              {
+                "x": 111,
+                "y": 232
+              },
+              {
+                "x": 128,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 19,
+      "image": "garden_autumn_patch_diag1.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 20,
+      "image": "garden_autumn_wall_bri_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 128
+              },
+              {
+                "x": 233,
+                "y": 119
+              },
+              {
+                "x": 202,
+                "y": 144
+              },
+              {
+                "x": 187,
+                "y": 133
+              },
+              {
+                "x": 155,
+                "y": 154
+              },
+              {
+                "x": 163,
+                "y": 189
+              },
+              {
+                "x": 140,
+                "y": 177
+              },
+              {
+                "x": 126,
+                "y": 212
+              },
+              {
+                "x": 142,
+                "y": 238
+              },
+              {
+                "x": 128,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 21,
+      "image": "garden_autumn_patch_bri.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 22,
+      "image": "garden_autumn_wall_br_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 128,
+                "y": 256
+              },
+              {
+                "x": 123,
+                "y": 229
+              },
+              {
+                "x": 146,
+                "y": 221
+              },
+              {
+                "x": 131,
+                "y": 203
+              },
+              {
+                "x": 152,
+                "y": 181
+              },
+              {
+                "x": 159,
+                "y": 158
+              },
+              {
+                "x": 191,
+                "y": 164
+              },
+              {
+                "x": 188,
+                "y": 140
+              },
+              {
+                "x": 215,
+                "y": 133
+              },
+              {
+                "x": 232,
+                "y": 145
+              },
+              {
+                "x": 256,
+                "y": 128
+              },
+              {
+                "x": 256,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 23,
+      "image": "garden_autumn_patch_br.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 24,
+      "image": "garden_autumn_wall_diag2_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 128,
+                "y": 0
+              },
+              {
+                "x": 133,
+                "y": 27
+              },
+              {
+                "x": 110,
+                "y": 35
+              },
+              {
+                "x": 125,
+                "y": 53
+              },
+              {
+                "x": 104,
+                "y": 75
+              },
+              {
+                "x": 97,
+                "y": 98
+              },
+              {
+                "x": 65,
+                "y": 92
+              },
+              {
+                "x": 68,
+                "y": 116
+              },
+              {
+                "x": 41,
+                "y": 123
+              },
+              {
+                "x": 24,
+                "y": 111
+              },
+              {
+                "x": 0,
+                "y": 128
+              },
+              {
+                "x": 0,
+                "y": 0
+              }
+            ]
+          },
+          {
+            "id": 2,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 128,
+                "y": 256
+              },
+              {
+                "x": 123,
+                "y": 229
+              },
+              {
+                "x": 146,
+                "y": 221
+              },
+              {
+                "x": 131,
+                "y": 203
+              },
+              {
+                "x": 152,
+                "y": 181
+              },
+              {
+                "x": 159,
+                "y": 158
+              },
+              {
+                "x": 191,
+                "y": 164
+              },
+              {
+                "x": 188,
+                "y": 140
+              },
+              {
+                "x": 215,
+                "y": 133
+              },
+              {
+                "x": 232,
+                "y": 145
+              },
+              {
+                "x": 256,
+                "y": 128
+              },
+              {
+                "x": 256,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 25,
+      "image": "garden_autumn_patch_diag2.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 26,
+      "image": "garden_autumn_wall_r_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 128,
+                "y": 0
+              },
+              {
+                "x": 142,
+                "y": 19
+              },
+              {
+                "x": 122,
+                "y": 44
+              },
+              {
+                "x": 137,
+                "y": 57
+              },
+              {
+                "x": 111,
+                "y": 85
+              },
+              {
+                "x": 119,
+                "y": 111
+              },
+              {
+                "x": 140,
+                "y": 121
+              },
+              {
+                "x": 126,
+                "y": 142
+              },
+              {
+                "x": 146,
+                "y": 174
+              },
+              {
+                "x": 125,
+                "y": 195
+              },
+              {
+                "x": 117,
+                "y": 231
+              },
+              {
+                "x": 128,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 27,
+      "image": "garden_autumn_patch_r.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 28,
+      "image": "garden_autumn_wall_bli_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 128,
+                "y": 256
+              },
+              {
+                "x": 137,
+                "y": 233
+              },
+              {
+                "x": 112,
+                "y": 202
+              },
+              {
+                "x": 123,
+                "y": 187
+              },
+              {
+                "x": 102,
+                "y": 155
+              },
+              {
+                "x": 67,
+                "y": 163
+              },
+              {
+                "x": 79,
+                "y": 140
+              },
+              {
+                "x": 44,
+                "y": 126
+              },
+              {
+                "x": 18,
+                "y": 142
+              },
+              {
+                "x": 0,
+                "y": 128
+              },
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 29,
+      "image": "garden_autumn_patch_bli.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 30,
+      "image": "garden_autumn_wall_b_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 256,
+                "y": 128
+              },
+              {
+                "x": 237,
+                "y": 142
+              },
+              {
+                "x": 212,
+                "y": 122
+              },
+              {
+                "x": 199,
+                "y": 137
+              },
+              {
+                "x": 171,
+                "y": 111
+              },
+              {
+                "x": 145,
+                "y": 119
+              },
+              {
+                "x": 135,
+                "y": 140
+              },
+              {
+                "x": 114,
+                "y": 126
+              },
+              {
+                "x": 82,
+                "y": 146
+              },
+              {
+                "x": 61,
+                "y": 125
+              },
+              {
+                "x": 25,
+                "y": 117
+              },
+              {
+                "x": 0,
+                "y": 128
+              },
+              {
+                "x": 0,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 31,
+      "image": "garden_autumn_patch_b.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 32,
+      "image": "garden_autumn_wall_tri_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 128,
+                "y": 0
+              },
+              {
+                "x": 119,
+                "y": 23
+              },
+              {
+                "x": 144,
+                "y": 54
+              },
+              {
+                "x": 133,
+                "y": 69
+              },
+              {
+                "x": 154,
+                "y": 101
+              },
+              {
+                "x": 189,
+                "y": 93
+              },
+              {
+                "x": 177,
+                "y": 116
+              },
+              {
+                "x": 212,
+                "y": 130
+              },
+              {
+                "x": 238,
+                "y": 114
+              },
+              {
+                "x": 256,
+                "y": 128
+              },
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 33,
+      "image": "garden_autumn_patch_tri.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 34,
+      "image": "garden_autumn_wall_tli_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 128
+              },
+              {
+                "x": 23,
+                "y": 137
+              },
+              {
+                "x": 54,
+                "y": 112
+              },
+              {
+                "x": 69,
+                "y": 123
+              },
+              {
+                "x": 101,
+                "y": 102
+              },
+              {
+                "x": 93,
+                "y": 67
+              },
+              {
+                "x": 116,
+                "y": 79
+              },
+              {
+                "x": 130,
+                "y": 44
+              },
+              {
+                "x": 114,
+                "y": 18
+              },
+              {
+                "x": 128,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 35,
+      "image": "garden_autumn_patch_tli.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 36,
+      "image": "garden_autumn_wall_c_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "wall",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 0
+              },
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 0,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "tilecount": 37
+}

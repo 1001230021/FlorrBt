@@ -1,5 +1,6 @@
 #pragma once
-#include "../../../Shared/shared.h"
+#include "../../../Shared/gameplay_types.h"
+#include "../../../Shared/protocol/client_messages.h"
 #include "../../../Shared/math_types.h"
 #include "../controller.h"
 #include <array>

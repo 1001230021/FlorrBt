@@ -9,6 +9,8 @@ for(const duration of [panelMotion.enterMs,panelMotion.exitMs]) {
   let previous=0;
   for(let t=0;t<duration;t+=1) {const k=panelProgress(t,duration);assert(k>=previous && k<=1);previous=k;}
 }
+assert(panelProgress(50,280,true) < .35 && panelProgress(50,280) > .75);
+assert.equal(panelProgress(280,280,true),1);
 assert.deepEqual(closedPanelOffset('backpackPanel',{left:92,top:262,width:404,viewportHeight:884}),{x:0,y:630});
 assert.deepEqual(closedPanelOffset('settingsPanel',{left:8,top:62,width:480,viewportHeight:884}),{x:-496,y:0});
 for(let rarity=1;rarity<=9;rarity++) assert.equal(craftResultPalette(rarity).color,rarityColor(rarity+1));

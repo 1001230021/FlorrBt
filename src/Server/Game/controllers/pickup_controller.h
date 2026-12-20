@@ -1,5 +1,5 @@
 ﻿#pragma once
-#include "../../../Shared/game_config.h"
+#include "../../../Shared/config/values.h"
 #include "../entity.h"
 #include <cstdint>
 

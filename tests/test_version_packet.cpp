@@ -73,7 +73,9 @@ TEST(ClientFeatureAndAccountLinkStatesRoundTripWithStrictLengths)
 
 TEST(AccountMenuAuthModesRoundTripAndRejectUnknownModes)
 {
-    for (const auto mode : {ClientAuthRequest::Mode::AccountLogin, ClientAuthRequest::Mode::AccountRegister, ClientAuthRequest::Mode::EnterGame, ClientAuthRequest::Mode::ReturnToMenu})
+    for (const auto mode : {ClientAuthRequest::Mode::AccountLogin, ClientAuthRequest::Mode::AccountRegister,
+                           ClientAuthRequest::Mode::EnterGame, ClientAuthRequest::Mode::ReturnToMenu,
+                           ClientAuthRequest::Mode::SelectGarden})
     {
         ClientAuthRequest request; request.mode = mode; request.name = "menu-fixture";
         std::vector<uint8_t> bytes(ClientAuthRequest::GetPackedSize(request));
@@ -82,7 +84,7 @@ TEST(AccountMenuAuthModesRoundTripAndRejectUnknownModes)
         const auto restored = ClientAuthRequest::parse(bytes.data(), bytes.size(), &ok);
         CHECK(ok && restored.mode == mode && restored.name == request.name);
         for (size_t size = 0; size < bytes.size(); ++size) { ClientAuthRequest::parse(bytes.data(), size, &ok); CHECK(!ok); }
-        bytes[1] = 9; ClientAuthRequest::parse(bytes.data(), bytes.size(), &ok); CHECK(!ok);
+        bytes[1] = 10; ClientAuthRequest::parse(bytes.data(), bytes.size(), &ok); CHECK(!ok);
     }
 }
 

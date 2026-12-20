@@ -17,8 +17,163 @@
 #include "../controllers/ghost_controller.h"
 #include "petals/petal.h"
 #include "petals/expansion_petals.h"
+#include "petals/petal_slot.h"
 #include <numbers>
 #include <utility>
+
+CPallidAggregateMob::CPallidAggregateMob(CGameWorld* world, florrbt::Vector2f pos, float radius,
+                                         EMobType type, ERarity rarity, const SMobStats& stats)
+    : CMob<SMobStats>(world, pos, radius, type, rarity, stats)
+{
+    RestorePlaneState(EWorldPlane::Pallid, {1.f, EDetachmentPhase::Aggregate, 0.f});
+    AddTag(EEntityTag::NoDefeatRewards);
+    m_wander_clock = FacingAngle();
+}
+
+bool CPallidAggregateMob::CanPhysicallyCollideWith(const CEntity* other) const
+{
+    const auto* aggregate = dynamic_cast<const CPallidAggregateMob*>(other);
+    return aggregate && (!fusion_group || fusion_group != aggregate->fusion_group);
+}
+
+void CPallidAggregateMob::RestoreAggregateIntegrity(float integrity)
+{
+    integrity = std::isfinite(integrity) ? std::clamp(integrity, 0.f, 1.f) : 0.f;
+    auto state = Detachment();
+    state.value = integrity;
+    state.phase = EDetachmentPhase::Aggregate;
+    RestorePlaneState(Plane(), state);
+    Health() = std::max(0.f, GetFinalStats()->max_health) * integrity;
+}
+
+void CPallidAggregateMob::CopyEchoFrom(const CPallidAggregateMob& source)
+{
+    m_echo_name = source.m_echo_name;
+    m_echo_loadout = source.m_echo_loadout;
+}
+
+void CPallidAggregateMob::OnTakeDamage(float, CEntity*, EDamageType)
+{
+    // Integrity is spent only when another entity accepts detachment.
+}
+
+void CPallidAggregateMob::TransferTo(CEntity& receiver, float requested)
+{
+    if (IsDead() || IsMarkedForDes() || !std::isfinite(requested) || requested <= 0.f) return;
+    const float available = AggregateIntegrity();
+    const double accepted = receiver.TransferDetachment(std::min(available, requested));
+    if (!(accepted > 0.0)) return;
+    RestoreAggregateIntegrity(static_cast<float>(available - accepted));
+    if (AggregateIntegrity() <= 0.f) MarkForDestroy(EEntityRemovalReason::Defeated);
+}
+
+void CPallidAggregateMob::Attract(florrbt::Vector2f direction, float impulse)
+{
+    const float length = Length(direction);
+    if (!(length > game_config::entity_collision_epsilon) || !std::isfinite(impulse) || impulse <= 0.f) return;
+    impulse = std::min(impulse, attraction_budget);
+    attraction_budget -= impulse;
+    m_vel += direction / length * impulse;
+}
+
+void CPallidAggregateMob::OnTickIntent(float dt)
+{
+    if (IsPlayerControlled()) { CMob<SMobStats>::OnTickIntent(dt); return; }
+    if (IsDead() || IsMarkedForDes() || !GameWorld()) return;
+    if (HasNetworkTarget())
+    {
+        MoveTowards(NetworkTarget(), dt, -1.f, 1.f);
+        return;
+    }
+    m_wander_clock = std::remainder(m_wander_clock + dt * .45f, 2.f * std::numbers::pi_v<float>);
+    MoveTowards(Pos() + florrbt::Vector2f{std::cos(m_wander_clock), std::sin(m_wander_clock)} * 90.f, dt);
+}
+
+void CPallidAggregateMob::CaptureEcho(const CPlayerFlower& source)
+{
+    m_echo_name = source.m_name;
+    m_echo_loadout.clear();
+    const auto& slots = source.GetSlots();
+    for (std::size_t i = 0; i < slots.size() && i < 32; ++i)
+    {
+        const auto& slot = slots[i];
+        if (slot.m_p_proto && IsKnownRarity(slot.m_stored_rarity))
+            m_echo_loadout.push_back({slot.m_p_proto->m_type, slot.m_stored_rarity, static_cast<int>(i)});
+    }
+}
+
+void CPallidAggregateMob::CaptureRuntimeSnapshot(CSnapshotWriter& writer) const
+{
+    writer.Field("wander_clock", m_wander_clock);
+    writer.Field("network_target", m_network_target);
+    writer.Field("has_network_target", m_has_network_target);
+    writer.Field("target_refresh", m_target_refresh);
+    writer.Field("echo_name", std::string_view(m_echo_name));
+    auto loadout = MakeJsonArray();
+    for (const auto& petal : m_echo_loadout)
+    {
+        auto slot = MakeJsonObject();
+        CSnapshotWriter fields(slot.get());
+        fields.Field("slot", petal.slot);
+        fields.Field("type", static_cast<int>(petal.type));
+        fields.Field("rarity", static_cast<int>(petal.rarity));
+        AppendJson(loadout.get(), slot.release());
+    }
+    writer.Node("echo_loadout", loadout.release());
+}
+
+bool CPallidAggregateMob::RestoreRuntimeSnapshot(const CSnapshotReader& reader, std::uint32_t version, std::string& error)
+{
+    if (!CMob<SMobStats>::RestoreRuntimeSnapshot(reader, version, error)) return false;
+    m_wander_clock = reader.Float("wander_clock");
+    if (!std::isfinite(m_wander_clock)) m_wander_clock = 0.f;
+    m_network_target = reader.Vector2("network_target");
+    m_has_network_target = reader.Bool("has_network_target");
+    m_target_refresh = std::clamp(reader.Float("target_refresh"), 0.f, 1.f);
+    m_echo_name = reader.String("echo_name");
+    m_echo_loadout.clear();
+    const auto* slots = reader.Node("echo_loadout");
+    for (std::size_t i = 0; i < std::min<std::size_t>(32, json_array_size(slots)); ++i)
+    {
+        const CSnapshotReader slot(json_array_get(slots, i));
+        const int index = slot.Int("slot", -1), type = slot.Int("type", -1);
+        const auto rarity = static_cast<ERarity>(slot.Int("rarity"));
+        if (index >= 0 && index < 32 && IsKnownPetalTypeId(type) && IsKnownRarity(rarity))
+            m_echo_loadout.push_back({static_cast<EPetalType>(type), rarity, index});
+    }
+    return true;
+}
+
+std::unique_ptr<CMobBase> CreatePallidAggregate(CGameWorld& world, florrbt::Vector2f pos, ERarity rarity)
+{
+    return CreateMob(EModMobType::PallidAggregate, &world, pos, rarity, false);
+}
+
+void CapturePallidEcho(CMobBase& aggregate, const CPlayerFlower& source)
+{
+    if (auto* echo = dynamic_cast<CPallidAggregateMob*>(&aggregate)) echo->CaptureEcho(source);
+}
+
+void PopulatePallidTrial(CGameWorld& world, florrbt::Vector2f gate)
+{
+    if (auto ghost = CreateMob(EMobType::Ghost, &world, gate + florrbt::Vector2f{-160.f, -115.f}, ERarity::Common, false))
+    {
+        ghost->RestorePlaneState(EWorldPlane::Pallid, {ghost_detachment_value, EDetachmentPhase::Stable, 0.f});
+        ghost->AllowSkipTick() = false;
+        ghost->AddTag(EEntityTag::NoDefeatRewards);
+        world.InsertEntity(std::move(ghost));
+    }
+    for (const florrbt::Vector2f offset : {florrbt::Vector2f{320.f, -65.f}, {405.f, 80.f}, {420.f, -115.f}})
+        if (auto aggregate = CreatePallidAggregate(world, gate + offset, ERarity::Common))
+        {
+            auto* placed = dynamic_cast<CMobBase*>(world.InsertEntity(std::move(aggregate)));
+            if (placed)
+                // The trial hive leaves a persistent but self-decaying source;
+                // removing the aggregate also removes its live source handle.
+                world.DetachmentField().UpsertSource({1, placed->GetHandle()},
+                    {EWorldPlane::Pallid, placed->Pos(), 256.f, .03f, 0.f, 0.f});
+        }
+}
 
 
 namespace
@@ -132,7 +287,7 @@ bool IsExpansionCentipede(EMobType type)
         type == EMobType::DesertCentipede || type == EMobType::HelCentipede;
 }
 void SetTermiteMoundEntryCallback(TTermiteMoundEntryCallback callback) { g_mound_entry = callback; }
-std::optional<Vec> FindEmergencePosition(CGameWorld& world, Vec center, float radius, float range)
+std::optional<Vec> FindEmergencePosition(CGameWorld& world, Vec center, float radius, float range, EWorldPlane plane)
 {
     if (!std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(radius) ||
         !std::isfinite(range) || radius < 0.f || range < 0.f) return std::nullopt;
@@ -141,7 +296,7 @@ std::optional<Vec> FindEmergencePosition(CGameWorld& world, Vec center, float ra
     {
         const Vec candidate = center + Direction(GetLimitedRng(-pi, pi)) *
             (range * std::sqrt(GetLimitedRng(0.f, 1.f)));
-        if (!world.CircleBlockedByWall(candidate, radius)) return candidate;
+        if (plane == EWorldPlane::Pallid || !world.CircleBlockedByWall(candidate, radius)) return candidate;
     }
     return std::nullopt;
 }
@@ -253,6 +408,7 @@ void CExpansionMissile::OnTickMotion(float dt)
             target = nullptr;
             float best = game_config::WorldUnits(1000.f) * game_config::WorldUnits(1000.f);
             GameWorld()->GetSpatialGrid().ForEachInRange(Pos(), std::sqrt(best), [&](CEntity* e) {
+                if (!SharesPlane(*e)) return;
                 if (!dynamic_cast<CMobBase*>(e) || !Alive(e) || CheckTeam(Team(), e->Team())) return;
                 if (!perceptible(e)) return;
                 const float distance = DistanceSq(Pos(), e->Pos());
@@ -275,6 +431,7 @@ void CExpansionMissile::OnTickMotion(float dt)
 void CExpansionMissile::CaptureExpansionSnapshot(CSnapshotWriter& w) const
 {
     w.Field("expansion_kind", static_cast<int>(m_kind)); w.Field("expansion_rarity", static_cast<int>(GetRarity()));
+    w.Field("expensive", IsExpensive());
     w.Field("flight_direction", m_direction); w.Field("flight_speed", m_speed); w.Field("flight_age", m_flight_age);
     w.Field("returning", m_returning); w.Field("orbit_index", m_orbit_index); PutHandle(w, "flight_target", m_target);
     w.Field("mount_angle", m_mount_angle); w.Field("attached", IsAttachedToOwner());
@@ -311,14 +468,17 @@ CExpansionMob::CExpansionMob(CGameWorld* world, Vec pos, float radius, EMobType 
         AddState(std::make_unique<CInvincibleState>(this, std::numeric_limits<float>::max(), rarity), EStateApplyTiming::DamageProtection);
 }
 CEntity* CExpansionMob::CombatTarget() const
-{ auto* e = GameWorld() ? GameWorld()->ResolveEntity(m_target) : nullptr; return Alive(e) ? e : nullptr; }
+{
+    auto* entity = GameWorld() ? GameWorld()->ResolveEntity(m_target) : nullptr;
+    return Alive(entity) && SharesPlane(*entity) ? entity : nullptr;
+}
 CEntity* CExpansionMob::Home() const
 { auto* e = GameWorld() ? GameWorld()->ResolveEntity(m_home) : nullptr; return Alive(e) ? e : nullptr; }
 CEntity* CExpansionMob::Bag() const
 { auto* e = GameWorld() ? GameWorld()->ResolveEntity(m_bag) : nullptr; return Alive(e) ? e : nullptr; }
 void CExpansionMob::SetCombatTarget(CEntity* target)
 {
-    m_target = target ? target->GetHandle() : SEntityHandle{};
+    m_target = target && SharesPlane(*target) ? target->GetHandle() : SEntityHandle{};
 }
 void CExpansionMob::SetAttacking(bool value) { m_attacking = value; }
 void CExpansionMob::SetDefending(bool value) { m_defending = value; }
@@ -368,7 +528,7 @@ bool CExpansionMob::TryAttack(CEntity* target)
     if (!target) return TryAttackInDirection(Direction(FacingAngle()));
     if (GetMobType() == EMobType::MechaCrab)
     {
-        if (!Alive(target) || target->GameWorld() != GameWorld() || CheckTeam(Team(), target->Team())) return false;
+        if (!Alive(target) || !SharesPlane(*target) || CheckTeam(Team(), target->Team())) return false;
         SetCombatTarget(target);
         return TryAttackInDirection(target->Pos() - Pos());
     }
@@ -397,7 +557,7 @@ bool CExpansionMob::TryCastSkill(int index, CEntity* target)
     if (GetMobType() == EMobType::Leech)
         return CanCastSkill(index) && TryLeechGrab(target);
     if (index == 0 && !target) return TryCastMissileInDirection(Direction(FacingAngle()));
-    if (!CanCastSkill(index) || !Alive(target) || target->GameWorld() != GameWorld() || CheckTeam(Team(), target->Team())) return false;
+    if (!CanCastSkill(index) || !Alive(target) || !SharesPlane(*target) || CheckTeam(Team(), target->Team())) return false;
     SetCombatTarget(target);
     if (index > 0 && GetMobType() != EMobType::MechaWasp)
     {
@@ -738,17 +898,18 @@ CMobBase* CExpansionMob::SpawnChild(EMobType type, ERarity rarity, bool rewards,
     if (dying && GetMobType() == EMobType::PharaohBeetle)
     {
         const float tile=GameWorld()->GetMap()?static_cast<float>(GameWorld()->GetMap()->tile_width):game_config::garden_tile_world_size;
-        const auto pos = FindEmergencePosition(*GameWorld(), Pos(), child->Radius(), tile);
+        const auto pos = FindEmergencePosition(*GameWorld(), Pos(), child->Radius(), tile, Plane());
         if (!pos) return nullptr;
         child->Pos() = child->PrevPos() = *pos; placed = true;
     }
     for (int i = 0; !placed && i < 12; ++i)
     {
         const Vec pos = Pos() + Direction(GetLimitedRng(-pi, pi)) * (Radius() + child->Radius()) * 1.05f;
-        if (GameWorld()->CircleBlockedByWall(pos, child->WallCollisionRadius())) continue;
+        if (Plane() != EWorldPlane::Pallid && GameWorld()->CircleBlockedByWall(pos, child->WallCollisionRadius())) continue;
         child->Pos() = child->PrevPos() = pos; placed = true; break;
     }
-    if (!placed && GameWorld()->CircleBlockedByWall(Pos(), child->WallCollisionRadius())) return nullptr;
+    if (!placed && Plane() != EWorldPlane::Pallid && GameWorld()->CircleBlockedByWall(Pos(), child->WallCollisionRadius())) return nullptr;
+    child->RestorePlaneState(Plane(), {});
     if (auto* expansion = dynamic_cast<CExpansionMob*>(child.get())) expansion->SetHome(GetHandle());
     if (GetMobType() == EMobType::FireAntBurrow && type == EMobType::SoldierFireAnt)
     {
@@ -836,6 +997,7 @@ void CExpansionMob::TickElectricWebs(float dt)
     {
         const float elapsed = std::min(dt, web.timer); web.timer -= dt;
         GameWorld()->GetSpatialGrid().ForEachInRange(web.pos, web.radius, [&](CEntity* e) {
+            if (!SharesPlane(*e)) return;
             auto* mob = dynamic_cast<CMobBase*>(e);
             if (!Alive(mob) || CheckTeam(Team(), mob->Team()) || DistanceSq(web.pos, mob->Pos()) > std::pow(web.radius + mob->Radius(), 2.f)) return;
             mob->TakeDamage(30.f * Scale(GetRarity()) * elapsed, this, EDamageType::Lighting);
@@ -860,10 +1022,12 @@ void CExpansionMob::TickContacts(float dt)
         SetPresentationAimAngle(Angle(beam));
         const float reach = std::min(GetFinalStats()->horizon, game_config::WorldUnits(650.f));
         GameWorld()->GetSpatialGrid().ForEachInRange(Pos(), reach, [&](CEntity* e) {
+            if (!SharesPlane(*e)) return;
             if (!dynamic_cast<CMobBase*>(e) || !Alive(e) || CheckTeam(Team(), e->Team())) return;
             const Vec delta = e->Pos() - Pos(); const float along = delta.x * beam.x + delta.y * beam.y;
             if (along < 0.f || along > reach || std::abs(delta.x * beam.y - delta.y * beam.x) > e->Radius() + game_config::WorldUnits(4.f)) return;
-            if (!GameWorld()->SegmentBlockedByWall(Pos(), e->Pos())) e->TakeDamage(5.f * Scale(GetRarity()) * dt, this, EDamageType::Lighting);
+            if (Plane() == EWorldPlane::Pallid || !GameWorld()->SegmentBlockedByWall(Pos(), e->Pos()))
+                e->TakeDamage(5.f * Scale(GetRarity()) * dt, this, EDamageType::Lighting);
         });
         if (m_contact_timer <= 0.f) { BeginPresentation(EEntityAnimation::Attack, .3f, Angle(beam)); m_contact_timer = .25f; }
     }
@@ -871,6 +1035,7 @@ void CExpansionMob::TickContacts(float dt)
     {
         m_contact_timer = .5f;
         GameWorld()->GetSpatialGrid().ForEachInRange(Pos(), Radius() + game_config::WorldUnits(150.f), [&](CEntity* e) {
+            if (!SharesPlane(*e)) return;
             auto* mob = dynamic_cast<CMobBase*>(e);
             if (!Alive(mob) || CheckTeam(Team(), mob->Team()) || !IsCollision(*mob)) return;
             if (t == EMobType::HelSpider)
@@ -883,11 +1048,12 @@ void CExpansionMob::TickContacts(float dt)
 bool CExpansionMob::IsValidLeechGrabTarget(const CEntity* target) const
 {
     const auto* mob = dynamic_cast<const CMobBase*>(target);
-    return GameWorld() && Alive(this) && mob && mob != this && mob->GameWorld() == GameWorld() &&
+    return GameWorld() && Alive(this) && mob && mob != this && SharesPlane(*mob) &&
         Alive(mob) && mob->CanCollide() && !CheckTeam(Team(), mob->Team()) && !ShareMultiSegmentAssembly(this, mob) &&
         !HasState<CNullificationState>() && !HasState<CDiggingState>() &&
         !mob->HasState<CNullificationState>() && !mob->HasState<CDiggingState>() &&
-        !GameWorld()->SweptCircleBlockedByWall(Pos(), mob->Pos(), 0.f, WallCollisionMask());
+        (Plane() == EWorldPlane::Pallid ||
+         !GameWorld()->SweptCircleBlockedByWall(Pos(), mob->Pos(), 0.f, WallCollisionMask()));
 }
 CMobBase* CExpansionMob::ResolveLeechGrabTarget() const
 {
@@ -906,6 +1072,7 @@ bool CExpansionMob::TryLeechGrab(CEntity* preferred)
     CEntity* selected = in_contact(preferred) ? preferred : nullptr;
     float nearest = std::numeric_limits<float>::max();
     if (!selected) GameWorld()->ForEachEntityInEdgeRange(Pos(), reach, [&](CEntity* candidate) {
+        if (!SharesPlane(*candidate)) return;
         if (!in_contact(candidate)) return;
         const float distance = DistanceSq(Pos(), candidate->Pos());
         if (distance < nearest) { selected = candidate; nearest = distance; }
@@ -1035,6 +1202,7 @@ void CExpansionMob::OnTickActions(float dt)
     {
         m_entry_timer = 1.f;
         GameWorld()->GetSpatialGrid().ForEachInRange(Pos(), Radius() + game_config::default_flower_radius, [&](CEntity* entity) {
+            if (!SharesPlane(*entity)) return;
             auto* entrant = dynamic_cast<CPlayerFlower*>(entity);
             if (!Alive(entrant) || !IsCollision(*entrant)) return;
             bool entered = false;
@@ -1270,7 +1438,7 @@ bool CExpansionMob::RestoreRuntimeSnapshot(const CSnapshotReader& r, std::uint32
 namespace
 {
 // 数值来自 2026-11-10 的本地卡片存档；缺失的 Eternal 使用 Unique 同档卡片。
-// Primordial 沿用现有服务器倍率外推，Exotic 保留 Common 基础属性。
+// Primordial 沿用现有服务器倍率外推，Expensive 保留 Common 基础属性。
 struct SExpansionCard { EMobType type; std::array<float,9> health, damage, armor; };
 const SExpansionCard expansion_cards[]{
     {EMobType::Cactus, {35.f, 131.2f, 472.5f, 1890.f, 11340.f, 110565.f, 6889050.f, 153090000.f, 918540032.f}, {35.f, 105.f, 315.f, 945.f, 2835.f, 8505.f, 25515.f, 76545.f, 229635.f}, {1.f, 2.f, 7.f, 22.f, 65.f, 194.f, 583.f, 583.f, 583.f}},
@@ -1442,6 +1610,27 @@ bool RegisterExpansionMobs(std::string& error)
     okay = RegisterExpansion<EMobType::Silverfish>() && okay;
     okay = RegisterExpansion<EMobType::Garbage>() && okay;
     okay = RegisterExpansion<EMobType::DiverAnt>() && okay;
+    {
+        CMobPrototype proto;
+        proto.m_stats_factory = [](ERarity rarity) {
+            SMobStats stats;
+            const int rarity_level = std::clamp(GetLevel(rarity), 1, 10);
+            const float scale = std::pow(5.f, static_cast<float>(rarity_level - 1));
+            stats.max_health = 80.f * scale * 5.f;
+            stats.radius = game_config::WorldUnits(19.f) * game_config::GetMobRadiusScaleForLevel(GetLevel(rarity));
+            stats.mass = 10.f;
+            stats.horizon = game_config::WorldUnits(98.f) *
+                std::pow(static_cast<float>(rarity_level), game_config::mob_horizon_scale_exp);
+            stats.max_velocity = game_config::WorldUnits(45.f);
+            stats.acceleration = game_config::WorldUnits(105.f);
+            stats.turn_speed = 5.f;
+            return stats;
+        };
+        proto.m_base_stats = proto.m_stats_factory(ERarity::Common);
+        proto.m_team = 2;
+        proto.m_allow_skip_tick = true;
+        okay = RegisterModMob<EModMobType::PallidAggregate, CPallidAggregateMob>(std::move(proto), EMobType::Square) && okay;
+    }
     {
         CMobPrototype proto;
         proto.m_team = 2;

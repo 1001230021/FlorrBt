@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { createMapChunkCache, getMapRasterBounds } from "../web/src/map_chunk_cache.js";
 import * as geometry from "../web/src/map_geometry.js";
+import { buildWaterTiles, drawWater } from "../web/src/water_surface.js";
+import { createCanvasSurface, releaseCanvas } from "../web/src/canvas_memory.js";
 import { createMapResourceCache } from "../web/src/map_resources.js";
 import { sceneRasterBudget } from "../web/src/raster_budget.js";
 async function runPreparation(work,{valid=()=>true}={}) {
@@ -73,7 +75,8 @@ const source = readFileSync(new URL("../web/src/map_renderer.js", import.meta.ur
   .replace(/^import[\s\S]*?from "[^"]+";\r?\n/gm, "").replace(/^export /gm, "");
 const state = { map: null, mapLoadToken: 0, mapLoadPromise: null, mapLoadPath: "", ownerEntityId: 7,
   entities: new Map(), camera: { x: 384, y: 128 }, canvasWidth: 512, canvasHeight: 256, dpr: 1 };
-const scope = { ...geometry, AbortController, sceneRasterBudget, getMapRasterBounds,
+const scope = { ...geometry, buildWaterTiles, drawWater, AbortController, sceneRasterBudget, getMapRasterBounds,
+  createCanvasSurface, releaseCanvas,
   enqueuePreparation:runPreparation,prepareMapGeometry:input=>runPreparation(geometry.deriveMapSteps(input)),
   createMapChunkCache:options=>createMapChunkCache({...options,enqueue:runPreparation}), mapLayerRole, shortcutReveal, drawRasterImage, appState: state, dom: { ctx: target.getContext() },
   clientRuntimeConfig: { minimapTileSubdivisions: 2, minimapTextureSampleSizePx: 4,

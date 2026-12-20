@@ -1,12 +1,12 @@
 import { drawFlowerDisc, drawFlowerFace, drawFlowerBandage, drawFlowerAntennae, getFlowerPalette, stepFlowerFace,
   flowerAttachmentLayout } from "./flower_renderer.js";
 import { PETAL_IDS, STATE_IDS } from "./generated_ids.js";
-import { prepareSvgImage } from "./visual_assets.js";
-import { centerPetalArtSvg } from "./petal_svg.js";
+import { getPetalTexture } from "./petal_svg.js";
 import { drawProceduralPetal } from './procedural_petal_renderer.js';
+import { deathPresentation } from './death_presentation.js';
+import { drawRasterImage } from './map_raster_geometry.js';
 
 const contexts = new WeakMap();
-const centeredPetals = new WeakMap();
 const portraitWidth = 192, portraitHeight = 144;
 const equipmentPetals = new Set([
   PETAL_IDS.cutter, PETAL_IDS.pharaoh_crown, PETAL_IDS.champion_crown,
@@ -19,15 +19,7 @@ export function isPortraitEquipmentPetal(type) {
 }
 
 function portraitPetalImage(image) {
-  const src = image?.currentSrc || image?.src;
-  if (!src) return image;
-  let centered = centeredPetals.get(image);
-  if (!centered) {
-    // 仅裁掉原生 SVG 的卡片透明留白；保留全部原路径、颜色和细节，缓存一次。
-    centered = prepareSvgImage(src, "death-portrait-centered", centerPetalArtSvg);
-    centeredPetals.set(image, centered);
-  }
-  return centered?.complete && centered.naturalWidth > 0 ? centered : image;
+  return image?.referenceSource ? getPetalTexture(image.referenceSource, "centered") || image : image;
 }
 
 /** 应用死亡快照前，从最后一帧存活世界绘制结果复制。
@@ -72,17 +64,18 @@ export function freezeDeathPortrait(portrait = {}) {
 }
 
 function fitPortraitPetals(portrait) {
-  const flowerScale = 36 / portrait.flowerRadius;
+  const flowerScale = deathPresentation.flowerRadius / portrait.flowerRadius;
   const sizeScale = Math.min(flowerScale, 27 / Math.max(1, ...portrait.petals.map(petal => petal.radius)));
-  let positionScale = flowerScale;
-  for (const petal of portrait.petals) {
-    const extent = petal.radius * sizeScale * (Math.abs(Math.cos(petal.angle)) + Math.abs(Math.sin(petal.angle)));
-    if (petal.x) positionScale = Math.min(positionScale, (portraitWidth / 2 - 2 - extent) / Math.abs(petal.x));
-    if (petal.y) positionScale = Math.min(positionScale, (portraitHeight / 2 - 2 - extent) / Math.abs(petal.y));
-  }
-  // 两轴使用同一个固定位置缩放，保留末帧排列；美术尺寸独立缩放，攻击距离也能紧凑展示。
-  return portrait.petals.map(petal => ({ ...petal,
-    x: petal.x * positionScale, y: petal.y * positionScale, radius: petal.radius * sizeScale }));
+  // Recompose only the captured copies; neither attack reach nor later equipment
+  // changes affect the compact ellipse in the original death presentation.
+  return portrait.petals.map((petal, index) => {
+    const angle = deathPresentation.orbitPhase + index * Math.PI * 2 / portrait.petals.length;
+    const x = Math.cos(angle) * deathPresentation.orbitX, y = Math.sin(angle) * deathPresentation.orbitY;
+    const extent = Math.abs(Math.cos(petal.angle)) + Math.abs(Math.sin(petal.angle));
+    const limit = Math.min(portraitWidth / 2 - 2 - Math.abs(x), portraitHeight / 2 - 2 - Math.abs(y)) / extent;
+    // radius is already the calibrated visible radius captured from the world.
+    return { ...petal, x, y, radius: Math.min(petal.radius * sizeScale, limit) };
+  });
 }
 
 // drawEquipment 直接传入现有 drawExpansionEquipment，共用原生 SVG 制备；
@@ -132,14 +125,14 @@ export function drawDeathPortrait(canvas, summary, _now, {
       const image = portraitPetalImage(source);
       ctx.save(); ctx.globalAlpha = petal.alpha;
       ctx.translate(petal.x, petal.y); ctx.rotate(petal.angle);
-      ctx.drawImage(image, -petal.radius, -petal.radius, petal.radius * 2, petal.radius * 2); ctx.restore();
+      drawRasterImage(ctx,image, -petal.radius, -petal.radius, petal.radius * 2, petal.radius * 2); ctx.restore();
     }
   };
   drawPetals(true);
   const palette = portrait.palette || getFlowerPalette({ poisoned: state(STATE_IDS.poison),
     undead: state(STATE_IDS.undead), corrupted: state(STATE_IDS.corruption),
     psionic: state(STATE_IDS.psionic_connection), antiHeal: state(STATE_IDS.anti_heal) });
-  const radius = 36;
+  const radius = deathPresentation.flowerRadius;
   const drawEquipmentLayer = layer => {
     if (!drawEquipment || !portrait.equipment.primarySlots.length) return;
     ctx.save();
@@ -149,9 +142,9 @@ export function drawDeathPortrait(canvas, summary, _now, {
   // 沿用世界绘制层次：齿轮在身体下方，冠饰/护目镜/机甲触角在身体上方。
   // 两层均不继承死亡花朵的倾斜，并始终使用冻结的装备动画时刻。
   drawEquipmentLayer('under');
-  const face = stepFlowerFace(null, { dead: true, deadTilt: -0.12 }, 0);
+  const face = stepFlowerFace(null, { dead: true, deadTilt: deathPresentation.flowerTilt }, 0);
   ctx.save();
-  ctx.rotate(-0.12);
+  ctx.rotate(deathPresentation.flowerTilt);
   drawFlowerDisc(ctx, radius, palette, has('disc'));
   if (has('bandage')) drawFlowerBandage(ctx, radius, getAttachmentImage?.("bandage"));
   drawFlowerFace(ctx, radius, face, palette, { magicEye: has('magicEye') });
@@ -167,7 +160,7 @@ export function drawDeathPortrait(canvas, summary, _now, {
     const layout = flowerAttachmentLayout.douli;
     const width = radius * layout.size;
     if (image?.complete && image.naturalWidth > 0)
-      ctx.drawImage(image, -width / 2, radius * layout.y - width / 2, width, width);
+      drawRasterImage(ctx,image, -width / 2, radius * layout.y - width / 2, width, width);
   }
   ctx.restore();
   drawEquipmentLayer('over');

@@ -1,6 +1,7 @@
 import { drawSpriteImage } from "./sprite_raster_cache.js";
 import { getSpritePhase, getLimbMotionAmount } from "./sprite_motion.js";
-import { prepareSvgImage, whenVisualReady } from "./visual_assets.js";
+import { parseSvgPathEndpoints, whenVisualReady } from "./visual_assets.js";
+import { spriteLayers, spriteLayerTexture } from "./animated_sprite_layers.js";
 const SPIDER_ASSET = "./assets/spider.svg";
 const SPIDER_VIEWBOX = 110;
 const SPIDER_CLIP_X = 9.167;
@@ -125,82 +126,20 @@ function spiderAsset() {
   if (SPIDER_CACHE.started) return SPIDER_CACHE;
   SPIDER_CACHE.started = true;
 
-  SPIDER_CACHE.body = prepareSvgImage(SPIDER_ASSET, "spider-body", text => {
-    SPIDER_CACHE.legs = extractSpiderLegs(text);
-    return stripSpiderLegs(text);
+  const isLeg = layer => layer.kind === "path" && layer.fill === "none" && layer.stroke !== "none";
+  SPIDER_CACHE.legs = spriteLayers(SPIDER_ASSET).filter(isLeg).map((layer, index) => {
+    const {start: pivot, end} = parseSvgPathEndpoints(layer.d);
+    const length = Math.hypot(end.x - pivot.x, end.y - pivot.y) || 1;
+    return {index, path: new Path2D(layer.d), pivot, end,
+      forward: {x: (end.x - pivot.x) / length, y: (end.y - pivot.y) / length},
+      stroke: layer.stroke, strokeWidth: layer.lineWidth};
   });
-
+  SPIDER_CACHE.body = spriteLayerTexture(SPIDER_ASSET, "spider-body", layer => !isLeg(layer));
   return SPIDER_CACHE;
 }
 
 export function prepareSpiderSprites() {
   return whenVisualReady(spiderAsset().body);
-}
-
-function extractSpiderLegs(svgText) {
-  if (typeof DOMParser === "undefined" || typeof Path2D === "undefined")
-    return [];
-
-  const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
-  const root = doc.documentElement;
-  if (!root || root.tagName.toLowerCase() !== "svg") return [];
-
-  return Array.from(root.querySelectorAll("path"))
-    .filter(isSpiderLegPath)
-    .map((node, index) => {
-      const d = node.getAttribute("d") || "";
-      const pivot = parseMovePivot(d);
-      const end = parseQuadraticEnd(d, pivot);
-      const len = Math.hypot(end.x - pivot.x, end.y - pivot.y) || 1;
-      return {
-        index,
-        path: new Path2D(d),
-        pivot,
-        end,
-        forward: { x: (end.x - pivot.x) / len, y: (end.y - pivot.y) / len },
-        stroke: node.getAttribute("stroke") || "#333",
-        strokeWidth: Number.parseFloat(
-          node.getAttribute("stroke-width") || "4.167",
-        ),
-      };
-    });
-}
-
-function stripSpiderLegs(svgText) {
-  if (typeof DOMParser === "undefined" || typeof XMLSerializer === "undefined")
-    return svgText;
-
-  const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
-  const root = doc.documentElement;
-  if (!root || root.tagName.toLowerCase() !== "svg") return svgText;
-
-  Array.from(root.querySelectorAll("path")).forEach((path) => {
-    if (isSpiderLegPath(path)) path.remove();
-  });
-  return new XMLSerializer().serializeToString(root);
-}
-
-function isSpiderLegPath(path) {
-  const fill = (path.getAttribute("fill") || "").trim().toLowerCase();
-  return fill === "none" && !!path.getAttribute("stroke");
-}
-
-function parseMovePivot(d) {
-  const match = /M\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/i.exec(d);
-  if (!match) return { x: SPIDER_VIEWBOX * 0.5, y: SPIDER_VIEWBOX * 0.5 };
-  return { x: Number.parseFloat(match[1]), y: Number.parseFloat(match[2]) };
-}
-
-function parseQuadraticEnd(d, pivot) {
-  const match =
-    /q\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/i.exec(
-      d,
-    );
-  if (!match) return pivot;
-  return {
-    x: pivot.x + Number.parseFloat(match[3]),
-    y: pivot.y + Number.parseFloat(match[4]),
-  };
 }
 
 function clipSpiderBounds(ctx) {

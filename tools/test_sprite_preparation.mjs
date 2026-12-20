@@ -31,12 +31,18 @@ function cache({ drawCost = 3, budgetMs = 2, limit = 16 * 1024 * 1024 } = {}) {
   const api = vm.runInNewContext(`${code};
     ({drawSpriteImage,setSpriteRasterFrameTime,setSpriteHitTint,primeSpriteRasters})`, {
     state, sceneRasterBudget: budget, HTMLImageElement: Image, enqueuePreparation,
+    createCanvasSurface(width, height) {
+      const canvas = createCanvas();
+      canvas.width = width; canvas.height = height;
+      return canvas;
+    },
     performance: { now: () => now },
     recordRenderPreparationCost, requestRedraw: () => { redraws++; },
     // Any independent scheduler would fail; all preparation must use the queue.
     requestAnimationFrame() { throw Error("sprite scheduled its own animation frame"); },
     setTimeout() { throw Error("sprite scheduled its own timer"); },
-    document: { createElement() {
+  });
+  function createCanvas() {
       if (failAllocation) { failAllocation = false; throw Error("allocation failed"); }
       const canvas = { width: 0, height: 0, getContext: () => ({
         drawImage(image) {
@@ -46,8 +52,7 @@ function cache({ drawCost = 3, budgetMs = 2, limit = 16 * 1024 * 1024 } = {}) {
         fillRect() {},
       }) };
       canvases.push(canvas); return canvas;
-    } },
-  });
+  }
   api.setSpriteRasterFrameTime(0);
   return {
     ...api, state, budget, queue, frames, canvases, rasters, draws, steps, events,

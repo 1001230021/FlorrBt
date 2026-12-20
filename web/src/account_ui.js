@@ -2,16 +2,17 @@ import { UiPanel } from "./ui_panel.js";
 import { setAnimatedVisibility } from "./ui_motion.js";
 import { t } from "./i18n.js";
 
-// 两个入口共用同一份表单，避免账号、密码和注册模式出现不同步的副本。
-export function createAccountUi({ state, manager, getAccount, onStart, onLogout, onOpen }) {
+export function createAccountUi({ state, manager, getAccount, onStart, onSelectGarden, onLogout, onOpen }) {
   const byId = id => document.getElementById(id);
-  const home = byId("authPanel"), fields = byId("authFields"), formHome = byId("authFormHome");
-  const formHost = byId("accountFormHost"), details = byId("accountDetails"), start = byId("startGameBtn");
+  const home = byId("authPanel"), fields = byId("authFields");
+  const details = byId("accountDetails"), start = byId("startGameBtn"), garden = byId("gardenMapBtn");
+  const clearInvitationCode = () => { byId("invitationCode").value = ""; };
   let visible = true, requireCredentials = false, restoring = false, busy = false;
   let bindingsOpen = false;
   const panel = new UiPanel({ id: "account", root: byId("accountPanel"), state, stateKey: "accountOpen", manager,
     trigger: byId("accountBtn"), focusTarget: byId("accountBtn"),
-    onOpen: () => { onOpen(); render(); }, onChange: () => render(),
+    onOpen: () => { onOpen(); render(); }, onClose: clearInvitationCode,
+    onChange: () => render(), onDismiss: () => back(),
   });
   function render() {
     const account = getAccount();
@@ -19,8 +20,6 @@ export function createAccountUi({ state, manager, getAccount, onStart, onLogout,
     const pending = restoring && !signedIn && !requireCredentials;
     const ready = signedIn && state.inventoryLoaded;
     const showBindings = signedIn && bindingsOpen;
-    const host = panel.isOpen() ? formHost : formHome;
-    if (fields.parentElement !== host) host.append(fields);
     fields.classList.toggle("hidden", signedIn || pending);
     fields.inert = signedIn || pending;
     details.classList.toggle("hidden", !signedIn);
@@ -33,11 +32,11 @@ export function createAccountUi({ state, manager, getAccount, onStart, onLogout,
     byId('accountTitle').dataset.i18n = titleKey;
     byId('accountTitle').textContent = t(titleKey);
     byId("accountDisplayName").textContent = account;
-    start.classList.toggle("hidden", !ready);
-    start.disabled = busy || !ready;
+    byId("startIdentity").textContent = account || "";
+    start.disabled = busy || pending || (signedIn && !ready);
+    garden.disabled = busy || pending || (signedIn && !ready);
     byId("startStatus").classList.toggle("hidden", !signedIn && !pending);
     if (signedIn && !ready) byId("startStatus").textContent = t('status.menuInventoryLoading');
-    home.classList.toggle("remembered-account", signedIn || pending);
     setAnimatedVisibility(home, visible && !state.authenticated && !state.emailBindingPanelOpen, { duration: 220 });
   }
   function back() {
@@ -50,14 +49,18 @@ export function createAccountUi({ state, manager, getAccount, onStart, onLogout,
   byId('accountBackBtn').addEventListener('click', back);
   byId("logoutBtn").addEventListener("click", onLogout);
   start.addEventListener("click", onStart);
+  garden.addEventListener("click", () => onSelectGarden?.());
   return {
     panel, render, back,
     showHome(value) { visible = value; render(); },
-    reset() { bindingsOpen = false; restoring = false; requireCredentials = false; byId("startStatus").textContent = ""; render(); },
-    restoring() { restoring = true; requireCredentials = false; visible = true; render(); },
-    signedIn() { bindingsOpen = false; restoring = false; requireCredentials = false; panel.setOpen(false); visible = true; byId("startStatus").textContent = ""; render(); },
+    reset() { clearInvitationCode(); bindingsOpen = false; restoring = false; requireCredentials = false; byId("startStatus").textContent = ""; render(); },
+    restoring() { clearInvitationCode(); restoring = true; requireCredentials = false; visible = true; render(); },
+    signedIn() { clearInvitationCode(); bindingsOpen = false; restoring = false; requireCredentials = false; panel.setOpen(false); visible = true; byId("startStatus").textContent = ""; render(); },
     inventoryReady() { byId("startStatus").textContent = ""; render(); },
-    requireLogin() { bindingsOpen = false; restoring = false; requireCredentials = true; visible = true; render(); },
+    requireLogin({ openPanel = false } = {}) {
+      bindingsOpen = false; restoring = false; requireCredentials = true; visible = true; render();
+      if (openPanel) panel.setOpen(true);
+    },
     setBusy(value) { busy = value; byId("logoutBtn").disabled = busy; render(); },
   };
 }

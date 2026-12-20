@@ -1,14 +1,11 @@
 import { talentNodes, talentNodeByKey, talentKey } from "./talent_data.js";
-import { buildTalentLayout, collectTalentChain, collectTalentRemoval } from "./talent_layout.js";
+import { buildTalentLayout, fitTalentView, collectTalentChain, collectTalentRemoval } from "./talent_layout.js";
 import { createTalentRotation, stopTalentRotation, talentDragAngle, releaseTalentRotation,
   stepTalentRotation, talentRotationConfig } from "./talent_rotation.js";
 import { getTalentGlyph, getTalentRootGlyph } from "./talent_icons.js";
 import { t } from "./i18n.js";
 import { rarityColor, rarityName, translationSlug } from "./protocol.js";
 import { setAnimatedVisibility } from "./ui_motion.js";
-import { bindPinchGesture } from "./pinch_gestures.js";
-
-const NS = "http://www.w3.org/2000/svg";
 const HOLD_MS = 520;
 const nameOf = node => t(`talents.names.${translationSlug(node.name)}`, {}, { defaultValue: node.name });
 const sumCost = nodes => nodes.reduce((sum, node) => sum + node.cost, 0);
@@ -17,14 +14,14 @@ export function createTalentTree({ panel, viewport, points, getState, request })
   const layout = buildTalentLayout(talentNodes);
   const graph = document.createElement("div");
   graph.className = "talent-graph";
-  const links = document.createElementNS(NS, "svg");
+  const links = document.createElement("div");
   links.classList.add("talent-links");
   links.setAttribute("aria-hidden", "true");
   graph.appendChild(links);
   const root = document.createElement("button");
   root.type = "button";
   root.className = "talent-root";
-  root.innerHTML = getTalentRootGlyph();
+  root.appendChild(getTalentRootGlyph());
   graph.appendChild(root);
   viewport.replaceChildren(graph);
   viewport.tabIndex = 0;
@@ -41,18 +38,6 @@ export function createTalentTree({ panel, viewport, points, getState, request })
   reset.type = "button";
   reset.className = "talent-reset";
   footer.append(hint, home, reset);
-  for (const [symbol, factor, label] of [["−", 1 / 1.2, "zoomOut"], ["+", 1.2, "zoomIn"]]) {
-    const button = document.createElement("button");
-    button.type = "button"; button.className = "talent-zoom-control"; button.textContent = symbol;
-    button.dataset.i18nAriaLabel = `ui.mobile.${label}`;
-    button.setAttribute("aria-label", t(`ui.mobile.${label}`));
-    button.addEventListener("click", () => {
-      releasePointer(); hideTip();
-      view.scale = Math.max(0.35, Math.min(1.65, view.scale * factor));
-      queueView();
-    });
-    footer.appendChild(button);
-  }
   panel.appendChild(footer);
 
   const tooltip = document.createElement("div");
@@ -70,7 +55,8 @@ export function createTalentTree({ panel, viewport, points, getState, request })
 
   const buttons = new Map(), edgeEls = new Map();
   let owned = new Set(), previousOwned = null;
-  const view = { x: 0, y: 0, scale: 0.8 };
+  const view = { x: 0, y: 0, scale: 1 };
+  let fittedWidth = 0, fittedHeight = 0;
   let initialized = false;
   const rotation = createTalentRotation();
   let previousFrameTime = 0;
@@ -106,17 +92,15 @@ export function createTalentTree({ panel, viewport, points, getState, request })
     applyView();
   }
   function anchorView() {
-    const mobile = document.body.classList.contains("mobile-ui");
-    view.x = viewport.clientWidth * 0.5;
-    view.y = viewport.clientHeight - Math.min(mobile ? 72 : viewport.clientWidth * 0.1, viewport.clientHeight * 0.15);
+    const width = viewport.clientWidth, height = viewport.clientHeight;
+    if (!width || !height || (width === fittedWidth && height === fittedHeight)) return;
+    fittedWidth = width; fittedHeight = height;
+    Object.assign(view, fitTalentView(width, height, layout.outerRadius));
   }
   function centerView() {
     const first = !initialized;
     initialized = true;
-    const mobile = document.body.classList.contains("mobile-ui");
     anchorView();
-    view.scale = mobile ? Math.max(0.7, Math.min(1.15, viewport.clientWidth / 550))
-      : Math.max(0.55, Math.min(1.65, viewport.clientWidth / 520));
     rotation.velocity = 0;
     rotation.target = first ? 0 : rotation.angle - Math.atan2(Math.sin(rotation.angle), Math.cos(rotation.angle));
     if (first) rotation.angle = 0;
@@ -195,8 +179,11 @@ export function createTalentTree({ panel, viewport, points, getState, request })
   for (const edge of layout.edges) {
     const a = layout.positions.get(edge.from) || { x: 0, y: 0 };
     const b = layout.positions.get(edge.to);
-    const line = document.createElementNS(NS, "line");
-    for (const [key, value] of Object.entries({ x1: a.x, y1: a.y, x2: b.x, y2: b.y })) line.setAttribute(key, value);
+    const line = document.createElement("span");
+    line.style.left = `${a.x}px`;
+    line.style.top = `${a.y}px`;
+    line.style.width = `${Math.hypot(b.x - a.x, b.y - a.y)}px`;
+    line.style.transform = `rotate(${Math.atan2(b.y - a.y, b.x - a.x)}rad)`;
     links.appendChild(line);
     edgeEls.set(edge.to, line);
   }
@@ -214,20 +201,30 @@ export function createTalentTree({ panel, viewport, points, getState, request })
     button.setAttribute("aria-describedby", tooltip.id);
     const icon = document.createElement("span");
     icon.className = "talent-icon";
-    icon.innerHTML = getTalentGlyph(node.id);
+    icon.appendChild(getTalentGlyph(node.id));
     const cost = document.createElement("span");
     cost.className = "talent-cost";
-    const ring = document.createElementNS(NS, "svg");
-    ring.setAttribute("viewBox", "0 0 64 64");
+    const ring = document.createElement("span");
     ring.setAttribute("aria-hidden", "true");
     ring.classList.add("talent-hold-ring");
-    const circle = document.createElementNS(NS, "circle");
-    for (const [key, value] of Object.entries({ cx: 32, cy: 32, r: 29, pathLength: 1 })) circle.setAttribute(key, value);
-    ring.appendChild(circle);
     button.append(icon, cost, ring);
     button.addEventListener("pointerenter", () => showTip(node, button));
     button.addEventListener("pointerleave", () => { if (!hold) hideTip(); });
-    button.addEventListener("focus", () => showTip(node, button));
+    button.addEventListener("focus", () => {
+      // Keyboard traversal can focus a branch below the clipped viewport.
+      // Rotate to the nearest visible upper sector without panning the pivot.
+      const box = button.getBoundingClientRect(), bounds = viewport.getBoundingClientRect();
+      if (box.left < bounds.left || box.right > bounds.right || box.top < bounds.top + 8 || box.bottom > bounds.bottom) {
+        stopMotion();
+        const radius = Math.hypot(position.x, position.y) * view.scale;
+        const tilt = Math.acos(Math.max(0, Math.min(1, (view.y - 52 * view.scale) / radius)));
+        const angle = Math.atan2(position.y, position.x) + rotation.angle;
+        const side = Math.cos(angle) < 0 ? -1 : 1;
+        rotation.angle = rotation.target = -Math.PI / 2 + side * tilt - Math.atan2(position.y, position.x);
+        applyView();
+      }
+      showTip(node, button);
+    });
     button.addEventListener("blur", () => { cancelHold(); hideTip(); });
     button.addEventListener("keydown", event => {
       if (event.key !== " " && event.key !== "Enter") return;
@@ -244,7 +241,10 @@ export function createTalentTree({ panel, viewport, points, getState, request })
   }
 
   viewport.addEventListener("pointerdown", event => {
-    if (event.button !== 0 || drag || viewport._pinchStart) return;
+    if (event.pointerType === "touch" && event.isPrimary === false) {
+      releasePointer(); hideTip(); return;
+    }
+    if (event.button !== 0 || drag) return;
     event.preventDefault(); event.stopPropagation();
     stopMotion();
     const button = event.target.closest("[data-talent-key]");
@@ -288,34 +288,13 @@ export function createTalentTree({ panel, viewport, points, getState, request })
     if (id !== undefined && viewport.hasPointerCapture?.(id)) viewport.releasePointerCapture(id);
   }
   for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) viewport.addEventListener(event, releasePointer);
-  bindPinchGesture(viewport, {
-    onStart: () => {
-      releasePointer();
-      cancelHold();
-      hideTip();
-      viewport._pinchStart = { scale: view.scale };
-      suppressClickUntil = performance.now() + 500;
-    },
-    onChange: ({ scale }) => {
-      const start = viewport._pinchStart;
-      if (!start) return;
-      view.scale = Math.max(0.35, Math.min(1.65, start.scale * scale));
-      queueView();
-      suppressClickUntil = performance.now() + 300;
-    },
-    onEnd: () => {
-      delete viewport._pinchStart;
-      suppressClickUntil = performance.now() + 300;
-    },
-  });
   viewport.addEventListener("wheel", event => {
     event.preventDefault(); event.stopPropagation();
+    if (event.ctrlKey || event.metaKey) return;
     if (drag) releasePointer();
     rotation.velocity = 0; hideTip();
     const delta = (event.deltaY || event.deltaX || 0) * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.clientHeight : 1);
-    if (event.ctrlKey || event.metaKey)
-      view.scale = Math.max(0.35, Math.min(1.65, view.scale * Math.exp(-Math.max(-200, Math.min(200, delta)) * 0.0015)));
-    else rotation.target += Math.max(-240, Math.min(240, delta)) * talentRotationConfig.wheelScale;
+    rotation.target += Math.max(-240, Math.min(240, delta)) * talentRotationConfig.wheelScale;
     queueView();
   }, { passive: false });
   viewport.addEventListener("keydown", event => {
@@ -327,11 +306,10 @@ export function createTalentTree({ panel, viewport, points, getState, request })
       rotation.velocity = 0; hideTip(); rotation.target += angles[event.key]; queueView();
     } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       event.preventDefault(); event.stopPropagation();
-      releasePointer(); hideTip(); view.scale = Math.max(.35, Math.min(1.65, view.scale * (event.key === "ArrowUp" ? 1.1 : 1 / 1.1))); queueView();
     } else if (event.key === "Home") { event.preventDefault(); event.stopPropagation(); centerView(); }
   });
   // 根节点是归正按钮，不进入视口的拖动捕获，否则浏览器会将 click 重定向到视口。
-  root.addEventListener("pointerdown", event => { event.stopPropagation(); stopMotion(); });
+  root.addEventListener("pointerdown", event => { event.stopPropagation(); releasePointer(); });
   root.addEventListener("click", () => { if (performance.now() >= suppressClickUntil) centerView(); });
   home.addEventListener("click", centerView);
   reset.addEventListener("click", () => {
@@ -353,7 +331,7 @@ export function createTalentTree({ panel, viewport, points, getState, request })
   document.addEventListener("visibilitychange", () => { if (document.hidden) { releasePointer(); hideTip(); } });
   if (typeof ResizeObserver === "function") new ResizeObserver(() => {
     if (initialized && panel.classList.contains("open")) {
-      // 窗口变化只调整根锚点，保持正在查看的角度和缩放。
+      // 窗口变化重新适配可视半径，保留当前角度。
       anchorView();
       queueView();
     }
@@ -402,8 +380,9 @@ export function createTalentTree({ panel, viewport, points, getState, request })
 
   return {
     render,
+    hideTooltip: hideTip,
     acknowledge() { clearTimeout(pendingTimer); pending = null; if (panel.classList.contains("open")) render(); },
-    close() { releasePointer(); delete viewport._pinchStart; hideTip(); clearTimeout(resetTimer); resetArmed = false; },
+    close() { releasePointer(); hideTip(); clearTimeout(resetTimer); resetArmed = false; },
     reset() {
       this.close(); clearTimeout(pendingTimer); pending = null;
       previousOwned = null; initialized = false;

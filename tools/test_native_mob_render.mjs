@@ -12,10 +12,18 @@ const browser = await chromium.launch({ headless: true, executablePath:
   process.env.FLORRBT_BROWSER_EXECUTABLE || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' });
 const page = await browser.newPage({ viewport: { width: 1500, height: 1200 }, deviceScaleFactor: 1 });
 const errors = [];
+const referenceRequests = [];
+const artworkOnly = process.argv.length === 2;
 page.on('pageerror', error => errors.push(String(error)));
 await page.route('**/*', async route => {
   const url = new URL(route.request().url());
   if (url.hostname !== 'native-mob.local') return route.abort();
+  if (artworkOnly && url.pathname.endsWith('.svg')) {
+    referenceRequests.push(url.pathname);
+    return route.abort();
+  }
+  if (url.pathname === '/qa/reference.js') return route.fulfill({contentType:'application/javascript',
+    body:await readFile(new URL('./fixtures/svg_reference_helpers.js', import.meta.url))});
   if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body:
     '<!doctype html><meta charset="UTF-8"><body style="margin:0;background:#658c65;color:white;font:15px sans-serif"></body>' });
   const path = resolve(webRoot, '.' + decodeURIComponent(url.pathname));
@@ -52,8 +60,7 @@ try {
       const {EXPANSION_MOBS}=await import('/src/expansion_content.js');
       const {MOB_IDS}=await import('/src/generated_ids.js');
       const {drawRegisteredMob,mobRig}=await import('/src/entity_presentation.js');
-      const {cleanNativeMobSvg}=await import('/src/native_mob_renderer.js');
-      const {prepareSvgImage,whenVisualReady}=await import('/src/visual_assets.js');
+      const {cleanNativeMobSvg,loadReferenceImage}=await import('/qa/reference.js');
       const {prepareBeetleSprites}=await import('/src/beetle_sprite.js');
       const {ghostGeometry}=await import('/src/native_ghost_renderer.js');
       const {state}=await import('/src/app_context.js');
@@ -65,7 +72,7 @@ try {
       for(const [row,key]of ['moth','fly','diver_ant'].entries()){
         const entry=EXPANSION_MOBS.find(e=>e.key===key),rig=mobRig(entry);await rig.promise;
         if(rig.error)throw new Error(rig.error);
-        const original=prepareSvgImage(entry.asset,'test-order-original',cleanNativeMobSvg);await whenVisualReady(original);
+        const original=await loadReferenceImage(entry.asset,cleanNativeMobSvg);
         const scale=2.3,offset={x:20,y:50+row*300},d=rig.definition;
         ctx.fillStyle='#fff';ctx.font='19px sans-serif';ctx.fillText(`${entry.name}: original SVG / animated rig at rest`,20,offset.y-10);
         ctx.drawImage(original,offset.x,offset.y,253,253);
@@ -142,6 +149,11 @@ try {
     const rigErrors = await page.evaluate(() => window.nativeMobPreview.errors);
     await writeFile(resolve(evidence, 'rig-errors.json'), JSON.stringify(rigErrors, null, 2));
     assert.deepEqual(rigErrors, []);
+    await page.waitForFunction(() => window.nativeMobPreview.actors.every(({canvas}) => {
+      const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      return pixels.some((value, i) => i % 4 === 3 && value > 32);
+    }), null, {timeout:5000});
+    assert.deepEqual(referenceRequests, [], 'all 37 mobs must paint with SVG requests blocked');
     await page.screenshot({ path: resolve(evidence, 'all-mobs.png'), fullPage: true });
   }
 } finally { await browser.close(); }

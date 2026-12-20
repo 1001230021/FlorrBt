@@ -14,6 +14,23 @@ const entity=(id,generation,index=0,rootId=1,rootGeneration='0000000000000001')=
  const all=new Map([a,b,c,other,foreign].map(e=>[e.snapshot.entityId,e]));
  const groups=prepareLeechChains(all,[b,c,foreign]);assert.equal(groups.get(b),groups.get(c));assert.notEqual(groups.get(b),groups.get(foreign));
  assert.equal(groups.get(b).representative,c);assert.equal(groups.get(b).members[0],a);
+ assert.equal(groups.get(b).detached,false);
+ b.snapshot.pallid={plane:0,phase:0,detachment:.75};
+ const detached=prepareLeechChains(all,[a,b,c]).get(b);
+ assert.equal(detached.detached,true,'a nonrepresentative member activates per-entity body rendering');
+ assert.equal(detached.localCurves.get(a).length,1);
+ assert.equal(detached.localCurves.get(b).length,2);
+ assert.equal(detached.localCurves.get(c).length,1);
+ const firstHalf=detached.localCurves.get(a)[0],secondHalf=detached.localCurves.get(b)[0];
+ assert.deepEqual(firstHalf.b,secondHalf.a,'adjacent local body parts share the exact split point');
+ const original=leechBodyCurve([a.snapshot.pos,b.snapshot.pos,c.snapshot.pos])[0];
+ const at=(curve,t)=>({x:(1-t)**3*curve.a.x+3*(1-t)**2*t*curve.c1.x+3*(1-t)*t*t*curve.c2.x+t**3*curve.b.x,
+  y:(1-t)**3*curve.a.y+3*(1-t)**2*t*curve.c1.y+3*(1-t)*t*t*curve.c2.y+t**3*curve.b.y});
+ for(const t of [0,.25,.5,.75,1])for(const [half,offset]of [[firstHalf,0],[secondHalf,.5]]){
+  const local=at(half,t),whole=at(original,offset+t/2);
+  assert(Math.hypot(local.x-whole.x,local.y-whole.y)<1e-9,'subdivision preserves the complete chain curve');
+ }
+ delete b.snapshot.pallid;
  c.dying=true;c.snapshot.flags|=4;
  assert.equal(prepareLeechChains(all,[b,c]).get(c).members.length,3);
  all.delete(2);const gap=prepareLeechChains(all,[a,c]);assert.notEqual(gap.get(a),gap.get(c));
@@ -50,6 +67,7 @@ try{
  const page=await browser.newPage({viewport:{width:1100,height:1900},deviceScaleFactor:1});page.on('pageerror',e=>errors.push(String(e)));
  await page.route('**/*',async route=>{
   const url=new URL(route.request().url());if(url.hostname!=='leech-wasp.local')return route.abort();
+  if(url.pathname==='/qa/reference.js')return route.fulfill({contentType:'application/javascript',body:await readFile(new URL('./fixtures/svg_reference_helpers.js',import.meta.url))});
   if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><body style="margin:0;background:#658c65"><canvas id="game" hidden></canvas></body>'});
   const path=resolve(webRoot,'.'+decodeURIComponent(url.pathname));if(!path.startsWith(webRoot+sep))return route.abort();
   try{return route.fulfill({body:await readFile(path),contentType:({'.js':'application/javascript','.svg':'image/svg+xml'})[extname(path)]||'text/plain'});}catch{return route.fulfill({status:404,body:'missing'});}
@@ -58,15 +76,14 @@ try{
  const result=await page.evaluate(async()=>{
   const {EXPANSION_MOBS}=await import('/src/expansion_content.js');const {MOB_IDS}=await import('/src/generated_ids.js');
   const {drawRegisteredMob,drawRegisteredProjectile,mobRig}=await import('/src/entity_presentation.js');
-  const {cleanNativeMobSvg}=await import('/src/native_mob_renderer.js');const {prepareLeechChains}=await import('/src/leech_body.js');
-  const {WASP_MISSILE_GEOMETRY}=await import('/src/wasp_missile_geometry.js');const {prepareSvgImage,whenVisualReady}=await import('/src/visual_assets.js');
+  const {cleanNativeMobSvg,loadReferenceImage}=await import('/qa/reference.js');const {prepareLeechChains}=await import('/src/leech_body.js');
+  const {WASP_MISSILE_GEOMETRY}=await import('/src/wasp_missile_geometry.js');
   const canvas=document.createElement('canvas');canvas.id='comparison';canvas.width=1100;canvas.height=1900;document.body.append(canvas);const ctx=canvas.getContext('2d');
   const make=(id,type,pos,radius,angle=0)=>({snapshot:{entityId:id,entityGeneration:'0000000000000001',entityType:type,pos,radius,flags:0,rarity:1,states:[],presentation:{action:0,sequence:1,variant:0}},renderPos:pos,renderAngle:angle,motionBlend:0});
   const references=[];
   for(const [key,mounts] of Object.entries(WASP_MISSILE_GEOMETRY)){
    const entry=EXPANSION_MOBS.find(e=>e.key===key);await mobRig(entry).promise;
-   const original=prepareSvgImage(entry.asset,'test-whole-native',cleanNativeMobSvg);await whenVisualReady(original);
-   for(const m of mounts)await whenVisualReady(prepareSvgImage(m.asset,'native-wasp-missile-v1',s=>s));
+   const original=await loadReferenceImage(entry.asset,cleanNativeMobSvg);
    references.push({entry,mounts,original});
   }
   const leech=EXPANSION_MOBS.find(e=>e.key==='leech');await mobRig(leech).promise;
@@ -133,7 +150,21 @@ try{
   const isolated=make(800,MOB_IDS.leech,{x:100,y:100},24);
   isolated.snapshot.presentation={action:10,sequence:2,variant:0,aimAngle:Math.PI/2};
   drawRegisteredMob(solo,isolated,{pos:isolated.renderPos,radius:24,time:0});
-  return {compare,diggingPixel:pixel,mouthUnderBody,neckRotations,neckBodyIdentical,headChanged,soloRotation:soloRotations[0],rigErrors:references.map(r=>mobRig(r.entry).error).filter(Boolean)};
+  const localMembers=Array.from({length:3},(_,index)=>{
+   const e=make(900+index,MOB_IDS.leech,{x:100+index*80,y:100},24);
+   if(index){e.snapshot.flags=16;e.snapshot.segment={rootId:900,rootGeneration:'0000000000000001',index};}
+   return e;
+  });
+  localMembers[0].snapshot.pallid={plane:0,phase:1,detachment:.75};
+  const localChains=prepareLeechChains(new Map(localMembers.map(e=>[e.snapshot.entityId,e])),localMembers);
+  const localBodyPixels=localMembers.map(e=>{
+   const target=document.createElement('canvas');target.width=400;target.height=200;const layer=target.getContext('2d');
+   drawRegisteredMob(layer,e,{pos:e.renderPos,radius:24,time:0,leechChain:localChains.get(e)});
+   const data=layer.getImageData(0,0,400,200).data;let pixels=0;
+   for(let i=3;i<data.length;i+=4)if(data[i])pixels++;
+   return pixels;
+  });
+  return {compare,diggingPixel:pixel,mouthUnderBody,neckRotations,neckBodyIdentical,headChanged,localBodyPixels,soloRotation:soloRotations[0],rigErrors:references.map(r=>mobRig(r.entry).error).filter(Boolean)};
  });
  assert.deepEqual(errors,[]);assert.deepEqual(result.rigErrors,[]);assert.deepEqual(result.diggingPixel,[0,0,0,255]);
  assert(result.compare.every(c=>c.rmse<12),JSON.stringify(result.compare));
@@ -141,6 +172,7 @@ try{
  assert.ok(Math.abs(result.neckRotations[1]-result.neckRotations[0]-Math.PI/2)<1e-8);
  assert.equal(result.neckBodyIdentical,true);assert.ok(result.headChanged>100);
  assert.equal(result.soloRotation,result.neckRotations[1]);
+ assert(result.localBodyPixels.every(pixels=>pixels>100),'every detached chain member produces its own visible body contribution');
  await page.screenshot({path:resolve(out,'comparison.png')});await writeFile(resolve(out,'verification.json'),JSON.stringify(result,null,2));
  await page.screenshot({path:resolve(out,'head-turn.png'),clip:{x:0,y:1600,width:1100,height:300}});
  console.log('PASS leech ownership/gaps/incarnation, format 6/truncation, native SVG mount reconstruction, black digging',JSON.stringify(result));

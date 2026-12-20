@@ -1,7 +1,7 @@
 #pragma once
 
-#include "../../Shared/shared.h"
-#include "../../Shared/game_config.h"
+#include "../../Shared/gameplay_types.h"
+#include "../../Shared/config/values.h"
 #include <algorithm>
 #include <array>
 #include <cstddef>

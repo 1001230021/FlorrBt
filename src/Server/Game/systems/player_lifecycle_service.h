@@ -9,6 +9,7 @@ class CEntity;
 class CGameWorld;
 class CPlayer;
 class IGameWorldResolver;
+struct SCharacterLocation;
 enum class EPlayerSpawnReason : std::uint8_t;
 
 class IPlayerLifecycleNotifier
@@ -22,6 +23,7 @@ class IPlayerLifecycleNotifier
     virtual bool QueuePlayerState(CPlayer& player) = 0;
     virtual bool QueueOwnerStateUpdate(CPlayer& player) = 0;
     virtual bool QueueInventory(CPlayer& player) = 0;
+    virtual bool QueueInventoryUpdate(CPlayer& player) { return QueueInventory(player); }
 };
 
 class CPlayerLifecycleService
@@ -29,8 +31,10 @@ class CPlayerLifecycleService
   public:
     void ProcessDropPickups(const std::vector<std::unique_ptr<CPlayer>>& players,
                             IPlayerLifecycleNotifier& notifier) const;
-    CEntity* SpawnPlayer(CPlayer& player, CGameWorld& world, EPlayerSpawnReason reason) const;
+    CEntity* SpawnPlayer(CPlayer& player, CGameWorld& world, EPlayerSpawnReason reason,
+                         const SCharacterLocation* resume = nullptr) const;
     bool ReturnToStartMenu(CPlayer& player, std::string& error) const;
+    bool SelectGardenFromMenu(CPlayer& player, IGameWorldResolver& worlds, std::string& error) const;
     bool StartFromMenu(CPlayer& player, IGameWorldResolver& worlds, std::string& error) const;
     bool RespawnPlayer(CPlayer& player, CGameWorld& world, IPlayerLifecycleNotifier& notifier) const;
     void RespawnDeadControlledEntities(const std::vector<std::unique_ptr<CPlayer>>& players, CGameWorld& respawn_world,

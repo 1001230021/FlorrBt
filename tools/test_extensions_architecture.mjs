@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = file => readFileSync(path.join(root, file), 'utf8');
 const server = read('src/Server/server.h');
-const network = read('src/Server/Module/network_module.cpp');
+const network = ['network_module', 'network_module_auth', 'network_module_dispatch', 'network_module_inventory', 'network_module_packets', 'network_module_players', 'network_module_sync'].map(name => read('src/Server/Module/' + name + '.cpp')).join('\n');
 const controller = read('src/Server/Game/gamecontrollers/opencontroller.h');
 const report = read('src/Server/report.cpp');
 assert.match(server, /unique_ptr<CExtensionRuntime>/);

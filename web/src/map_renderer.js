@@ -1,4 +1,5 @@
 import { loadMapResource } from "./map_resources.js";
+import { buildWaterTiles, drawWater } from "./water_surface.js";
 import { prepareMapGeometry } from "./map_geometry_jobs.js";
 import { enqueuePreparation } from "./preparation_queue.js";
 import { sceneRasterBudget } from "./raster_budget.js";
@@ -11,6 +12,7 @@ import { createMapChunkCache, getMapRasterBounds } from "./map_chunk_cache.js";
 import { loadVisualImage, whenVisualReady } from "./visual_assets.js";
 import { mapLayerRole, shortcutReveal } from "./terrain_rules.js";
 import { drawRasterImage } from "./map_raster_geometry.js";
+import { createCanvasSurface, releaseCanvas } from "./canvas_memory.js";
 
 const mapTransitionDurationMs = 360;
 const {
@@ -73,11 +75,27 @@ export function createMapRenderer({
   onProgress = () => {},
   worldScale,
   worldToScreen,
+  renderSurface = null,
+  needsSurface = () => true,
 } = {}) {
   let mapTransition = null;
   let transitionCanvas = null;
   let overlayCanvas = null;
+  let surfaceCanvas = null;
   let pendingAbort = null;
+  const surfaceKeys = { scene: {}, overlay: {}, transition: {} };
+
+  function renderCanvas(current, key, width, height) {
+    if (current?.width === width && current.height === height && sceneRasterBudget.touch(key)) return current;
+    sceneRasterBudget.remove(key);
+    releaseCanvas(current);
+    let canvas = null;
+    if (!sceneRasterBudget.store(key, width * height * 4, () => releaseCanvas(canvas))) return null;
+    sceneRasterBudget.touch(key);
+    canvas = createCanvasSurface(width, height, {factory:createMapRenderCanvas});
+    if (!canvas) sceneRasterBudget.remove(key);
+    return canvas;
+  }
 
   async function loadMap(mapName, { showLoading = true, freshInstance = false } = {}) {
     const path = normalizeMapPath(mapName);
@@ -145,6 +163,7 @@ export function createMapRenderer({
         resource,wallRemovals:[],_disposed:false,
       };
       map.renderLayers = layers.filter(layer=>layer.role==='terrain');
+      map.waterTiles = buildWaterTiles(resource.sets);
       map.overlayPasses = ['shortcut','shortcut_cover'].map(role=>{
         const selected = layers.filter(layer=>layer.role===role);
         return {...map,role,layers:selected,renderLayers:selected,tileCoverage:createOverlayCoverage(selected,map.width,map.height)};
@@ -263,15 +282,21 @@ export function createMapRenderer({
       const worldWidth=Math.max(1,map.width*map.tileWidth),worldHeight=Math.max(1,map.height*map.tileHeight);
     const overviewScale=Math.min(1,(isMobileScene()?512:1024)/Math.max(worldWidth,worldHeight));
     const width=Math.max(1,Math.ceil(worldWidth*overviewScale)),height=Math.max(1,Math.ceil(worldHeight*overviewScale));
-    const key={}, canvas=createMapRenderCanvas(width,height);
+    const key={};
+    let canvas=null;
     let retained=true;
     const release=()=>{
-      retained=false; canvas.width=canvas.height=0;
+      retained=false; releaseCanvas(canvas);
       if(map.overviewCanvas===canvas)map.overviewCanvas=null;
       for(const tile of map.overviewTileImagesCache?.values()||[])tile.width=tile.height=0;
       map.overviewTileImagesCache=null;
     };
-    if(!sceneRasterBudget.store(key,width*height*4+map.tileImages.size*16,release)){release();return;}
+    const tileWidth=Math.max(1,Math.ceil(map.tileWidth*overviewScale));
+    const tileHeight=Math.max(1,Math.ceil(map.tileHeight*overviewScale));
+    if(!sceneRasterBudget.store(key,width*height*4+map.tileImages.size*tileWidth*tileHeight*4,release)){release();return;}
+    sceneRasterBudget.touch(key);
+    canvas=createCanvasSurface(width,height,{factory:createMapRenderCanvas});
+    if(!canvas){sceneRasterBudget.remove(key);return;}
     map.overviewBudgetKey=key;
     const valid=()=>retained && !map._disposed && token===state.mapLoadToken;
     try {
@@ -304,11 +329,12 @@ export function createMapRenderer({
     const result = new Map();
     for (const [gid, image] of tileImages || []) {
       if (!imageReady(image)) continue;
-      const canvas = createMapRenderCanvas(rasterWidth, rasterHeight);
+      const canvas = createCanvasSurface(rasterWidth, rasterHeight,{factory:createMapRenderCanvas});
+      if (!canvas) continue;
       const rasterCtx = canvas.getContext("2d");
       if (!rasterCtx) continue;
       rasterCtx.imageSmoothingEnabled = true;
-      rasterCtx.drawImage(image, 0, 0, rasterWidth, rasterHeight);
+      drawRasterImage(rasterCtx,image, 0, 0, rasterWidth, rasterHeight);
       result.set(gid, canvas);
     }
     return result;
@@ -316,6 +342,26 @@ export function createMapRenderer({
 
 
   function drawGrid(now = performance.now()) {
+    if (!renderSurface || !needsSurface()) {
+      sceneRasterBudget.remove(surfaceKeys.scene);
+      return drawGridContents(now);
+    }
+    const dpr = state.dpr || 1;
+    const width = Math.max(1, Math.floor(state.canvasWidth * dpr));
+    const height = Math.max(1, Math.floor(state.canvasHeight * dpr));
+    surfaceCanvas = renderCanvas(surfaceCanvas, surfaceKeys.scene, width, height);
+    if (!surfaceCanvas) return drawGridContents(now);
+    const output = ctx;
+    const local = surfaceCanvas.getContext("2d");
+    if (!local || local.isContextLost?.()) { sceneRasterBudget.remove(surfaceKeys.scene); return drawGridContents(now); }
+    ctx = local;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    try { drawGridContents(now); } finally { ctx = output; }
+    ctx.clearRect(0, 0, state.canvasWidth, state.canvasHeight);
+    if (surfaceCanvas.width && surfaceCanvas.height) renderSurface(ctx, surfaceCanvas);
+  }
+
+  function drawGridContents(now = performance.now()) {
     const transition = mapTransition;
     let progress = 1;
     if (transition) {
@@ -328,7 +374,7 @@ export function createMapRenderer({
       if (progress >= 1) {
         releaseMapRasters(transition.from);
         mapTransition = null;
-        if (transitionCanvas) transitionCanvas.width = transitionCanvas.height = 0;
+        sceneRasterBudget.remove(surfaceKeys.transition);
         transitionCanvas = null;
       }
     }
@@ -367,16 +413,19 @@ export function createMapRenderer({
     if (!map || alpha <= 0) return;
     // 过渡透明度在完整地图合成后应用一次。
     const output = ctx;
-    if (alpha < 1) {
+    let composite = alpha < 1;
+    if (composite) {
       const dpr = state.dpr || 1;
-      const width = Math.max(1, Math.round(state.canvasWidth * dpr));
-      const height = Math.max(1, Math.round(state.canvasHeight * dpr));
-      if (!transitionCanvas) transitionCanvas = createMapRenderCanvas(width, height);
-      if (transitionCanvas.width !== width) transitionCanvas.width = width;
-      if (transitionCanvas.height !== height) transitionCanvas.height = height;
-      ctx = transitionCanvas.getContext("2d");
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, state.canvasWidth, state.canvasHeight);
+      const width = Math.max(1, Math.floor(state.canvasWidth * dpr));
+      const height = Math.max(1, Math.floor(state.canvasHeight * dpr));
+      transitionCanvas = renderCanvas(transitionCanvas, surfaceKeys.transition, width, height);
+      const local = transitionCanvas?.getContext("2d");
+      composite = !!local && !local.isContextLost?.();
+      if (composite) {
+        ctx = local;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, state.canvasWidth, state.canvasHeight);
+      }
     }
     try {
       ctx.save();
@@ -384,10 +433,16 @@ export function createMapRenderer({
       ctx.fillRect(0, 0, state.canvasWidth, state.canvasHeight);
       drawMapOverview(map, worldScale());
       map.rasterCache?.draw(ctx, now, prepare);
+      if (map.waterTiles?.size) {
+        const owner = map === state.map && state.entities?.get(state.ownerEntityId);
+        const pos = owner?.renderPos || owner?.snapshot?.pos;
+        drawWater(ctx, map, worldToScreen({x:0,y:0}), worldScale(), state.canvasWidth, state.canvasHeight, now,
+          pos && { ...pos, radius: owner.renderRadius || owner.snapshot?.radius || 25 });
+      }
       drawMapDecorations(map);
       ctx.restore();
     } finally { ctx = output; }
-    if (alpha < 1) {
+    if (composite) {
       ctx.save(); ctx.globalAlpha *= alpha;
       ctx.drawImage(transitionCanvas, 0, 0, transitionCanvas.width, transitionCanvas.height,
         0, 0, state.canvasWidth, state.canvasHeight);
@@ -407,13 +462,14 @@ export function createMapRenderer({
       (state.canvasWidth - origin.x) / scale / map.tileWidth + 1,
       (state.canvasHeight - origin.y) / scale / map.tileHeight + 1)) return;
     const dpr = state.dpr || 1;
-    const width = Math.max(1, Math.round(state.canvasWidth * dpr));
-    const height = Math.max(1, Math.round(state.canvasHeight * dpr));
-    if (!overlayCanvas) overlayCanvas = createMapRenderCanvas(width, height);
-    if (overlayCanvas.width !== width) overlayCanvas.width = width;
-    if (overlayCanvas.height !== height) overlayCanvas.height = height;
+    const width = Math.max(1, Math.floor(state.canvasWidth * dpr));
+    const height = Math.max(1, Math.floor(state.canvasHeight * dpr));
+    overlayCanvas = renderCanvas(overlayCanvas, surfaceKeys.overlay, width, height);
+    if (!overlayCanvas) return;
     const output = ctx;
-    ctx = overlayCanvas.getContext("2d");
+    const local = overlayCanvas.getContext("2d");
+    if (!local || local.isContextLost?.()) { sceneRasterBudget.remove(surfaceKeys.overlay); return; }
+    ctx = local;
     try {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, width, height);
@@ -434,7 +490,8 @@ export function createMapRenderer({
       ctx.restore();
     } finally { ctx = output; }
     ctx.save(); ctx.globalAlpha *= alpha;
-    ctx.drawImage(overlayCanvas, 0, 0, width, height, 0, 0, state.canvasWidth, state.canvasHeight);
+    if (renderSurface) renderSurface(ctx, overlayCanvas);
+    else ctx.drawImage(overlayCanvas, 0, 0, width, height, 0, 0, state.canvasWidth, state.canvasHeight);
     ctx.restore();
   }
 
@@ -456,7 +513,7 @@ export function createMapRenderer({
   }
 
   function drawMapOverview(map, scale) {
-    if (!map?.overviewCanvas || scale <= 0) return;
+    if (!map?.overviewCanvas?.width || !map.overviewCanvas.height || scale <= 0) return;
     if(map.overviewBudgetKey)sceneRasterBudget.touch(map.overviewBudgetKey);
     const halfWidth = state.canvasWidth / (2 * scale);
     const halfHeight = state.canvasHeight / (2 * scale);
@@ -566,7 +623,7 @@ export function createMapRenderer({
         width,
         height,
       );
-    else ctx.drawImage(decor.image, x, y, width, height);
+    else drawRasterImage(ctx,decor.image, x, y, width, height);
   }
 
 
@@ -672,10 +729,13 @@ export function createMapRenderer({
       state.mapLoadPromise = null;
       state.mapLoadPath = "";
       mapTransition = null;
+      for (const key of Object.values(surfaceKeys)) sceneRasterBudget.remove(key);
       if (transitionCanvas) transitionCanvas.width = transitionCanvas.height = 0;
       transitionCanvas = null;
       if (overlayCanvas) overlayCanvas.width = overlayCanvas.height = 0;
       overlayCanvas = null;
+      if (surfaceCanvas) surfaceCanvas.width = surfaceCanvas.height = 0;
+      surfaceCanvas = null;
     },
   };
 }
@@ -805,7 +865,7 @@ function buildMinimapTileMasks(
   );
   const sampleSize =
     Math.ceil(requestedSampleSize / subdivisions) * subdivisions;
-  const canvas = createMapRenderCanvas(sampleSize, sampleSize);
+  const canvas = createCanvasSurface(sampleSize, sampleSize, {factory:createMapRenderCanvas, software:true});
   const context = canvas?.getContext("2d", { willReadFrequently: true });
   if (!context) {
     for (const gid of tileImages.keys()) {
@@ -835,7 +895,7 @@ function buildMinimapTileMasks(
     } else if (imageReady(image)) {
       try {
         context.clearRect(0, 0, sampleSize, sampleSize);
-        context.drawImage(image, 0, 0, sampleSize, sampleSize);
+        drawRasterImage(context, image, 0, 0, sampleSize, sampleSize);
         const pixels = context.getImageData(0, 0, sampleSize, sampleSize).data;
         mask = 0;
         for (let cellY = 0; cellY < subdivisions; cellY += 1) {
@@ -858,6 +918,7 @@ function buildMinimapTileMasks(
     }
     masks.set(gid, mask);
   }
+  releaseCanvas(canvas);
   return masks;
 }
 

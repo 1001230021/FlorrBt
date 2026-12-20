@@ -15,9 +15,10 @@ const {
   createFrameParser,
   createFileSender,
   createServerPacketForwarder,
+  createBoundedSocketWriter,
+  maxBridgeBacklog,
   makeAcceptValue,
   makeProxyV1Header,
-  writeWsFrame,
   closePair,
 } = require("./web_bridge_lib.js");
 
@@ -60,7 +61,7 @@ function main() {
     if (!handleOAuthCallback(req, res)) sendFile(res, req.url || "/", req.headers);
   });
 
-  server.on("upgrade", (req, socket) => {
+  server.on("upgrade", (req, socket, head) => {
     if (req.url && !req.url.startsWith("/ws")) {
       socket.destroy();
       return;
@@ -85,41 +86,53 @@ function main() {
     );
 
     const tcp = net.createConnection({ host: gameHost, port: gamePort });
-    tcp.write(proxyHeader);
-    const forwardServerPackets = createServerPacketForwarder(socket, {
+    let parse;
+    let forwardServerPackets;
+    let tcpWriter;
+    const closeBridge = () => {
+      parse?.close();
+      forwardServerPackets?.close();
+      tcpWriter?.close();
+      closePair(socket, tcp);
+    };
+    tcpWriter = createBoundedSocketWriter(tcp, socket, {
+      getBufferedBytes: () => parse?.bufferedBytes || 0,
+      onOverflow: closeBridge,
+    });
+    tcpWriter.write(proxyHeader);
+    forwardServerPackets = createServerPacketForwarder(socket, {
       snapshotFlushMs,
       snapshotBacklogDropBytes,
-      onOverflow: () => closePair(socket, tcp),
+      source: tcp,
+      onOverflow: closeBridge,
     });
     tcp.on("data", (data) => forwardServerPackets.push(data));
-    tcp.on("close", () => {
-      forwardServerPackets.close();
-      closePair(socket, tcp);
-    });
+    tcp.on("close", closeBridge);
     tcp.on("error", (error) => {
-      forwardServerPackets.close();
-      writeWsFrame(socket, `TCP error: ${error.message}`, 0x1);
-      closePair(socket, tcp);
+      forwardServerPackets.writeControl(`TCP error: ${error.message}`, 0x1);
+      closeBridge();
     });
 
-    const parse = createFrameParser(
+    parse = createFrameParser(
       (payload) => {
-        if (!forwardServerPackets.selectProtocol(payload, tcp.writableLength || 0)) return;
-        if (!tcp.destroyed) tcp.write(payload);
+        if (!forwardServerPackets.selectProtocol(payload, tcp.writableLength || 0)) return false;
+        return tcpWriter.write(payload);
       },
-      () => closePair(socket, tcp),
-      (payload) => writeWsFrame(socket, payload, 0xa),
+      closeBridge,
+      (payload) => forwardServerPackets.writeControl(payload, 0xa),
+      {
+        maxFrameSize: maxBridgeBacklog - 14,
+        maxBufferSize: maxBridgeBacklog,
+        getBacklogBytes: () => tcp.writableLength || 0,
+      },
     );
 
     socket.on("data", parse);
-    socket.on("close", () => {
-      forwardServerPackets.close();
-      closePair(socket, tcp);
-    });
-    socket.on("error", () => {
-      forwardServerPackets.close();
-      closePair(socket, tcp);
-    });
+    socket.on("close", closeBridge);
+    socket.on("error", closeBridge);
+    // Node may have already read the first (possibly partial) WebSocket frame
+    // with the upgrade request. Feed it through the same bounded parser.
+    if (head?.length) parse(head);
   });
 
   server.on("error", (error) => {

@@ -3,6 +3,10 @@
 #include "../gamecontext.h"
 #include "../player.h"
 #include "petals/petal.h"
+#include "flower.h"
+#include "../systems/reward_service.h"
+#include "../systems/gameplay_events.h"
+#include "../../../Shared/petal_card_exp.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -89,6 +93,11 @@ void CDrop::OnTickMotion(float dt)
 void CDrop::OnTickActions(float dt)
 {
     if (IsMarkedForDes()) return;
+    if (HasPendingReward())
+    {
+        CompletePendingReward();
+        return;
+    }
 
     if (m_type == PetalType::None || GetRarity() == ERarity::Null || m_stack_num == 0)
     {
@@ -129,6 +138,7 @@ bool CDrop::IsOwnedBy(const CPlayer& player) const
 
 bool CDrop::CanBePickedUpBy(const CPlayer& player) const
 {
+    if (HasPendingReward()) return false;
     if (!player.IsAuthenticated() || player.GetAccountName().empty() ||
         IsMarkedForDes() || m_unable_picked_timer > 0.f || m_timer <= 0.f) return false;
     if (m_type == PetalType::None || GetRarity() == ERarity::Null || m_stack_num == 0) return false;
@@ -137,6 +147,8 @@ bool CDrop::CanBePickedUpBy(const CPlayer& player) const
 
 bool CDrop::PickUpTo(CPlayer& player)
 {
+    if (HasPendingReward())
+        return player.IsAuthenticated() && player.GetInventoryAccountName() == m_reward_account && CompletePendingReward();
     if (!CanBePickedUpBy(player)) return false;
 
     if (GetRarity() == ERarity::Unique && !player.HasIsolatedInventory())
@@ -149,8 +161,26 @@ bool CDrop::PickUpTo(CPlayer& player)
         return true;
     }
 
-    if (!player.ObtainPetalCard(static_cast<uint8_t>(m_type), static_cast<uint8_t>(GetRarity()), m_stack_num))
-        return false;
+    if (!player.HasIsolatedInventory())
+    {
+        std::uint64_t sequence = 0;
+        if (!CAccountDataStore::GetNextRewardSequence(player.GetInventoryAccountName(), sequence)) return false;
+        const SInventoryItem item{static_cast<uint8_t>(m_type), static_cast<uint8_t>(GetRarity()), m_stack_num};
+        const auto* flower = dynamic_cast<CPlayerFlower*>(player.GetEntity());
+        const auto per_card = flower && !flower->IsDead() ? GetPetalCardExpForRarity(GetRarity()) : 0;
+        const auto maximum = std::numeric_limits<std::int64_t>::max();
+        const std::int64_t experience = per_card > 0 && per_card > maximum / m_stack_num ? maximum : per_card * m_stack_num;
+        std::string reward_account = player.GetInventoryAccountName();
+        auto result = CRewardService::Grant(player, sequence, std::span(&item, 1), experience);
+        if (!result.accepted) return false;
+        m_reward_account.swap(reward_account);
+        m_reward_sequence = sequence;
+        m_reward_experience = experience;
+        m_reward_save_generation = result.receipt.save_generation;
+        CRewardService::ApplyProgress(player, result);
+        return CompletePendingReward();
+    }
+    if (!player.ObtainPetalCard(static_cast<uint8_t>(m_type), static_cast<uint8_t>(GetRarity()), m_stack_num)) return false;
     CGameContext* context = GameContext();
     if (!player.HasIsolatedInventory() && context && context->Events().ShouldReportRarity(GetRarity(), game_config::min_drop_report_rarity))
     {
@@ -163,15 +193,66 @@ bool CDrop::PickUpTo(CPlayer& player)
     return true;
 }
 
+bool CDrop::RestorePendingReward(std::string account, std::uint64_t sequence, std::int64_t experience)
+{
+    if (experience < 0 || (sequence == 0) != account.empty() || account.size() > 128 || account.starts_with("@sandbox:") ||
+        (sequence && (m_type == PetalType::None || GetRarity() == ERarity::Null || GetRarity() == ERarity::Unique || !m_stack_num))) return false;
+    m_reward_account = std::move(account);
+    m_reward_sequence = sequence;
+    m_reward_experience = experience;
+    // Runtime snapshots flush the account store before capture. Their fences
+    // are already durable and must not inherit a different store's counter.
+    m_reward_save_generation = 0;
+    return true;
+}
+
+bool CDrop::CompletePendingReward()
+{
+    if (!HasPendingReward() || IsMarkedForDes()) return false;
+    const SInventoryItem item{static_cast<uint8_t>(m_type), static_cast<uint8_t>(GetRarity()), m_stack_num};
+    const auto result = CAccountDataStore::GrantReward(m_reward_account, m_reward_sequence, std::span(&item, 1), m_reward_experience);
+    // An evicted sequence remains spent. Never issue another grant for this drop.
+    const bool expired = result.outcome == ERewardGrantOutcome::OutcomeExpired;
+    if (!expired && (!result.accepted || !CAccountDataStore::IsSaveCommitted(result.receipt.save_generation))) return false;
+    if (expired && !CAccountDataStore::IsSaveCommitted(m_reward_save_generation)) return false;
+    MarkForDestroy(EEntityRemovalReason::Consumed);
+    if (auto* context = GameContext())
+    {
+        SGameplaySubject recipient;
+        recipient.progress_scope = m_reward_account;
+        CAccountDataStore::GetCharacterId(m_reward_account, recipient.character_id);
+        for (const auto& player : context->Players())
+            if (player && player->IsAuthenticated() && player->GetInventoryAccountName() == m_reward_account)
+            {
+                if (const auto* entity = player->GetEntity()) recipient.entity = entity->GetHandle();
+                context->PlayerUpdates().QueueInventoryUpdate(*player);
+                context->PlayerUpdates().QueueOwnerStateUpdate(*player);
+                break;
+            }
+        if (!expired && GameWorld())
+        {
+            const auto grant_id = (recipient.character_id.empty() ? m_reward_account : recipient.character_id) + ":" + std::to_string(m_reward_sequence);
+            GameWorld()->GameplayEvents().Publish(SItemGranted{std::move(recipient), static_cast<uint8_t>(m_type),
+                static_cast<uint8_t>(GetRarity()), m_stack_num, grant_id, "drop"});
+        }
+        if (!expired && context->Events().ShouldReportRarity(GetRarity(), game_config::min_drop_report_rarity))
+            if (const auto* proto = FindPetalPrototype(m_type))
+                context->Events().ReportPetal("found", GetRarity(), proto->m_name, m_reward_account);
+    }
+    return true;
+}
+
 void CDrop::MergeNearbyDrops()
 {
+    if (HasPendingReward()) return;
     CGameWorld* world = GameWorld();
     if (!world || IsMarkedForDes() || m_timer <= 0.f || m_inertia_active || m_unable_picked_timer > 0.f ||
         game_config::default_drop_stack_range <= 0.f) return;
 
     world->GetSpatialGrid().ForEachInRange(Pos(), game_config::default_drop_stack_range, [this](CEntity* entity) {
+        if (!SharesPlane(*entity)) return;
         auto* other = dynamic_cast<CDrop*>(entity);
-        if (!other || other == this || other->IsMarkedForDes()) return;
+        if (!other || other == this || other->IsMarkedForDes() || other->HasPendingReward()) return;
         if (other->m_type != m_type || other->GetRarity() != GetRarity()) return;
         if (other->m_timer <= 0.f || other->m_inertia_active || other->m_unable_picked_timer > 0.f) return;
         if ((m_owner_id == drop_owner_all) != (other->m_owner_id == drop_owner_all)) return;

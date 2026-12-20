@@ -1,6 +1,7 @@
 import { sceneRasterBudget } from "./raster_budget.js";
 import { pixelCoverage, drawRasterImage } from "./map_raster_geometry.js";
 import { enqueuePreparation } from "./preparation_queue.js";
+import { createCanvasSurface } from "./canvas_memory.js";
 
 const gutter = 2;
 const chunkPixelLimit = 1024;
@@ -105,10 +106,16 @@ export function createMapChunkCache({ map, state, worldScale, worldToScreen,
     const { density } = job.profile;
     const width = Math.round((job.right - job.left) * density);
     const height = Math.round((job.bottom - job.top) * density);
-    const canvas = createCanvas(width + gutter * 2, height + gutter * 2);
+    const reservation = {};
+    let canvas = null;
+    const bytes = (width + gutter * 2) * (height + gutter * 2) * 4;
+    if (!budget.store(reservation, bytes, () => { if (canvas) canvas.width = canvas.height = 0; })) return null;
+    budget.touch(reservation);
+    canvas = createCanvasSurface(width + gutter * 2, height + gutter * 2, {factory:createCanvas});
+    if (!canvas) { budget.remove(reservation); return null; }
     const context = canvas.getContext("2d");
-    if (!context) return null;
-    const valid = () => !disposed && isActive() && job.revision === revision && (warming || wanted.has(job.key));
+    if (!context) { budget.remove(reservation); return null; }
+    const valid = () => canvas.width > 0 && !disposed && isActive() && job.revision === revision && (warming || wanted.has(job.key));
     const fail = () => { canvas.width = canvas.height = 0; return null; };
     let complete=false;
     try {
@@ -138,6 +145,7 @@ export function createMapChunkCache({ map, state, worldScale, worldToScreen,
           if (++tiles >= 32 || clock() - started >= sliceMs) {
             yield;
             if (!valid()) return fail();
+            budget.touch(reservation);
             started = clock(); tiles = 0;
           }
         }
@@ -145,13 +153,15 @@ export function createMapChunkCache({ map, state, worldScale, worldToScreen,
     }
     if (!valid()) return fail();
     complete=true;
-    return { ...job, canvas, pixelWidth: width, pixelHeight: height };
-    } finally { if(!complete)canvas.width=canvas.height=0; }
+    return { ...job, canvas, reservation, pixelWidth: width, pixelHeight: height };
+    } finally { if(!complete) budget.remove(reservation); }
   }
 
   function publish(entry) {
     if (!entry) return false;
-    if (!budget.store(entry, entry.canvas.width * entry.canvas.height * 4, () => {
+    // Transfer the live backing store without releasing it between reservation
+    // and publication. No allocation can slip between these synchronous steps.
+    if (!budget.transfer(entry.reservation, entry, () => {
       if (entries.get(entry.key) === entry) entries.delete(entry.key);
       queueDirty = true;
       entry.canvas.width = entry.canvas.height = 0;
@@ -187,7 +197,8 @@ export function createMapChunkCache({ map, state, worldScale, worldToScreen,
         if(directCanvas)directCanvas.width=directCanvas.height=0;
         directCanvas=null;
       }))return null;
-      directCanvas=createCanvas(width+gutter*2,height+gutter*2);
+      directCanvas=createCanvasSurface(width+gutter*2,height+gutter*2,{factory:createCanvas});
+      if (!directCanvas) { budget.remove(directBudgetKey); return null; }
     }
     budget.touch(directBudgetKey);
     if (directCanvas.width !== width + gutter * 2) directCanvas.width = width + gutter * 2;
@@ -200,11 +211,16 @@ export function createMapChunkCache({ map, state, worldScale, worldToScreen,
       context.fillStyle = map.backgroundColor || "#1ea761";
       context.fillRect(0, 0, directCanvas.width, directCanvas.height);
     }
+    paintJobTiles(context,job,density,gutter);
+    return { ...job, canvas: directCanvas, pixelWidth: width, pixelHeight: height };
+  }
+
+  function paintJobTiles(context,job,density,padding) {
     const tw = map.tileWidth, th = map.tileHeight;
-    const x0 = Math.floor((job.left - gutter / density) / tw);
-    const y0 = Math.floor((job.top - gutter / density) / th);
-    const x1 = Math.ceil((job.right + gutter / density) / tw);
-    const y1 = Math.ceil((job.bottom + gutter / density) / th);
+    const x0 = Math.floor((job.left - padding / density) / tw);
+    const y0 = Math.floor((job.top - padding / density) / th);
+    const x1 = Math.ceil((job.right + padding / density) / tw);
+    const y1 = Math.ceil((job.bottom + padding / density) / th);
     for (const layer of layers) {
       if (layer.visible === false || !layer.tiles?.length || !(layer.width > 0 && layer.height > 0)) continue;
       context.globalAlpha = layer.opacity ?? 1;
@@ -213,12 +229,11 @@ export function createMapChunkCache({ map, state, worldScale, worldToScreen,
           const sy = Math.max(0, Math.min(layer.height - 1, ty)), sx = Math.max(0, Math.min(layer.width - 1, tx));
           const raw = layer.tiles[sy * layer.width + sx] >>> 0, image = map.tileImages.get(raw & 0x1fffffff);
           if (!image?.complete || !image.naturalWidth || image.failed) continue;
-          drawTile(image, { x: (tx * tw - job.left) * density + gutter,
-            y: (ty * th - job.top) * density + gutter }, tw * density, th * density, raw, context);
+          drawTile(image, { x: (tx * tw - job.left) * density + padding,
+            y: (ty * th - job.top) * density + padding }, tw * density, th * density, raw, context);
         }
       }
     }
-    return { ...job, canvas: directCanvas, pixelWidth: width, pixelHeight: height };
   }
 
   function draw(ctx, now, prepare = true) {
@@ -226,11 +241,11 @@ export function createMapChunkCache({ map, state, worldScale, worldToScreen,
     budget.beginFrame(now);
     const visible = plan(now);
     let candidates = null;
-    const dpr = Math.max(0.75, state.dpr || 1);
+    const dpr = Math.max(0.1, state.dpr || 1);
     const contains = (entry, job) => entry.left <= job.left && entry.top <= job.top &&
       entry.right >= job.right && entry.bottom >= job.bottom;
     const drawEntry = entry => {
-      if (!entry) return;
+      if (!entry?.canvas?.width || !entry.canvas.height) return;
       budget.touch(entry);
       const from = worldToScreen({ x: entry.left, y: entry.top });
       const to = worldToScreen({ x: entry.right, y: entry.bottom });
@@ -264,7 +279,15 @@ export function createMapChunkCache({ map, state, worldScale, worldToScreen,
           !contains(entry, job) && (!parent || entry.profile.density > parent.profile.density));
         if (!parent && job.profile.span <= 4) {
           // 极高 DPI 可能超过预算；近景缺失块使用不超过 1028px 的临时画布，远景沿用旧档位等待异步完成。
-          drawEntry(buildDirect(job));
+          const direct=buildDirect(job);
+          if(direct)drawEntry(direct);
+          else {
+            // A failed scratch allocation can still paint nearby terrain from
+            // vector geometry, using the caller's existing tile clip.
+            ctx.save();ctx.translate(from.x,from.y);
+            paintJobTiles(ctx,job,worldScale(),0);
+            ctx.restore();
+          }
         }
         for (const child of children) drawEntry(child);
       }

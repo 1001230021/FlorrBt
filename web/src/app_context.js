@@ -17,6 +17,8 @@ export const dom = {
   wsUrlInput: document.getElementById("wsUrl"),
   accountInput: document.getElementById("account"),
   passwordInput: document.getElementById("password"),
+  invitationCodeRow: document.getElementById("invitationCodeRow"),
+  invitationCodeInput: document.getElementById("invitationCode"),
   emailBindingPanel: document.getElementById("emailBindingPanel"),
   emailInput: document.getElementById("email"),
   verificationCodeInput: document.getElementById("verificationCode"),
@@ -94,7 +96,7 @@ export const dom = {
   inventorySearch: document.getElementById("inventorySearch"),
 };
 
-dom.ctx = dom.canvas.getContext("2d");
+dom.ctx = dom.canvas.getContext("2d") || dom.canvas.getContext("2d", {willReadFrequently:true});
 
 export const ui = {
   panelManager: null,
@@ -237,6 +239,7 @@ export const state = {
   forgeMode: false,
   talentOpen: false,
   settingsOpen: false,
+  roomConfigOpen: false,
   talentPoints: 0,
   talents: [],
   craftSlots: Array.from({ length: 5 }, () => null),

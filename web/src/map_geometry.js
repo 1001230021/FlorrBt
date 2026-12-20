@@ -353,6 +353,8 @@ export function buildTileCollisionDefinition(tile, tileset = {}) {
   );
   const walls = [];
   for (const object of tile?.objectgroup?.objects || []) {
+    if (object.name === "surface" && !object.polyline &&
+        ["shallow_water", "water", "deep_water", "bridge", "sand"].includes(objectProperty(tile, "surface"))) continue;
     const wall = buildCollisionWallFromObject(object);
     if (wall) walls.push(wall);
   }

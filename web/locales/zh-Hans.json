@@ -5,7 +5,12 @@
     "name": "简体中文"
   },
   "ui": {
-    "loadingStages": { "map": "加载地图", "tiles": "加载附近地形", "scene": "准备画面", "ready": "准备完成" },
+    "loadingStages": {
+      "map": "加载地图",
+      "tiles": "加载附近地形",
+      "scene": "准备画面",
+      "ready": "准备完成"
+    },
     "slotCounter": {
       "live": "实时数值：{value}",
       "inactive": "副槽花瓣未激活，没有实时蓄能",
@@ -51,6 +56,8 @@
       "logout": "登出",
       "loggedOut": "已登出",
       "startGame": "开始游戏",
+      "ready": "进入游戏",
+      "map": "地图",
       "signedInAs": "当前账户",
       "close": "关闭账户面板",
       "socket": "连接地址",
@@ -58,6 +65,7 @@
       "password": "密码",
       "email": "邮箱",
       "code": "验证码",
+      "invitationCode": "邀请码（服务器开启时必填）",
       "sendCode": "发送验证码",
       "bindingNotice": "绑定并验证邮箱后即可完成登录。",
       "emailBindingTitle": "邮箱绑定",
@@ -92,6 +100,7 @@
       "talentsWithPointsTitle": "天赋 [X] - {count} TP",
       "craft": "合成",
       "craftTitle": "合成 [C]",
+      "phantomBandage": "幻影绷带锁定状态",
       "roomConfig": "房间设置",
       "roomConfigTitle": "房间设置",
       "settings": "设置",
@@ -161,7 +170,11 @@
       }
     },
     "settings": {
-      "tabs": { "game": "游戏", "graphics": "画面", "controls": "操作" },
+      "tabs": {
+        "game": "游戏",
+        "graphics": "画面",
+        "controls": "操作"
+      },
       "damageNumbers": "显示伤害数字",
       "screenShake": "屏幕震动",
       "liveIcons": "动态槽位图标",
@@ -227,7 +240,7 @@
       "close": "关闭天赋",
       "points": "{count} TP",
       "center": "回到中心",
-      "panHint": "拖动或滚轮旋转 · Ctrl+滚轮缩放 · 长按节点",
+      "panHint": "拖动或滚轮旋转 · 长按节点",
       "reset": "重置",
       "resetConfirm": "确认重置",
       "pending": "等待服务端确认…",
@@ -253,6 +266,9 @@
         "attackRange": "攻击范围",
         "reloadCut": "冷却缩减",
         "undead": "不死时间",
+        "lockDuration": "锁定时间",
+        "detachmentCost": "剥离度消耗",
+        "overloadMultiplier": "过载倍率",
         "summonHp": "召唤物生命",
         "summonDmg": "召唤物伤害",
         "linkedHp": "连接生命",
@@ -337,6 +353,8 @@
       "attack": "攻击",
       "defendLabel": "B",
       "defend": "防御",
+      "phaseLabel": "自动",
+      "phase": "幻影绷带在装备时自动触发",
       "swapLabel": "X",
       "swap": "交换整排主槽与副槽花瓣",
       "menu": "菜单",
@@ -350,8 +368,6 @@
       "send": "发送",
       "slotActions": "花瓣槽操作",
       "slotSwap": "主副槽换位",
-      "zoomIn": "放大天赋树",
-      "zoomOut": "缩小天赋树",
       "close": "关闭",
       "viewMore": "视野 ＋",
       "viewLess": "视野 －",
@@ -360,7 +376,28 @@
     },
     "codex": {
       "title": "生物图鉴",
-      "close": "关闭生物图鉴"
+      "close": "关闭生物图鉴",
+      "expensiveExcluded": "扩展生物的击杀不会解锁图鉴，也不计入普通品质的击杀数。"
+    },
+    "dev": {
+      "rarity": "品质／修饰标记",
+      "applySelection": "应用到选中实体"
+    },
+    "pallid": {
+      "detachment": "剥离度",
+      "detachmentPercent": "剥离度百分比",
+      "materialPlane": "物质位面",
+      "pallidPlane": "苍白位面",
+      "locked": "剥离度已锁定 · 剩余 {seconds} 秒",
+      "lockAction": "装备幻影绷带后立刻锁定剥离度",
+      "reloading": "幻影绷带锁定等待结算",
+      "settling": "幻影绷带锁定正在结算",
+      "actionStatus": "{action} · 剥离度 {detachment}%",
+      "petals": {
+        "phantomBandage": "装备时锁定剥离度并暂存期间的增减量。结束后结算并卸回背包，超过上限或低于下限时释放多条信息链。",
+        "phantomFang": "将生成时消耗的剥离度转移给敌人，目标每高一个数值等级，转移量减半。未转出的部分返还，非接触销毁时双倍返还生成消耗。",
+        "phantomGlass": "伤害乘以 max(自身剥离度−目标剥离度, 0)，受到伤害时也按自身与攻击者的剥离度差缩放。无命中冷却。"
+      }
     }
   },
   "status": {
@@ -382,6 +419,7 @@
     "menuInventoryLoading": "正在加载背包…",
     "accountEmpty": "账号不能为空",
     "passwordEmpty": "密码不能为空",
+    "invitationCodeInvalid": "邀请码必须为 6 位英文字母或数字",
     "emailEmpty": "邮箱不能为空",
     "verificationCodeEmpty": "验证码不能为空",
     "bindingSessionExpired": "邮箱绑定会话已失效，请重新登录",
@@ -397,7 +435,44 @@
     "authenticated": "验证成功",
     "authFailed": "验证失败",
     "renderScaleLowered": "为保持帧率，渲染分辨率已自动降至 {scale}x",
-    "renderScaleRaised": "渲染分辨率已自动回升至 {scale}x"
+    "renderScaleRaised": "渲染分辨率已自动回升至 {scale}x",
+    "authMessages": {
+      "loggedIn": "登录成功。",
+      "registered": "账号注册成功。",
+      "reconnected": "重连成功。",
+      "loggedOut": "已退出登录。",
+      "accountOnline": "该账号已在其他位置登录。",
+      "registrationSaving": "注册信息仍在保存中，请稍后再尝试登录。",
+      "authFailed": "登录失败，请检查账号信息后重试。",
+      "invitationUnavailable": "邀请码无效或已被使用。请检查邀请码，或向服主获取新的邀请码。",
+      "accountEmpty": "请输入账号。",
+      "passwordEmpty": "请输入密码。",
+      "accountExists": "该账号已被注册。",
+      "accountMissing": "该账号不存在。",
+      "incorrectPassword": "密码错误。",
+      "passwordRequired": "请输入密码以登录。",
+      "recoveryExpired": "保存的登录凭据已过期或被撤销，请输入密码。",
+      "loginRateLimited": "登录尝试过于频繁，请稍后重试。",
+      "registrationRateLimited": "注册尝试过于频繁，请稍后重试。",
+      "authPending": "账号请求正在处理中，请稍候。",
+      "authBusy": "登录服务繁忙，请稍后重试。",
+      "registrationInvalid": "注册失败，请检查账号信息和邀请码。",
+      "emailInvalid": "请输入有效的邮箱地址。",
+      "emailInUse": "该邮箱地址已被使用。",
+      "emailDisabled": "此服务器未启用邮箱绑定。",
+      "emailUnavailable": "邮箱验证服务暂不可用，请稍后重试。",
+      "emailBindingRequired": "请绑定并验证邮箱，以完成登录。",
+      "emailVerificationRequired": "请验证已绑定的邮箱，以完成登录。",
+      "bindingSessionExpired": "请重新登录后再绑定邮箱。",
+      "codeSending": "正在发送验证码…",
+      "codeSent": "验证码已发送，请检查收件箱。",
+      "codeFailed": "邮箱验证失败，请检查验证码后重试。",
+      "emailBound": "邮箱绑定成功。",
+      "enteredGame": "已进入游戏。",
+      "codeRequired": "请先获取验证码。",
+      "codeExpired": "验证码已过期，请重新获取。",
+      "codeIncorrect": "验证码错误，请检查后重试。"
+    }
   },
   "commands": {
     "language": {
@@ -520,7 +595,7 @@
       "eternal": "永恒",
       "unique": "唯一",
       "primordial": "原初",
-      "exotic": "何异位"
+      "expensive": "扩展"
     },
     "petals": {
       "none": "无",
@@ -550,6 +625,9 @@
       "blood_sacrifice": "血祭",
       "corruption": "腐化",
       "bandage": "绷带",
+      "phantom_bandage": "幻影绷带",
+      "phantom_fang": "幻影尖牙",
+      "phantom_glass": "幻影玻璃",
       "heavy": "重",
       "faster": "更快",
       "yggdrasil": "世界树",
@@ -652,8 +730,12 @@
       "bubble": "泡泡",
       "crab": "螃蟹",
       "jellyfish": "水母",
-      "magic_firefly": "魔法萤火虫"
-      ,"firefly_larva": "萤火虫幼虫"
+      "magic_firefly": "魔法萤火虫",
+      "firefly_larva": "萤火虫幼虫"
+    },
+    "expensive": {
+      "modifier": "修饰标记",
+      "description": "扩展是解锁品质限制技能的修饰标记。属性数值仍按实体的实际品质计算（默认为普通）。"
     }
   },
   "talents": {
@@ -791,7 +873,9 @@
       "firefly": "受击后会追击攻击者。低于超级时，闪电反击只响应生物的直接攻击，玩家花朵和花瓣除外；超级起可反击其他攻击来源，更高稀有度还会主动放电。永恒、唯一和原初个体在战斗中可召唤生物。",
       "magic_firefly": "使用魔法连锁闪电，反击和主动放电条件与普通萤火虫相同。永恒、唯一和原初个体在战斗中可召唤同稀有度的魔法萤火虫。",
       "firefly_larva": "由头部带领多个体节行动，会咬住敌人并持续施加毒素。头部和体节也能为经过的魔法闪电提供增伤。"
-    }
+    },
+    "nazarGuard": "守护时长：{seconds} 秒。超级：0.5 秒；永恒／唯一：1 秒；原初：3 秒。究极及以下和扩展无法触发。",
+    "tombRemnant": "死亡后留下装饰性墓碑，墓碑无碰撞。"
   },
   "maps": {
     "garden": "花园",
@@ -800,6 +884,8 @@
     "training_grounds": "训练场",
     "waiting_room": "等待室",
     "garden_walltest": "花园（墙体测试）",
-    "test": "测试"
+    "test": "测试",
+    "pallid_trial": "苍白试炼",
+    "ctf_verge": "夺旗边境"
   }
 }

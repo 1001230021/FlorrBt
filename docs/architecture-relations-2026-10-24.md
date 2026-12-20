@@ -201,7 +201,7 @@ flowchart TB
     Board -.->|"借用 CGameWorld 指针"| W
 ```
 
-主要定义：[ant_kingdom_controller.h](../src/Server/Game/gamecontrollers/ant_kingdom_controller.h)、[eou_team.h](../src/Server/Game/gamecontrollers/eou_team.h)、[eou_mob.h](../src/Server/Game/entities/eou_mob.h)、[wall_board.h](../src/Server/Game/wall_board.h)。
+主要定义：[ant_kingdom_controller.h](../src/Server/Game/controllers/ant_kingdom/ant_kingdom_controller.h)、[eou_team.h](../src/Server/Game/controllers/ant_kingdom/eou_team.h)、[eou_mob.h](../src/Server/Game/controllers/ant_kingdom/entities/eou_mob.h)、[wall_board.h](../src/Server/Game/wall_board.h)。
 
 ## 5. 迁移与场景初始化的帧边界
 

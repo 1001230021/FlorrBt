@@ -9,6 +9,7 @@
 #include "entities/flower.h"
 #include "entities/petals/petal.h"
 #include "entities/projectile.h"
+#include "systems/character_service.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -145,6 +146,7 @@ SPlayerTransitionResult CWorldTransfer::MovePrepared(CPlayer& player, CGameWorld
     if (source.IsTicking() || destination.IsTicking() || source.IsCombatEventActive() || destination.IsCombatEventActive())
         return Reject("迁移必须在世界模拟屏障提交");
 
+    const auto character_before = CCharacterService::CaptureLocation(player);
     CTransitionGuard guard(player.m_transition_active, source.m_transition_active, destination.m_transition_active);
     struct SRecord
     {
@@ -259,6 +261,7 @@ SPlayerTransitionResult CWorldTransfer::MovePrepared(CPlayer& player, CGameWorld
                 if (auto* mob = dynamic_cast<CMobBase*>(source.ResolveEntity(record.before)))
                     mob->SynchronizeEnvironment();
             CEntity* current = player.GetEntity();
+            CCharacterService::SaveLocation(player);
             return {true, current ? current->GetHandle() : SEntityHandle{}, {}};
         }
 
@@ -350,6 +353,7 @@ SPlayerTransitionResult CWorldTransfer::MovePrepared(CPlayer& player, CGameWorld
 
     try
     {
+    for (const auto& record : records) source.Interactions().UnregisterProvider(record.before);
     // 使用源世界的完整旧句柄清理外部关系。
     for (const auto& record : records)
     {
@@ -404,7 +408,13 @@ SPlayerTransitionResult CWorldTransfer::MovePrepared(CPlayer& player, CGameWorld
         if (&source == &destination) context->Scenes().NotifyPlayerStateChanged(player);
         else context->Scenes().NotifyPlayerWorldChanged(player);
     }
+    if (!CCharacterService::SaveLocation(player) && character_before)
+        CCharacterService::SaveLocation(player, *character_before);
     CEntity* current = player.GetEntity();
+    if (&source != &destination && current && current->GameWorld() == &destination &&
+        !current->IsDead() && !current->IsMarkedForDes())
+        destination.GameplayEvents().Publish(SAreaEntered{CaptureGameplaySubject(destination, current->GetHandle()),
+            {source.GetId(), source.GetInstanceGeneration()}, "transfer"});
     return {true, current ? current->GetHandle() : SEntityHandle{}, {}};
     }
     catch (const std::exception& exception)
@@ -455,6 +465,7 @@ SPlayerTransitionResult CWorldTransfer::Possess(CPlayer& player, CGameWorld& des
                 (other->GetEntity() == target || ShareMultiSegmentAssembly(other->GetEntity(), target)))
                 return Reject("Control target is occupied");
     if (previous == target) return {true, target_ref, {}};
+    const auto character_before = CCharacterService::CaptureLocation(player);
     bool absent_source = false;
     CTransitionGuard guard(player.m_transition_active, source ? source->m_transition_active : absent_source,
                            destination.m_transition_active);
@@ -511,7 +522,12 @@ SPlayerTransitionResult CWorldTransfer::Possess(CPlayer& player, CGameWorld& des
         if (source == &destination) context->Scenes().NotifyPlayerStateChanged(player);
         else context->Scenes().NotifyPlayerWorldChanged(player);
     }
+    if (character_before) CCharacterService::SaveLocation(player, *character_before);
     CEntity* current = player.GetEntity();
+    if (source != &destination && current && current->GameWorld() == &destination &&
+        !current->IsDead() && !current->IsMarkedForDes())
+        destination.GameplayEvents().Publish(SAreaEntered{CaptureGameplaySubject(destination, current->GetHandle()),
+            source ? SWorldHandle{source->GetId(), source->GetInstanceGeneration()} : SWorldHandle{}, "possession"});
     return {true, current ? current->GetHandle() : SEntityHandle{}, {}};
     }
     catch (const std::exception& exception)

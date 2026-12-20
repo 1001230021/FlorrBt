@@ -9,7 +9,7 @@
 ## 最新覆盖规则
 
 - SA 指 Soldier Ant，Roach max_velocity=SA×2.5，acceleration=SA×0.75。
-- Chip、Dice、Domino 使用程序绘制。Chip 按用户截图 Common白蓝、Unusual红白、Rare蓝白、Epic绿白、Legendary黑白、Mythic紫白、Ultra黄白、Super灰白、Eternal橙白、Unique橙白、Primordial棕白，Exotic沿既有回退规则；luck对Chip闪避最多95%。
+- Chip、Dice、Domino 使用程序绘制。Chip 按用户截图 Common白蓝、Unusual红白、Rare蓝白、Epic绿白、Legendary黑白、Mythic紫白、Ultra黄白、Super灰白、Eternal橙白、Unique橙白、Primordial棕白，Expensive沿既有回退规则；luck对Chip闪避最多95%。
 - Domino 两端各1–6，伤害=两端乘积×品质倍率（Common最大36），耐久不随点数改变。
 - Dice每1秒决定一次随机伤害结果；35倍结果显示6点，否则随机点数。显示与伤害同一个服务端结果。
 - Card牌面变化暂缓。

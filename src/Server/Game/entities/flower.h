@@ -1,7 +1,7 @@
 #pragma once
-#include "../../../Shared/game_config.h"
+#include "../../../Shared/config/values.h"
 #include "../../../Shared/math_types.h"
-#include "../../../Shared/shared.h"
+#include "../../../Shared/gameplay_types.h"
 #include "../gamecontroller.h"
 #include "mob.h"
 #include "petals/petal_slot.h"
@@ -67,6 +67,7 @@ class CFlower : public CAttackableMob<SFlowerStats>
     CPetal* GetMoonPetal() const;
     int GetYinYangCount() const { return m_yinyang_layout_count; }
     float GetPetalRotationAngle() const;
+    float GetPetalRotationVelocity() const;
     float GetPetalLayerDistance() const;
     int GetYinYangColumnCount() const;
     int GetPetalColumnIndex(const CPetal* petal) const;
@@ -87,6 +88,9 @@ class CFlower : public CAttackableMob<SFlowerStats>
     bool UnequipPetal(int slot_index);
     void ForceUnequipPetal(int slot_index);
     bool CanUnequipPetal(int slot_index) const;
+    bool TryActivatePhantomBandage(int slot_index);
+    bool RebindPhantomBandageLockSource();
+    void ResolveExpiredPhantomBandage(bool flower_dying = false);
     void ApplyExclusivity(EPetalType type);
     void InstallPreparedLoadout(std::vector<std::optional<CPetalSlot>> prepared);
     void InstallPreparedProgress(std::vector<CPetalSlot> prepared, int capacity);
@@ -204,7 +208,7 @@ class CPlayerFlower : public CFlower
     bool CanCollide() const override { return !m_is_dead && CFlower::CanCollide(); }
     float WallCollisionRadius() const override { return std::max(0.f, Radius()); }
     bool CollidesWithWalls() const override;
-    void EnterDeathState();
+    void EnterDeathState(bool detached = false);
     void PrepareRespawnDestroy(EEntityRemovalReason reason = EEntityRemovalReason::Replaced);
     bool ReviveFromYggdrasil(float health_fraction);
     void TakeExp(std::int64_t exp);

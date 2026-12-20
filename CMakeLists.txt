@@ -1,11 +1,11 @@
-﻿cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.24)
 # 启用语言前固定动态 CRT，避免 libtmj 的自定义编译参数回落到不兼容的 /MT。
 if(POLICY CMP0091)
     cmake_policy(SET CMP0091 NEW)
     # 旧子项目重设最低版本时也须沿用同一 CRT 策略。
     set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
 endif()
-project(FlorrBt VERSION 1.1.5)
+project(FlorrBt VERSION 1.2.5)
 include(cmake/MsvcIncludePrefix.cmake)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -46,6 +46,14 @@ list(REMOVE_ITEM SERVER_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/Server/commands
 add_library(${PROJECT_NAME}_ServerCore STATIC ${SERVER_SOURCES} ${SHARED_SOURCES})
 target_include_directories(${PROJECT_NAME}_ServerCore PUBLIC src)
 target_link_libraries(${PROJECT_NAME}_ServerCore PUBLIC SFML::Graphics SFML::Network SFML::System tmj argon2 CURL::libcurl)
+option(FLORRBT_SERVER_PCH "Precompile stable standard headers for ServerCore" OFF)
+if(FLORRBT_SERVER_PCH)
+    target_precompile_headers(${PROJECT_NAME}_ServerCore PRIVATE
+        <algorithm> <array> <chrono> <cmath> <cstdint> <functional> <limits>
+        <memory> <optional> <sstream> <string> <string_view> <unordered_map>
+        <unordered_set> <utility> <vector>)
+endif()
+
 add_executable(${PROJECT_NAME}_Server src/Server/main.cpp)
 target_link_libraries(${PROJECT_NAME}_Server PRIVATE ${PROJECT_NAME}_ServerCore)
 # 静态命令注册没有供外部引用的符号，必须直接链接，不能依赖静态库按需抽取。
@@ -132,49 +140,10 @@ if(WIN32)
     target_compile_definitions(${PROJECT_NAME}_ServerCore PUBLIC NOMINMAX)
 endif()
 
+enable_testing()
 add_subdirectory(tests)
 
 option(FLORRBT_BUILD_RUNTIME_TESTS "Build headless server lifecycle/snapshot regressions" OFF)
 if(FLORRBT_BUILD_RUNTIME_TESTS)
-    # Persistence regressions need neither a running server nor the world/
-    # renderer libraries. Keep their disk fixtures isolated under artifacts.
-    add_executable(FlorrBt_AccountTests tests/test_main.cpp tests/test_account_transactions.cpp
-        src/Server/Persistence/account_store.cpp src/Server/Persistence/mysql_account_backend.cpp
-        src/Server/Persistence/economy_codec.cpp src/Server/Persistence/account_identity_codec.cpp src/Engine/json_value.cpp)
-    target_include_directories(FlorrBt_AccountTests PRIVATE src tests)
-    target_link_libraries(FlorrBt_AccountTests PRIVATE argon2)
-    if(WIN32)
-        target_compile_definitions(FlorrBt_AccountTests PRIVATE NOMINMAX)
-    endif()
-    enable_testing()
-    add_test(NAME account_transactions COMMAND FlorrBt_AccountTests)
-    set_tests_properties(account_transactions PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-    add_executable(FlorrBt_RuntimeTests tests/test_main.cpp tests/test_runtime_repairs.cpp
-        tests/test_expansion_petals_server.cpp tests/test_expansion_mobs_runtime.cpp tests/test_expansion_rewards.cpp
-        tests/test_room_config.cpp)
-    target_include_directories(FlorrBt_RuntimeTests PRIVATE src tests)
-    target_link_libraries(FlorrBt_RuntimeTests PRIVATE ${PROJECT_NAME}_ServerCore)
-    target_sources(FlorrBt_RuntimeTests PRIVATE src/Server/commands.cpp)
-    if(WIN32)
-        target_compile_definitions(FlorrBt_RuntimeTests PRIVATE NOMINMAX)
-    endif()
-    enable_testing()
-    add_test(NAME runtime_repairs COMMAND FlorrBt_RuntimeTests)
-    set_tests_properties(runtime_repairs PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-    if(WIN32)
-        set_tests_properties(runtime_repairs PROPERTIES ENVIRONMENT_MODIFICATION
-            "PATH=path_list_prepend:$<TARGET_FILE_DIR:SFML::Graphics>;PATH=path_list_prepend:$<TARGET_FILE_DIR:tmj>;PATH=path_list_prepend:$<TARGET_FILE_DIR:CURL::libcurl>")
-    endif()
-    add_executable(FlorrBt_TransportTests tests/test_main.cpp tests/test_remote_transport.cpp
-        src/Server/Transport/remote_transport.cpp src/Server/Transport/report_review.cpp
-        src/Server/Auth/email_verification_service.cpp src/Engine/json_value.cpp)
-    target_include_directories(FlorrBt_TransportTests PRIVATE src tests)
-    target_link_libraries(FlorrBt_TransportTests PRIVATE CURL::libcurl SFML::Network SFML::System)
-    add_test(NAME remote_transport COMMAND FlorrBt_TransportTests)
-    set_tests_properties(remote_transport PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-    if(WIN32)
-        target_compile_definitions(FlorrBt_TransportTests PRIVATE NOMINMAX)
-        set_tests_properties(remote_transport PROPERTIES ENVIRONMENT_MODIFICATION
-            "PATH=path_list_prepend:$<TARGET_FILE_DIR:SFML::System>;PATH=path_list_prepend:$<TARGET_FILE_DIR:CURL::libcurl>")
-    endif()
+    include(tests/RuntimeTests.cmake)
 endif()

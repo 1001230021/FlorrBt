@@ -1378,6 +1378,12 @@ function backlogCapacity() {
       input.setSelectionRange(input.value.length, input.value.length);
     },
     isOpen: () => open,
+    back() {
+      if (!searching) return false;
+      setSearching(false);
+      input.focus({ preventScroll: true });
+      return true;
+    },
     setOpen,
     submit,
     toggle() {

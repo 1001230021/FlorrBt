@@ -1,11 +1,14 @@
 import { UI_FONT_FAMILY } from "./ui_typography.js";
 import { dom, state } from "./app_context.js";
+import { sceneRasterBudget } from './raster_budget.js';
+import { renderProfile } from './render_profile.js';
+import { createCanvasSurface, releaseCanvas, onCanvasMemoryPressure } from './canvas_memory.js';
 
 // 文字按内容/样式及量化像素尺寸缓存，减少逐实体字形栅格化。
 // 字体尚未加载时直接绘制，避免缓存回退字体。
 const outlinedTextCache = new Map();
 let outlinedTextCacheBytes = 0;
-const outlinedTextCacheMaxBytes = 48 * 1024 * 1024;
+const outlinedTextCacheMaxBytes = (renderProfile.mobile ? 4 : 48) * 1024 * 1024;
 const outlinedTextSizeLogRatio = Math.log(1.12);
 
 function outlinedTextRaster(text, font, fill, stroke, lineWidthRatio, baseline) {
@@ -22,16 +25,19 @@ function outlinedTextRaster(text, font, fill, stroke, lineWidthRatio, baseline) 
   let entry = outlinedTextCache.get(key);
   if (entry) {
     entry.lastUsed = performance.now();
+    sceneRasterBudget.touch(entry.canvas);
     return entry;
   }
 
   const rasterFont = `${font.slice(0, sizeMatch.index)}${rasterSize.toFixed(2)}px${font.slice(sizeMatch.index + sizeMatch[1].length + 2)}`;
   const lineWidth = lineWidthRatio * rasterSize;
-  const measure = document.createElement("canvas").getContext("2d");
+  const measuringCanvas = createCanvasSurface(1,1,{software:true});
+  const measure = measuringCanvas?.getContext("2d");
   if (!measure) return null;
   measure.font = rasterFont;
   measure.textBaseline = baseline;
   const metrics = measure.measureText(text);
+  releaseCanvas(measuringCanvas);
   const ascent = metrics.actualBoundingBoxAscent;
   const descent = metrics.actualBoundingBoxDescent;
   const bearing = metrics.actualBoundingBoxLeft;
@@ -40,9 +46,10 @@ function outlinedTextRaster(text, font, fill, stroke, lineWidthRatio, baseline) 
   const width = Math.ceil(Math.max(1, bearing + metrics.actualBoundingBoxRight) + pad * 2);
   const height = Math.ceil(Math.max(1, ascent + descent) + pad * 2);
 
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
+  if (width * height * 4 > outlinedTextCacheMaxBytes) return null;
+  if (!sceneRasterBudget.makeRoom(width * height * 4)) return null;
+  const canvas = createCanvasSurface(width,height,{software:true});
+  if (!canvas) return null;
   const context = canvas.getContext("2d");
   if (!context) return null;
   context.font = rasterFont;
@@ -66,29 +73,38 @@ function outlinedTextRaster(text, font, fill, stroke, lineWidthRatio, baseline) 
     bytes: width * height * 4,
     lastUsed: performance.now(),
   };
+  if (!sceneRasterBudget.store(canvas,entry.bytes,()=>{
+    if(outlinedTextCache.get(key)===entry) {
+      outlinedTextCache.delete(key);outlinedTextCacheBytes-=entry.bytes;
+    }
+    releaseCanvas(canvas);
+  })) {releaseCanvas(canvas);return null;}
+  sceneRasterBudget.touch(canvas);
   outlinedTextCache.set(key, entry);
   outlinedTextCacheBytes += entry.bytes;
   if (outlinedTextCacheBytes > outlinedTextCacheMaxBytes)
-    evictOutlinedTextRasters();
+    evictOutlinedTextRasters(entry);
   return entry;
 }
 
-function evictOutlinedTextRasters() {
+function evictOutlinedTextRasters(protectedEntry) {
   const entries = Array.from(outlinedTextCache.entries()).sort(
     (a, b) => a[1].lastUsed - b[1].lastUsed,
   );
   for (const [key, entry] of entries) {
     if (outlinedTextCacheBytes <= outlinedTextCacheMaxBytes * 0.75) break;
-    outlinedTextCache.delete(key);
-    outlinedTextCacheBytes -= entry.bytes;
+    if (entry === protectedEntry) continue;
+    sceneRasterBudget.remove(entry.canvas);
   }
 }
 
 function clearTextRasters() {
+  for (const entry of outlinedTextCache.values()) sceneRasterBudget.remove(entry.canvas);
   outlinedTextCache.clear();
   outlinedTextCacheBytes = 0;
 }
 document.fonts?.addEventListener('loadingdone', clearTextRasters);
+onCanvasMemoryPressure(clearTextRasters);
 
 export function drawOutlinedText(
   text,

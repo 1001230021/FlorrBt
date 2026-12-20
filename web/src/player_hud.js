@@ -14,6 +14,8 @@ export function createPlayerHud({ state, getContext, getGameUiLayout, getPlayerL
       shield: clamp(Number(target?.shield) || 0, 0, 1),
       experience: clamp(Number(target?.experience) || 0, 0, 1),
       mana: clamp(Number(target?.mana) || 0, 0, 1),
+      detachment: clamp(Number(target?.detachment) || 0, 0, 1),
+      deferredDelta: Number.isFinite(target?.deferredDelta) ? target.deferredDelta : 0,
     };
     let motion = hudValueMotions.get(key);
     if (!motion || motion.identity !== identity) {
@@ -36,6 +38,8 @@ export function createPlayerHud({ state, getContext, getGameUiLayout, getPlayerL
       factor,
     );
     motion.mana = approachMotion(motion.mana, normalized.mana, factor);
+    motion.detachment = approachMotion(motion.detachment, normalized.detachment, factor);
+    motion.deferredDelta = approachMotion(motion.deferredDelta, normalized.deferredDelta, factor);
     return motion;
   }
 

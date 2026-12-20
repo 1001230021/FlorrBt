@@ -6,7 +6,7 @@ const bytes=[];const u8=x=>bytes.push(x&255),u16=x=>{u8(x);u8(x>>>8);},u32=x=>{u
 const f32=x=>{const a=new Uint8Array(4);new DataView(a.buffer).setFloat32(0,x,true);bytes.push(...a);};
 u8(ServerType.Snapshot);u32(1);u32(FULL_SNAPSHOT_BASE_ID);u32(1);u32(0);u32(1);u32(32000);u16(1);u16(0);
 u8(5);u32(1);u32(1);u32(0);u8(6);u8(1);u32(0);u32(0);u16(100);u8(255);u8(0);u16(8);u16(0);u8(1);
-f32(50);f32(100);u8(0);u8(1);u8(PETAL_IDS.sponge);u8(10);u8(4);u8(1);u8(0);u8(255);f32(3e10);
+f32(50);f32(100);u8(0);u8(1);u8(PETAL_IDS.sponge);u8(10);u8(4);u8(1);u8(0);u8(255);f32(3e10);u16(0);u16(0);u16(0);u16(0);u16(0);u16(0);u8(0);u16(0);u16(0);u16(0);u16(0);u16(0);
 u8(0);u8(0);u8(0);u8(6);u16(1);u16(0);u16(0);u16(0);f32(3e10);
 for(let i=0;i<6;++i)u8(i);
 const parsed=parseServerMessage(Uint8Array.from(bytes));

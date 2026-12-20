@@ -1,6 +1,7 @@
 #include "mysql_account_backend.h"
 #include "economy_codec.h"
 #include "account_identity_codec.h"
+#include "character_state_codec.h"
 #include "../../Engine/json_value.h"
 
 #include "../../Shared/game_config.h"
@@ -32,6 +33,7 @@ constexpr int kContainerSecondarySlots = 2;
 // 缓存最后成功发布的状态；加载与保存顺序执行，额外由互斥锁保护。
 std::mutex g_publish_state_mutex;
 std::map<std::string, SPlayerAccount> g_published_accounts;
+std::set<std::string> g_published_invitations;
 bool g_publish_state_seeded = false;
 
 bool IsSandboxAccount(const std::string& name) { return name.rfind("@sandbox:", 0) == 0; }
@@ -276,6 +278,13 @@ bool EnsureSchema(CMysqlConnection& connection, std::string* error)
         "  ON DELETE CASCADE ON UPDATE CASCADE"
         ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin",
 
+        "CREATE TABLE IF NOT EXISTS account_character_state ("
+        " account_name VARCHAR(64) NOT NULL PRIMARY KEY, character_id CHAR(32) NOT NULL UNIQUE,"
+        " state_json MEDIUMTEXT NOT NULL, reward_json MEDIUMTEXT NOT NULL,"
+        " CONSTRAINT fk_account_character FOREIGN KEY (account_name) REFERENCES accounts(name)"
+        "  ON DELETE CASCADE ON UPDATE CASCADE"
+        ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin",
+
         "CREATE TABLE IF NOT EXISTS account_items ("
         " account_name VARCHAR(64) NOT NULL,"
         " container TINYINT NOT NULL,"
@@ -313,6 +322,10 @@ bool EnsureSchema(CMysqlConnection& connection, std::string* error)
         " meta_key VARCHAR(64) NOT NULL PRIMARY KEY,"
         " meta_value VARCHAR(255) NOT NULL"
         ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin",
+
+        "CREATE TABLE IF NOT EXISTS registration_invitations ("
+        " code CHAR(6) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY"
+        ") ENGINE=InnoDB",
     };
     for (const char* statement : kStatements)
         if (!Query(connection, statement, error)) return false;
@@ -438,12 +451,13 @@ bool Initialize(std::string* error)
 }
 
 bool LoadAll(std::vector<SPlayerAccount>& accounts, std::uint64_t& generation, std::string* error,
-             bool* unique_ledger_initialized)
+             bool* unique_ledger_initialized, std::vector<std::string>* invitations)
 {
     if (error) error->clear();
     accounts.clear();
     generation = 0;
     if (unique_ledger_initialized) *unique_ledger_initialized = false;
+    if (invitations) invitations->clear();
 
     CMysqlConnection connection;
     if (!connection.Open(error)) return false;
@@ -554,6 +568,19 @@ bool LoadAll(std::vector<SPlayerAccount>& accounts, std::uint64_t& generation, s
                 invalid_economy_state = true;
         });
     if (!ok || invalid_economy_state) return false;
+    bool invalid_character = false;
+    ok = QueryRows(connection, "SELECT account_name, character_id, state_json, reward_json FROM account_character_state", error,
+        [&](MYSQL_ROW row, unsigned long* lengths) {
+            const auto account = index_by_name.find(FieldOrEmpty(row, lengths, 0));
+            const auto state = CJsonValue::Parse(FieldOrEmpty(row, lengths, 2), error);
+            const auto rewards = CJsonValue::Parse(FieldOrEmpty(row, lengths, 3), error);
+            if (account == index_by_name.end() || !state || !rewards) { invalid_character = true; return; }
+            auto& loaded = accounts[account->second];
+            if (!ReadCharacterState(&*state, loaded.character, error) ||
+                !ReadCharacterRewards(&*rewards, loaded.server_rewards, error) ||
+                loaded.character.character_id != FieldOrEmpty(row, lengths, 1)) invalid_character = true;
+        });
+    if (!ok || invalid_character) { if (error && error->empty()) *error = "Invalid MySQL character state"; return false; }
 
     bool invalid_unique_row = false;
     ok = QueryRows(connection,
@@ -593,26 +620,49 @@ bool LoadAll(std::vector<SPlayerAccount>& accounts, std::uint64_t& generation, s
                    });
     if (!ok) return false;
 
+    std::set<std::string> loaded_invitations;
+    bool invalid_invitation = false;
+    ok = QueryRows(connection, "SELECT code FROM registration_invitations ORDER BY code", error,
+        [&](MYSQL_ROW row, unsigned long* lengths) {
+            const auto code = FieldOrEmpty(row, lengths, 0);
+            if (code.size() != 6 || !std::all_of(code.begin(), code.end(), [](char ch) {
+                return (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9');
+            }) || !loaded_invitations.insert(code).second) invalid_invitation = true;
+        });
+    if (!ok) return false;
+    if (invalid_invitation) { if (error) *error = "Invalid MySQL unused registration invitation"; return false; }
+    if (invitations) invitations->assign(loaded_invitations.begin(), loaded_invitations.end());
+
     // 加载后建立差异基线，首次保存只写入变化。
     {
         std::lock_guard<std::mutex> lock(g_publish_state_mutex);
         g_published_accounts.clear();
         for (const SPlayerAccount& account : accounts) g_published_accounts[account.name] = account;
+        g_published_invitations = std::move(loaded_invitations);
         g_publish_state_seeded = true;
     }
     return true;
 }
 
 bool PublishSnapshot(const SAccountSnapshot& accounts, std::uint64_t generation, std::string* error,
-                     bool unique_ledger_initialized)
+                     bool unique_ledger_initialized, const std::vector<std::string>& invitations)
 {
     if (error) error->clear();
 
-    struct Change { const SPlayerAccount* account; bool items; bool talents; bool codex; bool unique; bool recovery; bool economy; bool identity; };
+    struct Change { const SPlayerAccount* account; bool items; bool talents; bool codex; bool unique; bool recovery; bool economy; bool identity; bool character; };
     std::vector<Change> changed;
     std::vector<std::string> removed;
+    const std::set<std::string> invitation_set(invitations.begin(), invitations.end());
+    if (invitation_set.size() != invitations.size() ||
+        !std::all_of(invitations.begin(), invitations.end(), [](const auto& code) {
+            return code.size() == 6 && std::all_of(code.begin(), code.end(), [](char ch) {
+                return (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9');
+            });
+        })) { if (error) *error = "Invalid or duplicate unused registration invitation"; return false; }
+    bool replace_invitations = false;
     {
         std::lock_guard<std::mutex> lock(g_publish_state_mutex);
+        replace_invitations = !g_publish_state_seeded || g_published_invitations != invitation_set;
         std::set<std::string> current_names;
         for (const auto& captured : accounts)
         {
@@ -632,7 +682,8 @@ bool PublishSnapshot(const SAccountSnapshot& accounts, std::uint64_t generation,
                     fresh || it->second.unique_petals != account.unique_petals,
                     fresh || it->second.recovery_credentials != account.recovery_credentials,
                     fresh || it->second.economy != account.economy,
-                    fresh || it->second.account_id != account.account_id || it->second.linked_identities != account.linked_identities });
+                    fresh || it->second.account_id != account.account_id || it->second.linked_identities != account.linked_identities,
+                    fresh || it->second.character != account.character || it->second.server_rewards != account.server_rewards });
             }
         }
         for (const auto& [name, unused] : g_published_accounts)
@@ -646,8 +697,18 @@ bool PublishSnapshot(const SAccountSnapshot& accounts, std::uint64_t generation,
 
     bool ok = true;
     std::string transaction_error;
+    // The unused pool and account insert commit together, including for an empty account store.
+    if (replace_invitations)
+    {
+        ok = Query(connection, "DELETE FROM registration_invitations", &transaction_error);
+        if (ok)
+            for (const auto& code : invitations)
+                if (!Query(connection, "INSERT INTO registration_invitations (code) VALUES (" + connection.Quoted(code) + ")", &transaction_error))
+                { ok = false; break; }
+    }
     for (const Change& change : changed)
     {
+        if (!ok) break;
         if (!WriteAccountRows(connection, *change.account, &transaction_error, change.items, change.talents, change.codex))
         {
             ok = false;
@@ -720,6 +781,22 @@ bool PublishSnapshot(const SAccountSnapshot& accounts, std::uint64_t generation,
                 "INSERT INTO account_economy_state (account_name, state_json) VALUES (" + connection.Quoted(change.account->name) + "," +
                 connection.Quoted(EconomyStateJson(change.account->economy)) + ") ON DUPLICATE KEY UPDATE state_json = VALUES(state_json)",
                 &transaction_error)) { ok = false; break; }
+    // Imports may replace character IDs on several accounts. Remove affected rows first so
+    // the unique character key never redirects an upsert to another account's row.
+    if (ok)
+        for (const Change& change : changed)
+            if (change.character && !Query(connection,
+                "DELETE FROM account_character_state WHERE account_name = " + connection.Quoted(change.account->name),
+                &transaction_error)) { ok = false; break; }
+    if (ok)
+        for (const Change& change : changed)
+            if (change.character && !Query(connection,
+                "INSERT INTO account_character_state (account_name, character_id, state_json, reward_json) VALUES (" +
+                connection.Quoted(change.account->name) + "," + connection.Quoted(change.account->character.character_id) + "," +
+                connection.Quoted(CharacterStateJson(change.account->character)) + "," +
+                connection.Quoted(CharacterRewardsJson(change.account->server_rewards)) +
+                ")",
+                &transaction_error)) { ok = false; break; }
     if (ok)
         ok = Query(connection,
             "INSERT INTO store_meta (meta_key, meta_value) VALUES ('unique_ledger_version', '" +
@@ -755,24 +832,26 @@ bool PublishSnapshot(const SAccountSnapshot& accounts, std::uint64_t generation,
         std::lock_guard<std::mutex> lock(g_publish_state_mutex);
         for (const Change& change : changed) g_published_accounts[change.account->name] = *change.account;
         for (const std::string& name : removed) g_published_accounts.erase(name);
+        g_published_invitations = invitation_set;
         g_publish_state_seeded = true;
     }
     return true;
 }
 
 bool PublishSnapshot(const std::vector<SPlayerAccount>& accounts, std::uint64_t generation, std::string* error,
-                     bool unique_ledger_initialized)
+                     bool unique_ledger_initialized, const std::vector<std::string>& invitations)
 {
     SAccountSnapshot snapshot;
     snapshot.reserve(accounts.size());
     for (const auto& account : accounts) snapshot.push_back(std::make_shared<const SPlayerAccount>(account));
-    return PublishSnapshot(snapshot, generation, error, unique_ledger_initialized);
+    return PublishSnapshot(snapshot, generation, error, unique_ledger_initialized, invitations);
 }
 
 void ResetPublishState()
 {
     std::lock_guard<std::mutex> lock(g_publish_state_mutex);
     g_published_accounts.clear();
+    g_published_invitations.clear();
     g_publish_state_seeded = false;
 }
 }
@@ -794,12 +873,12 @@ bool Unavailable(std::string* error)
 
 bool Available() { return false; }
 bool Initialize(std::string* error) { return Unavailable(error); }
-bool LoadAll(std::vector<SPlayerAccount>&, std::uint64_t&, std::string* error, bool*) { return Unavailable(error); }
-bool PublishSnapshot(const std::vector<SPlayerAccount>&, std::uint64_t, std::string* error, bool)
+bool LoadAll(std::vector<SPlayerAccount>&, std::uint64_t&, std::string* error, bool*, std::vector<std::string>*) { return Unavailable(error); }
+bool PublishSnapshot(const std::vector<SPlayerAccount>&, std::uint64_t, std::string* error, bool, const std::vector<std::string>&)
 {
     return Unavailable(error);
 }
-bool PublishSnapshot(const SAccountSnapshot&, std::uint64_t, std::string* error, bool) { return Unavailable(error); }
+bool PublishSnapshot(const SAccountSnapshot&, std::uint64_t, std::string* error, bool, const std::vector<std::string>&) { return Unavailable(error); }
 void ResetPublishState() {}
 }
 

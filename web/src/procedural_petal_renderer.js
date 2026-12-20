@@ -1,13 +1,15 @@
 import { RARITY_IDS } from './generated_ids.js';
-import { petalKey, petalWorldRadiusScale, petalAssetInfo } from './petal_asset_catalog.js';
-import { RANDOM_PETAL_ART } from './native_petal_geometry.js';
+import { petalKey, petalWorldRadiusScale, petalAssetInfo, petalVisualSizeScale } from './petal_asset_catalog.js';
+import { RANDOM_PETAL_ART, CLAY_ART, PETAL_NATIVE_BOXES } from './native_petal_geometry.js';
 import { PETAL_WORLD_CANVAS_SCALE, PETAL_SOURCE_CANVAS_SIZE } from './petal_geometry.js';
+import { drawMechaMissile } from './mecha_missile_renderer.js';
+import { petalArtMetrics } from './petal_art_geometry.js';
 
 // 本模块只依赖 Canvas 2D。没有 DOM、网络、墙钟、实体状态或客户端战斗随机数。
 const TAU = Math.PI * 2;
 const finite = (n, fallback = 0) => Number.isFinite(n) ? n : fallback;
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
-const kinds = new Set(['poker_chip', 'dice', 'domino', 'clay', 'mysterious_powder', 'coral', 'clover', 'laser']);
+const kinds = new Set(['poker_chip', 'dice', 'domino', 'clay', 'mysterious_powder', 'coral', 'clover', 'laser', 'mecha_missile']);
 export const CHIP_PALETTES = Object.freeze([
   null, ['#ffffff', '#4772d0'], ['#e34b45', '#ffffff'], ['#4772d0', '#ffffff'],
   ['#39b54a', '#ffffff'], ['#222222', '#ffffff'], ['#9756d3', '#ffffff'],
@@ -107,25 +109,39 @@ export function powderParticleOffsets(time, entityId = 0, card = false) {
     boundedPetalBrownian(time, (entityId | 0) ^ Math.imul(index + 1, 104729), 1.6));
 }
 export function clayOutline(entityId = 0) {
-  return Array.from({ length: 18 }, (_, i) => {
-    const angle = i * TAU / 18;
-    const radius = .94 + .028 * Math.sin(angle * 3 + hash(entityId, 1) * TAU) +
-      .017 * Math.cos(angle * 5 + hash(entityId, 2) * TAU);
+  const phase = hash(entityId, 1) * .025;
+  const radii = [.96, .985, .955, 1, .945, .98, .95, .975];
+  return Array.from({ length: 8 }, (_, i) => {
+    const angle = -Math.PI / 2 + phase + i * TAU / 8;
+    const radius = radii[i] + .008 * Math.sin(angle * 3 + hash(entityId, 2) * TAU);
     return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
   });
 }
-function drawClay(ctx, entityId) {
-  const points = clayOutline(entityId), first = points[0], last = points.at(-1);
-  ctx.beginPath(); ctx.moveTo((last.x + first.x) / 2, (last.y + first.y) / 2);
-  for (let i = 0; i < points.length; i++) {
-    const a = points[i], b = points[(i + 1) % points.length];
-    ctx.quadraticCurveTo(a.x, a.y, (a.x + b.x) / 2, (a.y + b.y) / 2);
-  }
-  ctx.closePath(); ctx.fillStyle = '#b88270'; ctx.fill(); ctx.strokeStyle = '#95695b'; ctx.lineWidth = .075; ctx.stroke();
+// clay.svg's dark outline is an expanded 4-unit stroke (2-unit offset on each
+// side); the outer path spans 41.272007 source units, not an arbitrary .09 rim.
+export const CLAY_REFERENCE_BORDER_RATIO = 4 / 41.272007;
+export function clayStrokeGeometry(entityId = 0) {
+  return { paths:CLAY_ART, box:PETAL_NATIVE_BOXES.clay,
+    colors:CLAY_ART.map(path=>path.fill), entityId:entityId|0 };
 }
-function nativeFrame(ctx, box, padding = 0) {
+function drawClay(ctx, entityId) {
+  const shape=clayStrokeGeometry(entityId),metrics=petalArtMetrics('clay.svg');
+  ctx.scale(2/shape.box[2],2/shape.box[2]);ctx.translate(-metrics.centroid[0],-metrics.centroid[1]);
+  for(const path of shape.paths){
+    ctx.save();ctx.transform(...path.matrix);ctx.globalAlpha*=path.opacity;
+    ctx.fillStyle=path.fill;ctx.fill(new Path2D(path.d),path.rule);ctx.restore();
+  }
+}
+function nativeFrame(ctx, box, padding = 0, centroid = null) {
   const [x,y,w,h] = box, scale = 2 / (Math.max(w,h) + padding * 2);
-  ctx.scale(scale, scale); ctx.translate(-x - w / 2, -y - h / 2);
+  ctx.scale(scale, scale); ctx.translate(-(centroid?.[0] ?? x+w/2), -(centroid?.[1] ?? y+h/2));
+}
+// Card radius 27 denotes a source-frame scale, not a 54-unit body diameter.
+// Preserve each petal's native size just as the SVG card path does. The caller
+// applies its visual calibration once, to the complete card image.
+function nativeCardRadius(type, rarity, radius) {
+  const box = petalAssetInfo(type, rarity)?.viewBox?.split(/\s+/).map(Number);
+  return radius * Math.max(box[2], box[3]) / 54;
 }
 export function coralNativeParts(generation = 0, entityId = 0) {
   const coral = NATIVE_PETAL_ART.coral;
@@ -135,12 +151,12 @@ export function coralNativeParts(generation = 0, entityId = 0) {
     paths: [0,1].flatMap(layer => indices.map(index => ({ ...coral.paths[layer], d: coral.paths[layer].subpaths[index] }))) };
 }
 export function cloverLeafCount(rarity) {
-  const level = rarity === RARITY_IDS.exotic ? 1 : rarity === RARITY_IDS.unique ? 9 : rarity === RARITY_IDS.primordial ? 10 : rarity;
+  const level = rarity === RARITY_IDS.expensive ? 1 : rarity === RARITY_IDS.unique ? 9 : rarity === RARITY_IDS.primordial ? 10 : rarity;
   return level < RARITY_IDS.legendary ? 3 : level === RARITY_IDS.legendary ? 4 : 5;
 }
 function drawClover(ctx, rarity) {
   const art = NATIVE_PETAL_ART.clover, count = cloverLeafCount(rarity);
-  if (count === 3) { nativeFrame(ctx, art.box); art.paths.forEach(p => paintNative(ctx,p)); return; }
+  if (count === 3) { nativeFrame(ctx, art.box,0,petalArtMetrics('clover.svg')?.centroid); art.paths.forEach(p => paintNative(ctx,p)); return; }
   // 只使用原图一片叶子的外层/内层路径，绕原生叶根构成四叶、五叶。
   ctx.scale(1 / 20.5, 1 / 20.5);
   for (let i = 0; i < count; i++) {
@@ -159,7 +175,9 @@ export function drawNativePetalLaser(ctx, { pos = {x:0,y:0}, radius = 0, angle =
   if (!(Number.isFinite(radius) && radius > 0)) return true;
   const art = NATIVE_PETAL_ART.laser, sourceAngle = Math.atan2(664.866,527.606);
   ctx.save(); ctx.translate(finite(pos.x), finite(pos.y)); ctx.rotate(finite(angle));
-  const bodyScale = radius * (card||normalizedRadius?1:petalWorldRadiusScale('laser')) * 2 / Math.max(art.box[2], art.box[3]);
+  const visualRadius = card ? nativeCardRadius('laser', 0, radius) :
+    radius * (normalizedRadius ? 1 : petalWorldRadiusScale('laser'));
+  const bodyScale = visualRadius * 2 / Math.max(art.box[2], art.box[3]);
   if (!card && beamLength > 0 && (presentation?.action === 2 || presentation?.beamActive === true)) {
     ctx.save(); ctx.scale(beamLength / art.beamLength, bodyScale); ctx.rotate(-sourceAngle);
     ctx.translate(-art.muzzle[0], -art.muzzle[1]);
@@ -170,35 +188,36 @@ export function drawNativePetalLaser(ctx, { pos = {x:0,y:0}, radius = 0, angle =
   art.paths.forEach(p => paintNative(ctx,p)); ctx.restore(); ctx.restore(); return true;
 }
 
-// 返回 false 时沿原有 SVG 路径回退；Exotic Chip 明确沿灰框原素材回退。
+// 返回 false 时沿原有 SVG 路径回退；Expensive Chip 明确沿灰框原素材回退。
 // card=true 只为没有服务端面的卡片提供静态示例，live/death portrait 保留真实 presentation。
 export function drawProceduralPetal(ctx, type, rarity, { pos = {x:0,y:0}, radius = 0,
   angle = 0, time = 0, entityId = 0, presentation = null, card = false, normalizedRadius = false, beamLength = 0 } = {}) {
   const key = proceduralPetalKind(type);
   if (!key || (key === 'poker_chip' && !chipPalette(rarity))) return false;
-  if (['mysterious_powder','coral','clover','laser'].includes(key) && typeof Path2D === 'undefined') return false;
+  if (['mysterious_powder','coral','clover','laser','clay','mecha_missile'].includes(key) && typeof Path2D === 'undefined') return false;
   if (!(Number.isFinite(radius) && radius > 0)) return true;
   if(['dice','domino','poker_chip'].includes(key)){
     if(typeof Path2D==='undefined')return false;
     const art=RANDOM_PETAL_ART[key==='poker_chip'?'chip':key];
     const side=Number(petalAssetInfo(type,rarity).viewBox.split(/\s+/)[2]);
-    const scale=card?radius/27:normalizedRadius?radius*2/side:radius*PETAL_WORLD_CANVAS_SCALE/PETAL_SOURCE_CANVAS_SIZE;
+    const scale=card?radius/27:normalizedRadius?radius*2/side:radius*PETAL_WORLD_CANVAS_SCALE/PETAL_SOURCE_CANVAS_SIZE*petalVisualSizeScale(type);
     ctx.save();ctx.translate(finite(pos.x),finite(pos.y));ctx.rotate(finite(angle));ctx.scale(scale,scale);ctx.translate(-art.anchor[0],-art.anchor[1]);
     drawRandomPetal(ctx,key,rarity,petalFaceFor(key,presentation,{card}));ctx.restore();return true;
   }
+  if(key==='mecha_missile')return drawMechaMissile(ctx,{pos,radius,angle,time,card,normalizedRadius});
   if (key === 'laser') return drawNativePetalLaser(ctx, {pos,radius,angle,beamLength,presentation,card,normalizedRadius});
-  const visualRadius=radius*(card||normalizedRadius?1:petalWorldRadiusScale(type,rarity));
+  const visualRadius=card?nativeCardRadius(type,rarity,radius):radius*(normalizedRadius?1:petalWorldRadiusScale(type,rarity));
   ctx.save(); ctx.translate(finite(pos.x),finite(pos.y)); ctx.rotate(finite(angle)); ctx.scale(visualRadius,visualRadius);
   ctx.setLineDash([]); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   try {
     if (key === 'clay') drawClay(ctx,entityId);
     else if (key === 'mysterious_powder') {
       const art = NATIVE_PETAL_ART.powder, offsets = powderParticleOffsets(time,entityId,card);
-      nativeFrame(ctx,art.box,1.6);
+      nativeFrame(ctx,art.box,1.6,petalArtMetrics('powder.svg')?.centroid);
       art.paths.forEach((p,i) => paintNative(ctx,p,offsets[i].x,offsets[i].y));
     } else if (key === 'coral') {
       const part = coralNativeParts(presentation?.variant,entityId);
-      nativeFrame(ctx,part.box); part.paths.forEach(p => paintNative(ctx,p));
+      nativeFrame(ctx,part.box,0,part.generation===0?petalArtMetrics('coral.svg')?.centroid:null); part.paths.forEach(p => paintNative(ctx,p));
     } else if (key === 'clover') drawClover(ctx,rarity);
   } finally { ctx.restore(); }
   return true;

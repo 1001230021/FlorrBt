@@ -1,5 +1,6 @@
 import { drawSpriteImage } from "./sprite_raster_cache.js";
-import { prepareSvgImage, whenVisualReady } from "./visual_assets.js";
+import { whenVisualReady } from "./visual_assets.js";
+import { getPetalTexture } from "./petal_svg.js";
 
 // Moon 身体按稀有度缩放，陨坑保持 Mythic 参考大小，边缘宽度固定世界单位。
 export const moonSvgGeometry = Object.freeze({
@@ -14,7 +15,6 @@ export const moonSvgGeometry = Object.freeze({
   rimWidthAtReferenceRatio: 0.042,
 });
 
-const moonCache = { started: false, texture: null };
 
 export function moonSvgDrawSize(targetScreenRadius) {
   if (!(targetScreenRadius > 0) || !Number.isFinite(targetScreenRadius)) return 0;
@@ -71,25 +71,7 @@ export function drawMoonSurface(ctx, targetScreenRadius, rarityLevel = 1) {
 }
 
 function moonTextureImage() {
-  if (moonCache.started) return moonCache.texture;
-  moonCache.started = true;
-  moonCache.texture = prepareSvgImage(
-    moonSvgGeometry.source,
-    "moon-world-texture",
-    extractMoonTexture,
-  );
-  return moonCache.texture;
-}
-
-function extractMoonTexture(svgText) {
-  if (typeof DOMParser === "undefined" || typeof XMLSerializer === "undefined")
-    return svgText;
-  const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
-  const root = doc.documentElement;
-  if (!root || root.tagName.toLowerCase() !== "svg") return svgText;
-  // 前两条路径分别为外轮廓和内底色，后续为陨坑/高光纹理。
-  Array.from(root.querySelectorAll("path")).slice(0, 2).forEach((node) => node.remove());
-  return new XMLSerializer().serializeToString(root);
+  return getPetalTexture(moonSvgGeometry.source, "moon");
 }
 
 function drawMoonFallbackTexture(ctx, radius) {

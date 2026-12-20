@@ -72,7 +72,7 @@ F11 的格式依据是 [Tiled 官方 JSON 格式说明](https://doc.mapeditor.or
 
 ### A04 · P1：地形事实仍分散在世界和玩法控制器
 
-**位置**：[gameworld.h](../src/Server/Game/gameworld.h) 地图/墙网格；[mutable_terrain_controller.h](../src/Server/Game/gamecontrollers/mutable_terrain_controller.h) `m_tiles/m_dirty/m_removed_wall_rects`；其 `SetTile/WritePlayerScene`；[wall_board.h](../src/Server/Game/wall_board.h)；[map_renderer.js](../web/src/map_renderer.js)。
+**位置**：[gameworld.h](../src/Server/Game/gameworld.h) 地图/墙网格；[mutable_terrain_controller.h](../src/Server/Game/controllers/mutable_terrain/mutable_terrain_controller.h) `m_tiles/m_dirty/m_removed_wall_rects`；其 `SetTile/WritePlayerScene`；[wall_board.h](../src/Server/Game/wall_board.h)；[map_renderer.js](../web/src/map_renderer.js)。
 
 **根源**：地图资源、可变瓦片、物理墙、EOU 寻路和客户端基线不是由同一个世界级对象管理。F11 的多份 tileset 解析只是这个分裂的一次具体表现。
 
@@ -120,7 +120,7 @@ F11 的格式依据是 [Tiled 官方 JSON 格式说明](https://doc.mapeditor.or
 
 ### A08 · P2：玩法继承组合带入了不相关规则
 
-**位置**：[ant_kingdom_controller.h](../src/Server/Game/gamecontrollers/ant_kingdom_controller.h) 多继承；[mutable_terrain_controller.h](../src/Server/Game/gamecontrollers/mutable_terrain_controller.h) 与 [pvp_controller.h](../src/Server/Game/gamecontrollers/pvp_controller.h) 对 `COpenController` 的继承；[gamecontroller.h](../src/Server/Game/gamecontroller.h) EOU 专用回调和槽位代理。
+**位置**：[ant_kingdom_controller.h](../src/Server/Game/controllers/ant_kingdom/ant_kingdom_controller.h) 多继承；[mutable_terrain_controller.h](../src/Server/Game/controllers/mutable_terrain/mutable_terrain_controller.h) 与 [pvp_controller.h](../src/Server/Game/controllers/pvp/pvp_controller.h) 对 `COpenController` 的继承；[gamecontroller.h](../src/Server/Game/gamecontroller.h) EOU 专用回调和槽位代理。
 
 **根源**：复用代码与选择规则绑在继承关系中。地形编辑、开放世界刷怪、奖励、永久相位、两人阵营、EOU 命令被组合在一个类层级里。
 
@@ -132,7 +132,7 @@ F11 的格式依据是 [Tiled 官方 JSON 格式说明](https://doc.mapeditor.or
 
 ### A09 · P1/P2：观战、阵营、比赛阶段尚未分开
 
-**位置**：[pvp_controller.cpp](../src/Server/Game/gamecontrollers/pvp_controller.cpp) `AssignTeam/HasMatchTeam`；[deathmatch_controller.h](../src/Server/Game/gamecontrollers/deathmatch_controller.h)；[pvp_controller_base.h](../src/Server/Game/gamecontrollers/pvp_controller_base.h)；[ant_kingdom_controller.cpp](../src/Server/Game/gamecontrollers/ant_kingdom_controller.cpp) `OnQueenSlain`。
+**位置**：[pvp_controller.cpp](../src/Server/Game/controllers/pvp/pvp_controller.cpp) `AssignTeam/HasMatchTeam`；[deathmatch_controller.h](../src/Server/Game/controllers/deathmatch/deathmatch_controller.h)；[pvp_controller_base.h](../src/Server/Game/gamecontrollers/pvp_controller_base.h)；[ant_kingdom_controller.cpp](../src/Server/Game/controllers/ant_kingdom/ant_kingdom_controller.cpp) `OnQueenSlain`。
 
 **根源**：观战由一个 team 数字代表；`HasMatchTeam` 使用 `team >= start_team`，而可配置 spectator_team 仅按正整数校验。死亡竞赛已能设 team 0，但这不等于已有完整计分、胜负与重开流程；EOU 胜负公告也不能替代 MatchState。
 

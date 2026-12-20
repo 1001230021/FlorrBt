@@ -5,6 +5,22 @@ export function syncEntityRenderToSnapshot(entity, snap) {
   if (!entity || !snap?.pos) return;
   entity.renderPos = { x: snap.pos.x, y: snap.pos.y };
   if (Number.isFinite(snap.angle)) entity.renderAngle = snap.angle;
+  entity.renderRadius = snap.radius;
+  entity.radiusMotion = null;
+}
+
+export function sampleSnapshotRadius(entity, snap, previous) {
+  if (!Number.isFinite(snap?.radius) || snap.radius < 0 || snap.radius === previous?.radius) return;
+  entity.radiusMotion = { from: Number.isFinite(entity.renderRadius) ? entity.renderRadius : previous?.radius ?? snap.radius,
+    to: snap.radius, age: 0 };
+}
+
+export function stepSnapshotRadius(entity, dt) {
+  const motion = entity.radiusMotion;
+  if (!motion) { entity.renderRadius = entity.snapshot?.radius; return; }
+  motion.age = Math.min(0.12, motion.age + Math.max(0, Number(dt) || 0));
+  entity.renderRadius = motion.from + (motion.to - motion.from) * (motion.age / 0.12);
+  if (motion.age >= 0.12) entity.radiusMotion = null;
 }
 
 // 所有目标均来自已确认快照；输入、速度和收包年龄不参与位置计算。

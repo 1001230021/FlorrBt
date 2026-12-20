@@ -8,6 +8,7 @@
 
 TEST(ExpansionPreservesLegacyIdsAndSeparatesModMobSlots)
 {
+    CHECK(static_cast<int>(ERarity::Expensive) == 12);
     CHECK(static_cast<int>(EPetalType::Fragment) == 34);
     CHECK(static_cast<int>(EModPetalType::MagicCactus) == 80);
     CHECK(static_cast<int>(EPetalType::Square) == 81);
@@ -20,13 +21,31 @@ TEST(ExpansionPreservesLegacyIdsAndSeparatesModMobSlots)
     CHECK(IsKnownMobTypeId(static_cast<int>(EModMobType::LeechBody)));
 }
 
-TEST(ExoticUnlocksSkillsWithoutEnablingNazarGuard)
+TEST(ExpensiveKeepsRarityTwelveInEntitySnapshots)
+{
+    ServerEntitySnap source;
+    source.entity_id = 7;
+    source.generation = 1;
+    source.entity_type = static_cast<std::uint8_t>(EMobType::Beetle);
+    source.rarity = static_cast<std::uint8_t>(ERarity::Expensive);
+    std::vector<std::uint8_t> bytes(ServerEntitySnap::GetPackedSize(source));
+    size_t offset = 0;
+    ServerEntitySnap::pack(source, bytes.data(), offset);
+    CHECK(offset == bytes.size());
+    CHECK(bytes.size() > 31 && bytes[31] == 12); // Existing full-snapshot rarity byte.
+    ServerEntitySnap restored;
+    offset = 0;
+    CHECK(ServerEntitySnap::parse(bytes.data(), bytes.size(), offset, restored));
+    CHECK(offset == bytes.size() && restored.rarity == 12);
+}
+
+TEST(ExpensiveUnlocksSkillsWithoutEnablingNazarGuard)
 {
     for (auto minimum : {ERarity::Common, ERarity::Super, ERarity::Eternal, ERarity::Unique, ERarity::Primordial})
-        CHECK(SupportsMobSkillAtLeast(ERarity::Exotic, minimum));
+        CHECK(SupportsMobSkillAtLeast(ERarity::Expensive, minimum));
     CHECK(!SupportsMobSkillAtLeast(ERarity::Ultra, ERarity::Super));
 
-    CHECK(NazarBeetleGuardSeconds(ERarity::Exotic) == 0.f);
+    CHECK(NazarBeetleGuardSeconds(ERarity::Expensive) == 0.f);
     CHECK(NazarBeetleGuardSeconds(ERarity::Ultra) == 0.f);
     CHECK(NazarBeetleGuardSeconds(ERarity::Super) == .5f);
     CHECK(NazarBeetleGuardSeconds(ERarity::Eternal) == 1.f);

@@ -1,0 +1,884 @@
+{
+  "type": "tileset",
+  "tiledversion": "1.11.2",
+  "spacing": 0,
+  "margin": 0,
+  "grid": {
+    "width": 1,
+    "height": 1,
+    "orientation": "orthogonal"
+  },
+  "name": "ford",
+  "version": "1.10",
+  "tilewidth": 256,
+  "tileheight": 256,
+  "tilerendersize": "grid",
+  "tilecount": 29,
+  "columns": 0,
+  "tiles": [
+    {
+      "id": 0,
+      "image": "meadow_grove_spring_c_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 1,
+      "image": "meadow_grove_spring_c_1.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 2,
+      "image": "meadow_grove_spring_c_2.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 3,
+      "image": "meadow_grove_spring_c_3.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 4,
+      "image": "meadow_grove_mint_c_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 5,
+      "image": "meadow_grove_mint_c_1.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 6,
+      "image": "meadow_grove_mint_c_2.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 7,
+      "image": "meadow_grove_mint_c_3.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 8,
+      "image": "meadow_grove_hay_c_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 9,
+      "image": "meadow_grove_hay_c_1.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 10,
+      "image": "meadow_grove_hay_c_2.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 11,
+      "image": "meadow_grove_hay_c_3.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 12,
+      "image": "ford_sand.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "name": "surface",
+          "type": "string",
+          "value": "sand"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "image": "ford_river.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "name": "surface",
+          "type": "string",
+          "value": "water"
+        },
+        {
+          "name": "current_y",
+          "type": "float",
+          "value": 96
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "image": "ford_bank.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "name": "surface",
+          "type": "string",
+          "value": "shallow_water"
+        },
+        {
+          "name": "current_y",
+          "type": "float",
+          "value": 42
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "objects": [
+          {
+            "id": 1,
+            "name": "surface",
+            "type": "",
+            "visible": true,
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 110,
+                "y": 0
+              },
+              {
+                "x": 104,
+                "y": 33
+              },
+              {
+                "x": 78,
+                "y": 71
+              },
+              {
+                "x": 84,
+                "y": 113
+              },
+              {
+                "x": 120,
+                "y": 153
+              },
+              {
+                "x": 127,
+                "y": 199
+              },
+              {
+                "x": 110,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 15,
+      "image": "ford_beach.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "name": "surface",
+          "type": "string",
+          "value": "shallow_water"
+        }
+      ],
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "objects": [
+          {
+            "id": 1,
+            "name": "surface",
+            "type": "",
+            "visible": true,
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0,
+            "rotation": 0,
+            "polygon": [
+              {
+                "x": 110,
+                "y": 0
+              },
+              {
+                "x": 104,
+                "y": 33
+              },
+              {
+                "x": 78,
+                "y": 71
+              },
+              {
+                "x": 84,
+                "y": 113
+              },
+              {
+                "x": 120,
+                "y": 153
+              },
+              {
+                "x": 127,
+                "y": 199
+              },
+              {
+                "x": 110,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 256
+              },
+              {
+                "x": 256,
+                "y": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 16,
+      "image": "ford_shoal.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "name": "surface",
+          "type": "string",
+          "value": "shallow_water"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "image": "ford_sea.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "name": "surface",
+          "type": "string",
+          "value": "water"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "image": "ford_deep.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "name": "surface",
+          "type": "string",
+          "value": "deep_water"
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "image": "ford_bridge.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "properties": [
+        {
+          "name": "surface",
+          "type": "string",
+          "value": "bridge"
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "image": "ford_floor_6.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 21,
+      "image": "ford_curve_6.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "ledge",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polyline": [
+              {
+                "x": 256,
+                "y": 128
+              },
+              {
+                "x": 240.72,
+                "y": 128.504
+              },
+              {
+                "x": 226.383,
+                "y": 130.014
+              },
+              {
+                "x": 212.995,
+                "y": 132.529
+              },
+              {
+                "x": 200.563,
+                "y": 136.047
+              },
+              {
+                "x": 189.091,
+                "y": 140.567
+              },
+              {
+                "x": 178.586,
+                "y": 146.088
+              },
+              {
+                "x": 169.054,
+                "y": 152.608
+              },
+              {
+                "x": 160.5,
+                "y": 160.125
+              },
+              {
+                "x": 152.931,
+                "y": 168.638
+              },
+              {
+                "x": 146.352,
+                "y": 178.146
+              },
+              {
+                "x": 140.769,
+                "y": 188.648
+              },
+              {
+                "x": 136.188,
+                "y": 200.141
+              },
+              {
+                "x": 132.614,
+                "y": 212.624
+              },
+              {
+                "x": 130.055,
+                "y": 226.096
+              },
+              {
+                "x": 128.515,
+                "y": 240.555
+              },
+              {
+                "x": 128,
+                "y": 256
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 22,
+      "image": "ford_floor_5.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 23,
+      "image": "ford_curve_5.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "ledge",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polyline": [
+              {
+                "x": 128,
+                "y": 0
+              },
+              {
+                "x": 128.308,
+                "y": 9.743
+              },
+              {
+                "x": 129.148,
+                "y": 18.789
+              },
+              {
+                "x": 130.399,
+                "y": 27.237
+              },
+              {
+                "x": 131.938,
+                "y": 35.188
+              },
+              {
+                "x": 133.64,
+                "y": 42.739
+              },
+              {
+                "x": 135.383,
+                "y": 49.992
+              },
+              {
+                "x": 137.044,
+                "y": 57.046
+              },
+              {
+                "x": 138.5,
+                "y": 64
+              },
+              {
+                "x": 139.628,
+                "y": 70.954
+              },
+              {
+                "x": 140.305,
+                "y": 78.008
+              },
+              {
+                "x": 140.407,
+                "y": 85.261
+              },
+              {
+                "x": 139.813,
+                "y": 92.813
+              },
+              {
+                "x": 138.397,
+                "y": 100.763
+              },
+              {
+                "x": 136.039,
+                "y": 109.211
+              },
+              {
+                "x": 132.614,
+                "y": 118.257
+              },
+              {
+                "x": 128,
+                "y": 128
+              }
+            ]
+          },
+          {
+            "id": 2,
+            "name": "ledge",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polyline": [
+              {
+                "x": 128,
+                "y": 256
+              },
+              {
+                "x": 127.692,
+                "y": 246.257
+              },
+              {
+                "x": 126.852,
+                "y": 237.211
+              },
+              {
+                "x": 125.601,
+                "y": 228.763
+              },
+              {
+                "x": 124.063,
+                "y": 220.813
+              },
+              {
+                "x": 122.36,
+                "y": 213.261
+              },
+              {
+                "x": 120.617,
+                "y": 206.008
+              },
+              {
+                "x": 118.956,
+                "y": 198.954
+              },
+              {
+                "x": 117.5,
+                "y": 192
+              },
+              {
+                "x": 116.372,
+                "y": 185.046
+              },
+              {
+                "x": 115.695,
+                "y": 177.992
+              },
+              {
+                "x": 115.593,
+                "y": 170.739
+              },
+              {
+                "x": 116.188,
+                "y": 163.188
+              },
+              {
+                "x": 117.603,
+                "y": 155.237
+              },
+              {
+                "x": 119.961,
+                "y": 146.789
+              },
+              {
+                "x": 123.386,
+                "y": 137.743
+              },
+              {
+                "x": 128,
+                "y": 128
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 24,
+      "image": "ford_floor_3.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 25,
+      "image": "ford_curve_3.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "ledge",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polyline": [
+              {
+                "x": 128,
+                "y": 0
+              },
+              {
+                "x": 128.504,
+                "y": 15.28
+              },
+              {
+                "x": 130.014,
+                "y": 29.617
+              },
+              {
+                "x": 132.529,
+                "y": 43.005
+              },
+              {
+                "x": 136.047,
+                "y": 55.438
+              },
+              {
+                "x": 140.567,
+                "y": 66.909
+              },
+              {
+                "x": 146.088,
+                "y": 77.414
+              },
+              {
+                "x": 152.608,
+                "y": 86.946
+              },
+              {
+                "x": 160.125,
+                "y": 95.5
+              },
+              {
+                "x": 168.638,
+                "y": 103.069
+              },
+              {
+                "x": 178.146,
+                "y": 109.648
+              },
+              {
+                "x": 188.648,
+                "y": 115.231
+              },
+              {
+                "x": 200.141,
+                "y": 119.813
+              },
+              {
+                "x": 212.624,
+                "y": 123.386
+              },
+              {
+                "x": 226.096,
+                "y": 125.945
+              },
+              {
+                "x": 240.555,
+                "y": 127.485
+              },
+              {
+                "x": 256,
+                "y": 128
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 26,
+      "image": "ford_floor_10.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 27,
+      "image": "ford_floor_north.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 28,
+      "image": "ford_curve_10.svg",
+      "imagewidth": 256,
+      "imageheight": 256,
+      "objectgroup": {
+        "type": "objectgroup",
+        "draworder": "index",
+        "name": "",
+        "objects": [
+          {
+            "id": 1,
+            "name": "ledge",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polyline": [
+              {
+                "x": 256,
+                "y": 128
+              },
+              {
+                "x": 246.257,
+                "y": 128.308
+              },
+              {
+                "x": 237.211,
+                "y": 129.148
+              },
+              {
+                "x": 228.763,
+                "y": 130.399
+              },
+              {
+                "x": 220.813,
+                "y": 131.938
+              },
+              {
+                "x": 213.261,
+                "y": 133.64
+              },
+              {
+                "x": 206.008,
+                "y": 135.383
+              },
+              {
+                "x": 198.954,
+                "y": 137.044
+              },
+              {
+                "x": 192,
+                "y": 138.5
+              },
+              {
+                "x": 185.046,
+                "y": 139.628
+              },
+              {
+                "x": 177.992,
+                "y": 140.305
+              },
+              {
+                "x": 170.739,
+                "y": 140.407
+              },
+              {
+                "x": 163.188,
+                "y": 139.813
+              },
+              {
+                "x": 155.237,
+                "y": 138.397
+              },
+              {
+                "x": 146.789,
+                "y": 136.039
+              },
+              {
+                "x": 137.743,
+                "y": 132.614
+              },
+              {
+                "x": 128,
+                "y": 128
+              }
+            ]
+          },
+          {
+            "id": 2,
+            "name": "ledge",
+            "type": "",
+            "visible": true,
+            "width": 0,
+            "height": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "polyline": [
+              {
+                "x": 0,
+                "y": 128
+              },
+              {
+                "x": 9.743,
+                "y": 127.692
+              },
+              {
+                "x": 18.789,
+                "y": 126.852
+              },
+              {
+                "x": 27.237,
+                "y": 125.601
+              },
+              {
+                "x": 35.188,
+                "y": 124.063
+              },
+              {
+                "x": 42.739,
+                "y": 122.36
+              },
+              {
+                "x": 49.992,
+                "y": 120.617
+              },
+              {
+                "x": 57.046,
+                "y": 118.956
+              },
+              {
+                "x": 64,
+                "y": 117.5
+              },
+              {
+                "x": 70.954,
+                "y": 116.372
+              },
+              {
+                "x": 78.008,
+                "y": 115.695
+              },
+              {
+                "x": 85.261,
+                "y": 115.593
+              },
+              {
+                "x": 92.813,
+                "y": 116.188
+              },
+              {
+                "x": 100.763,
+                "y": 117.603
+              },
+              {
+                "x": 109.211,
+                "y": 119.961
+              },
+              {
+                "x": 118.257,
+                "y": 123.386
+              },
+              {
+                "x": 128,
+                "y": 128
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

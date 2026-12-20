@@ -125,6 +125,7 @@ class INetworkModule : public IModule, public IPlayerLifecycleNotifier, public I
         std::string email;
         std::string recovery_device_id;
         std::string recovery_token;
+        std::string invitation_code;
         bool register_mode = false;
         bool account_only = false;
     };
@@ -186,6 +187,9 @@ class INetworkModule : public IModule, public IPlayerLifecycleNotifier, public I
     void ClassifyPendingConnections();
     void ProcessMessages();
     void ProcessAuthenticationResults();
+    void ProcessRegistrationCommits();
+    void FinishAuthentication(CPlayer&, const SAccountAuthResult&, bool account_only,
+                              const std::string& trusted_ip_to_commit = {});
     void ProcessEmailDeliveryResults();
     void DispatchAuthenticationRequests();
     void CancelAuthenticationRequest(std::uint32_t player_id);
@@ -228,6 +232,22 @@ class INetworkModule : public IModule, public IPlayerLifecycleNotifier, public I
     bool QueueRoomConfigResult(CPlayer& player, const std::string& request_id, const SConfigApplyResult& result);
     void BroadcastRoomConfigState(CGameWorld& world);
     void HandleRoomConfigRequest(CPlayer& player, const std::string& payload);
+    bool QueueDetachmentField(CPlayer& player, bool force_baseline = false);
+    void UpdateDetachmentFieldViews();
+    struct SDetachmentFieldPublication
+    {
+        std::uint64_t session_generation = 0;
+        SWorldHandle world{};
+        std::uint8_t plane = 0;
+        std::uint32_t sequence = 0;
+        std::uint64_t field_revision = 0;
+        std::uint64_t next_baseline_tick = 0;
+        int min_chunk_x = 0, min_chunk_y = 0, max_chunk_x = -1, max_chunk_y = -1;
+        std::uint8_t background = 0;
+        bool valid = false;
+        std::unordered_map<std::uint32_t, std::uint64_t> chunk_revisions;
+    };
+    std::unordered_map<std::uint32_t, SDetachmentFieldPublication> m_detachment_field_publications;
     struct SFeaturePublication {
         SPlayerSessionRef session; SWorldHandle world; int owner = -1; std::uint64_t owner_generation = 0;
         std::vector<SClientFeature> features; std::uint32_t revision = 0;
@@ -306,6 +326,15 @@ class INetworkModule : public IModule, public IPlayerLifecycleNotifier, public I
     std::unique_ptr<CEmailVerificationService> m_email_verification_service;
     std::unique_ptr<CSnapshotBuildWorkerPool> m_snapshot_workers;
     std::deque<SPendingAuthRequest> m_pending_auth_requests;
+    struct SPendingRegistrationCommit
+    {
+        std::uint32_t player_id = 0;
+        std::uint64_t session_generation = 0;
+        SAccountAuthResult authentication;
+        bool account_only = false;
+        std::uint64_t save_generation = 0;
+    };
+    std::deque<SPendingRegistrationCommit> m_pending_registration_commits;
     std::unordered_map<std::uint32_t, std::uint64_t> m_player_auth_requests;
     std::set<std::string> m_active_auth_accounts;
     std::unordered_map<std::uint32_t, SPendingVerifiedLogin> m_pending_verified_logins;

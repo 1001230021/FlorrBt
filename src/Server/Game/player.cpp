@@ -1,6 +1,8 @@
 #include "player.h"
 #include "../Persistence/account_store.h"
-#include "../../Shared/game_config.h"
+#include "../../Shared/config/mob_config.h"
+#include "../../Shared/config/server_config.h"
+#include "../../Shared/config/world_config.h"
 #include "../../Shared/tools.h"
 #include "../../Shared/petal_card_exp.h"
 #include "gamecontext.h"
@@ -11,6 +13,7 @@
 #include "entities/petals/petal.h"
 #include "gameworld.h"
 #include "talent.h"
+#include "systems/character_service.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -243,6 +246,29 @@ std::unique_ptr<CPlayer::SPreparedGameplayScope> CPlayer::PrepareGameplayScope(
 void CPlayer::SPreparedGameplayScope::Commit(CEntity* departing)
 {
     if (!changes || published) return;
+    // Scope replacement can remove the source slot while its independent lock
+    // continues. Return that source card to its original inventory exactly once.
+    if (flower && flower->Detachment().HasDeferredLock())
+    {
+        const auto& lock = flower->Detachment();
+        const auto index = static_cast<size_t>(lock.lock_slot);
+        const bool retained = index < slots.size() && slots[index].m_p_proto &&
+            slots[index].m_p_proto->m_type == ToPetalType(EModPetalType::PhantomBandage) &&
+            static_cast<std::uint8_t>(slots[index].m_stored_rarity) == lock.lock_rarity;
+        if (!retained)
+        {
+            const std::string source_account = owner.GetInventoryAccountName();
+            const auto saved = CAccountDataStore::GetSlots(source_account);
+            if (index < saved.size() &&
+                saved[index].petal_type == static_cast<std::uint8_t>(ToPetalType(EModPetalType::PhantomBandage)) &&
+                saved[index].rarity == lock.lock_rarity)
+            {
+                CAccountDataStore::CSaveBatch batch;
+                CAccountDataStore::AddItem(source_account, saved[index].petal_type, saved[index].rarity, 1);
+                CAccountDataStore::ClearSlot(source_account, static_cast<std::uint8_t>(index));
+            }
+        }
+    }
     auto previous = std::move(owner.m_progress_account);
     owner.m_progress_account = std::move(account); owner.m_progress_world = world;
     owner.m_talents = std::move(talents); owner.m_talent_points = talent_points;
@@ -253,6 +279,7 @@ void CPlayer::SPreparedGameplayScope::Commit(CEntity* departing)
         const float health_ratio = old && old->max_health > 0.f ? std::clamp(flower->Health() / old->max_health, 0.f, 1.f) : 1.f;
         flower->m_level = std::max(1, level); flower->m_exp = std::max<std::int64_t>(0, exp);
         flower->InstallPreparedProgress(std::move(slots), capacity);
+        if (flower->Detachment().HasDeferredLock()) flower->RebindPhantomBandageLockSource();
         flower->RebuildFinalStats();
         flower->Health() = health_ratio * flower->GetFinalStats()->max_health;
     }
@@ -288,12 +315,14 @@ void CPlayer::AttachSocket(sf::TcpSocket&& socket)
     m_receive_buffer.clear();
     m_connected = true;
     m_timeout_left = 0.f;
+    m_timeout_deadline = {};
 }
 
 void CPlayer::DetachSocket()
 {
     if (!m_connected) return;
 
+    CCharacterService::SaveLocation(*this);
     m_socket.disconnect();
     m_send_buffer.clear();
     m_send_offset = 0;
@@ -301,6 +330,7 @@ void CPlayer::DetachSocket()
     m_connected = false;
     m_rcon_authorized = false;
     m_timeout_left = game_config::timeout_protection_seconds;
+    m_timeout_deadline = SSteadyDeadline::After(m_timeout_left, SFrameTime::steady_clock::now());
     ResetControlledMob();
 }
 
@@ -318,6 +348,9 @@ void CPlayer::RestoreDisconnectedSession(const std::string& remote_address, floa
                          : game_config::timeout_protection_seconds;
     m_remote_address = remote_address;
     m_mute_timer = std::isfinite(mute_timer) ? std::max(0.f, mute_timer) : 0.f;
+    const auto timer_now = SFrameTime::steady_clock::now();
+    m_timeout_deadline = SSteadyDeadline::After(m_timeout_left, timer_now);
+    m_mute_deadline = SSteadyDeadline::After(m_mute_timer, timer_now);
     m_report_disabled = report_disabled;
     m_invalid_report_count = std::max(0, invalid_report_count);
     m_second_chance_cooldown =
@@ -328,6 +361,8 @@ void CPlayer::RestoreDisconnectedSession(const std::string& remote_address, floa
 
 void CPlayer::TickTimeout(float dt)
 {
+    // Compatibility entry for isolated/manual simulations. Live frames use
+    // monotonic deadlines below, so catch-up ticks cannot double-age timers.
     if (!std::isfinite(dt) || dt < 0.f) return;
     if (m_world_stay_seconds > 0.f)
     {
@@ -336,19 +371,40 @@ void CPlayer::TickTimeout(float dt)
     }
     if (m_mute_timer > 0.f) m_mute_timer = std::max(0.f, m_mute_timer - dt);
     if (m_second_chance_cooldown > 0.f) m_second_chance_cooldown = std::max(0.f, m_second_chance_cooldown - dt);
-    if (m_connected || m_timeout_left <= 0.f) return;
-    m_timeout_left -= dt;
+    if (!m_connected) m_timeout_left = AdvanceRemainingSeconds(m_timeout_left, dt);
+    const auto now = SFrameTime::steady_clock::now();
+    m_world_stay_deadline = SSteadyDeadline::After(m_world_stay_seconds, now);
+    m_mute_deadline = SSteadyDeadline::After(m_mute_timer, now);
+    m_timeout_deadline = SSteadyDeadline::After(m_timeout_left, now);
+}
+
+void CPlayer::TickTimeout(const SFrameTime& frame)
+{
+    if (!frame.valid || !std::isfinite(frame.simulation_dt) || frame.simulation_dt < 0.f) return;
+    if (frame.synthetic) { TickTimeout(frame.simulation_dt); return; }
+    // Deadlines begin when a timer is armed, even if it was armed while this
+    // frame's network inputs were being processed after a long scheduling gap.
+    const auto remaining = [&](float previous, const SSteadyDeadline& deadline) {
+        return static_cast<float>(std::min(static_cast<double>(previous), deadline.Remaining(frame.steady_now)));
+    };
+    m_world_stay_seconds = remaining(m_world_stay_seconds, m_world_stay_deadline);
+    if (m_world_stay_seconds == 0.f) m_world_stay = {};
+    m_mute_timer = remaining(m_mute_timer, m_mute_deadline);
+    if (!m_connected) m_timeout_left = remaining(m_timeout_left, m_timeout_deadline);
+    // This combat talent keeps its previous simulation-time semantics.
+    m_second_chance_cooldown = AdvanceRemainingSeconds(m_second_chance_cooldown, frame.simulation_dt);
 }
 
 void CPlayer::RestrictWorldStay(SWorldHandle world, float seconds)
 {
     m_world_stay_seconds = std::isfinite(seconds) ? std::clamp(seconds, 0.f, 3600.f) : 0.f;
     m_world_stay = m_world_stay_seconds > 0.f ? world : SWorldHandle{};
+    m_world_stay_deadline = SSteadyDeadline::After(m_world_stay_seconds, SFrameTime::steady_clock::now());
 }
 
 bool CPlayer::CanEnterWorld(const CGameWorld& destination) const
 {
-    if (m_world_stay_seconds <= 0.f) return true;
+    if (WorldStayRemaining(SFrameTime::steady_clock::now()) <= 0.f) return true;
     const auto* context = GameContext();
     const auto* locked = context ? context->Worlds().FindWorldById(m_world_stay.id) : nullptr;
     // 世界已销毁或代数变化时撤销约束，避免把玩家困在不存在的房间。
@@ -359,10 +415,11 @@ bool CPlayer::CanEnterWorld(const CGameWorld& destination) const
 void CPlayer::MuteFor(float seconds)
 {
     if (!std::isfinite(seconds) || seconds <= 0.f) return;
-    m_mute_timer = std::max(m_mute_timer, seconds);
+    m_mute_timer = std::max(GetMuteTimer(SFrameTime::steady_clock::now()), seconds);
+    m_mute_deadline = SSteadyDeadline::After(m_mute_timer, SFrameTime::steady_clock::now());
 }
 
-void CPlayer::Unmute() { m_mute_timer = 0.f; }
+void CPlayer::Unmute() { m_mute_timer = 0.f; m_mute_deadline = {}; }
 
 void CPlayer::RegisterValidReport() { m_invalid_report_count = 0; }
 
@@ -878,6 +935,7 @@ void CPlayer::BindRestoredEntity(CEntity* entity)
 {
     ClearNpcInventory();
     CommitOwnedEntity(entity);
+    m_character_resume_pending = false;
 }
 
 bool CPlayer::EnsureNpcInventory(std::string& error)
@@ -932,13 +990,14 @@ void CPlayer::Authenticate(const std::string& account_name)
     m_authenticated = true;
     m_cp_stack.clear();
     m_cp_check_phase = static_cast<uint8_t>(m_player_id & 0x07);
+    CCharacterService::Bind(*this);
     LoadCodex(CAccountDataStore::GetCodex(account_name));
 }
 
 void CPlayer::RecordCodexKill(uint8_t mob_type, uint8_t rarity)
 {
-    // Exotic 不进入图鉴；即使调用方传入旧稀有度也直接忽略。
-    if (static_cast<ERarity>(rarity) == ERarity::Exotic) return;
+    // Expensive 不进入图鉴；即使调用方传入旧稀有度也直接忽略。
+    if (static_cast<ERarity>(rarity) == ERarity::Expensive) return;
     if (!m_authenticated || mob_type == 0 || rarity == 0) return;
     const uint32_t key = (static_cast<uint32_t>(mob_type) << 8) | static_cast<uint32_t>(rarity);
     auto it = m_codex.find(key);

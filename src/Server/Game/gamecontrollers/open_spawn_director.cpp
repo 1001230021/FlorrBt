@@ -1,7 +1,9 @@
 #include "open_spawn_director.h"
 #include "spawn_rules.h"
-#include "../../../Engine/map_tools.h"
-#include "../../../Shared/game_config.h"
+#include "../../../Engine/map_geometry.h"
+#include "../../../Shared/config/mob_config.h"
+#include "../../../Shared/config/petal_config.h"
+#include "../../../Shared/config/world_config.h"
 #include "../../../Shared/spawn_dominance.h"
 #include "../../HotReload/snapshot_archive.h"
 #include "../controllers/melee_controller.h"
@@ -172,6 +174,7 @@ void CountMobsInSpawnZones(CGameWorld& world, std::vector<SSpawnZoneWork>& spawn
     {
         if (!work.zone || work.single_spawn || work.population_limit <= 0) continue;
         world.ForEachEntityInEdgeRange(work.bounds.center, work.bounds.radius, [&work](const CEntity* entity) {
+            if (entity->Plane() != EWorldPlane::Material) return;
             const auto* mob = dynamic_cast<const CMobBase*>(entity);
             if (!CountsForZoneDensity(mob) || !PointInZoneBounds(work.bounds, mob->Pos()) ||
                 !IsPointInZone(*work.zone, mob->Pos()))
@@ -218,7 +221,7 @@ bool CanSpawnAt(CGameWorld& world, const florrbt::Vector2f& pos, float spawn_rad
 
     world.GetSpatialGrid().ForEachInRange(pos, query_radius, [&](const CEntity* entity) {
         const auto* mob = dynamic_cast<const CMobBase*>(entity);
-        if (!mob || mob->IsMarkedForDes() || mob->IsDead()) return;
+        if (!mob || mob->Plane() != EWorldPlane::Material || mob->IsMarkedForDes() || mob->IsDead()) return;
 
         const float dist_sq = DistanceSq(mob->Pos(), pos);
         if (dist_sq <= density_query_radius_sq && CountsForZoneDensity(mob)) ++nearby_mobs;

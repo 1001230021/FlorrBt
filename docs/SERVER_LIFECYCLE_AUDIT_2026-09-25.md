@@ -68,7 +68,7 @@
 
 - [states.cpp](../src/Server/Game/states/states.cpp#L379)：状态创建时缓存 `m_old_team`；析构时无条件恢复。
 - [gameworld.cpp](../src/Server/Game/gameworld.cpp#L2177)：跨世界转移复用同一个玩家实体，保留状态，再调用目标 controller 的进入回调。
-- [pvp_controller.cpp](../src/Server/Game/gamecontrollers/pvp_controller.cpp#L96)：进入世界先分配队伍，再清理配装；后续 Tick 只维护配装，没有重新纠正队伍。
+- [pvp_controller.cpp](../src/Server/Game/controllers/pvp/pvp_controller.cpp#L96)：进入世界先分配队伍，再清理配装；后续 Tick 只维护配装，没有重新纠正队伍。
 - [flower.cpp](../src/Server/Game/entities/flower.cpp#L707)：卸下/禁用 Corruption 且不在扩散范围时移除状态。
 - [dev_debug_service.cpp](../src/Server/DevTools/dev_debug_service.cpp#L640)：玩家传送入口确实可以直接调用跨世界转移。
 

@@ -1,0 +1,211 @@
+{
+  "type": "tileset",
+  "version": "1.10",
+  "name": "meadow",
+  "tilewidth": 256,
+  "tileheight": 256,
+  "tilerendersize": "grid",
+  "columns": 0,
+  "margin": 0,
+  "spacing": 0,
+  "tilecount": 32,
+  "grid": {
+    "orientation": "orthogonal",
+    "width": 1,
+    "height": 1
+  },
+  "tiles": [
+    {
+      "id": 0,
+      "image": "meadow_c_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 1,
+      "image": "meadow_c_1.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 2,
+      "image": "meadow_c_2.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 3,
+      "image": "meadow_c_3.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 4,
+      "image": "meadow_c_4.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 5,
+      "image": "meadow_c_5.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 6,
+      "image": "meadow_c_6.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 7,
+      "image": "meadow_c_7.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 8,
+      "image": "meadow_hedge_tl_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 9,
+      "image": "meadow_hedge_tr_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 10,
+      "image": "meadow_hedge_t_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 11,
+      "image": "meadow_hedge_bl_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 12,
+      "image": "meadow_hedge_l_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 13,
+      "image": "meadow_hedge_diag1_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 14,
+      "image": "meadow_hedge_bri_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 15,
+      "image": "meadow_hedge_br_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 16,
+      "image": "meadow_hedge_diag2_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 17,
+      "image": "meadow_hedge_r_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 18,
+      "image": "meadow_hedge_bli_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 19,
+      "image": "meadow_hedge_b_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 20,
+      "image": "meadow_hedge_tri_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 21,
+      "image": "meadow_hedge_tli_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 22,
+      "image": "meadow_hedge_c_0.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 23,
+      "image": "meadow_hedge_island.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 24,
+      "image": "meadow_obstacle_clover.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 25,
+      "image": "meadow_obstacle_daisy.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 26,
+      "image": "meadow_obstacle_rosette.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 27,
+      "image": "meadow_obstacle_stump.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 28,
+      "image": "meadow_obstacle_mushroom.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 29,
+      "image": "meadow_obstacle_rock.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 30,
+      "image": "meadow_obstacle_twig.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    },
+    {
+      "id": 31,
+      "image": "meadow_obstacle_burr.svg",
+      "imagewidth": 256,
+      "imageheight": 256
+    }
+  ]
+}

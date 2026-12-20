@@ -3,13 +3,15 @@
 #include "test_framework.h"
 #include "Server/Game/controller_params.h"
 #include "Server/Game/entities/mob.h"
-#include "Server/Game/gamecontrollers/mob_pvp_controller.h"
-#include "Server/Game/gamecontrollers/waitingcontroller.h"
-#include "Server/Game/gamecontrollers/world_controller_factory.h"
+#include "Server/Game/controllers/mob_pvp/mob_pvp_controller.h"
+#include "Server/Game/controllers/waiting/waiting_controller.h"
+#include "Server/Game/controllers/world_controller_factory.h"
 #include "Server/Game/gameworld.h"
 #include "Server/Game/player.h"
 
 #include <memory>
+#include <jansson.h>
+#include <filesystem>
 
 bool RegisterMobs(std::string& error);
 
@@ -225,6 +227,81 @@ TEST(RoomConfigCommandKeyAliasesMapToPaths)
     CHECK(room.waiting->ResolveCommandKey("start_team", path) && path == "controller.start_team");
     CHECK(!room.waiting->ResolveCommandKey("map_path", path));
     CHECK(!room.waiting->ResolveCommandKey("pheromone_group_count", path));
+    // 下拉选项发送规范值，不仅要在 schema 中出现，还必须可实际提交。
+    CHECK(room.Apply(*room.owner, {{"room.policy", "minimum_players", false}}).ok);
+    CHECK(room.waiting->GetConfig().release_policy == EWaitingReleasePolicy::MinimumPlayers);
+}
+
+TEST(RoomConfigAdvertisedControllersCanAllBeApplied)
+{
+    RoomFixture room(world_controller_keys::mob_pvp);
+    const std::string schema = room.waiting->BuildConfigSchemaJson();
+    std::unique_ptr<json_t, decltype(&json_delete)> data(json_loads(schema.c_str(), 0, nullptr), json_delete);
+    CHECK(data); if (!data) return;
+    const json_t* fields = json_object_get(data.get(), "fields");
+    const json_t* options = nullptr;
+    for (std::size_t index = 0; index < json_array_size(fields); ++index)
+    {
+        const json_t* field = json_array_get(fields, index);
+        const char* path = json_string_value(json_object_get(field, "path"));
+        if (path && std::string_view(path) == "room.controller") options = json_object_get(field, "options");
+    }
+    CHECK(json_array_size(options) == std::size(map_declarations::kCreatableControllers));
+    for (std::size_t index = 0; index < json_array_size(options); ++index)
+    {
+        const char* value = json_string_value(json_object_get(json_array_get(options, index), "value"));
+        CHECK(value); if (!value) continue;
+        CHECK(map_declarations::ControllerKeyForName(value) == value);
+        const auto result = room.Apply(*room.owner, {{"room.controller", value, false}});
+        CHECK(result.ok);
+        CHECK(room.waiting->GetConfig().game_controller_key == value);
+    }
+    const auto before = room.waiting->GetConfig().game_controller_key;
+    CHECK(!room.Apply(*room.owner, {{"room.controller", "world_controller.unknown", false}}).ok);
+    CHECK(!room.Apply(*room.owner, {{"room.controller", "world_controller.waiting", false}}).ok);
+    CHECK(room.waiting->GetConfig().game_controller_key == before);
+    CHECK(map_declarations::ControllerKeyForName("open") == world_controller_keys::open);
+    CHECK(map_declarations::ControllerKeyForName("mob_pvp") == world_controller_keys::mob_pvp);
+}
+
+TEST(RoomConfigMapCatalogIncludesUnregisteredLocalMaps)
+{
+    RoomFixture room;
+    const std::string schema = room.waiting->BuildConfigSchemaJson();
+    CHECK(schema.find("data/maps/pvp_altar.tmj") != std::string::npos);
+    CHECK(schema.find("data/maps/ocean.tmj") != std::string::npos);
+    for (const auto& entry : std::filesystem::directory_iterator("data/maps"))
+    {
+        if (!entry.is_regular_file() || entry.path().extension() != ".tmj") continue;
+        CHECK(schema.find(entry.path().generic_string()) != std::string::npos);
+    }
+    CHECK(room.Apply(*room.owner, {{"room.map", "data/maps/pvp_altar.tmj", false},
+                                  {"room.controller", "world_controller.mob_pvp", false}}).ok);
+    CHECK(room.waiting->GetConfig().game_map_path == "data/maps/pvp_altar.tmj");
+}
+
+TEST(MobPvpControllerOwnsItsAllowedMapCatalog)
+{
+    RoomFixture room(world_controller_keys::mob_pvp);
+    const auto schema = room.waiting->BuildConfigSchemaJson();
+    CHECK(schema.find("data/maps/pvp_altar.tmj") != std::string::npos);
+    CHECK(schema.find("data/maps/test.tmj") != std::string::npos);
+    CHECK(schema.find("data/maps/garden.tmj") == std::string::npos);
+    const auto before = room.waiting->GetConfig().game_map_path;
+    CHECK(!room.Apply(*room.owner, {{"room.map", "data/maps/garden.tmj", false}}).ok);
+    CHECK(room.waiting->GetConfig().game_map_path == before);
+    CHECK(room.Apply(*room.owner, {{"room.controller", "open", false}, {"room.map", "data/maps/garden.tmj", false}}).ok);
+    CHECK(room.Apply(*room.owner, {{"room.controller", "mob_pvp", false}}).ok);
+    CHECK(room.waiting->GetConfig().game_map_path == "data/maps/pvp_altar.tmj");
+}
+
+TEST(MobPvpEntriesPreserveLongPlayerNames)
+{
+    std::vector<SMobPvpEntry> entries{{std::string(64, 'a'), 2, EMobType::Hornet, ERarity::Primordial, 999999.f, 999999.f}};
+    std::vector<SMobPvpEntry> restored; std::string error;
+    CHECK(ParseMobPvpEntries(SerializeMobPvpEntries(entries), restored, error));
+    CHECK(restored.size() == 1);
+    if (!restored.empty()) CHECK(restored[0].player == entries[0].player && restored[0].x == entries[0].x);
 }
 
 TEST(MobPvpConfigSchemaExposesEntriesCollection)
@@ -232,6 +309,20 @@ TEST(MobPvpConfigSchemaExposesEntriesCollection)
     RoomFixture room(world_controller_keys::mob_pvp);
     if (!room.waiting) return;
     const std::string schema = room.waiting->BuildConfigSchemaJson();
+    json_error_t parse_error{};
+    std::unique_ptr<json_t, decltype(&json_delete)> document(
+        json_loadb(schema.data(), schema.size(), 0, &parse_error), json_delete);
+    CHECK(document != nullptr);
+    if (!document) return;
+    const json_t* collection_fields = json_object_get(
+        json_array_get(json_object_get(document.get(), "collections"), 0), "fields");
+    CHECK(json_array_size(collection_fields) == 6);
+    for (const std::size_t index : {2u, 3u})
+    {
+        const json_t* options = json_object_get(json_array_get(collection_fields, index), "options");
+        CHECK(json_is_array(options));
+        CHECK(json_array_size(options) > 1);
+    }
     CHECK(schema.find("\"controller\":\"world_controller.mob_pvp\"") != std::string::npos);
     CHECK(schema.find("\"collections\":[{\"path\":\"controller.entries\"") != std::string::npos);
     CHECK(schema.find("\"maxItems\":32") != std::string::npos);
@@ -241,7 +332,7 @@ TEST(MobPvpConfigSchemaExposesEntriesCollection)
     CHECK(schema.find("\"value\":\"PlayerFlower\"") == std::string::npos);
     CHECK(schema.find("\"value\":\"NormalFlower\"") == std::string::npos);
     CHECK(schema.find("\"value\":\"centipede_body\"") == std::string::npos);
-    CHECK(schema.find("\"value\":\"Exotic\"") == std::string::npos);
+    CHECK(schema.find("\"value\":\"Expensive\"") == std::string::npos);
     // 其它玩法不声明集合。
     RoomFixture pvp_room;
     CHECK(pvp_room.waiting->BuildConfigSchemaJson().find("\"collections\":[]") != std::string::npos);
@@ -276,10 +367,10 @@ TEST(MobPvpEntriesAreAtomicAndBoundedByMaxMobs)
     if (!rejected.errors.empty()) CHECK(rejected.errors.front().path == "controller.entries");
     CHECK(room.waiting->GetConfig().game_controller_params.Get("entries") == stored);
 
-    // Exotic 是生成时统一附加的标记，实际品质不能填 Exotic。
-    const std::string exotic =
-        R"([{"player":"","team":1,"mob":"Beetle","rarity":"Exotic","x":10,"y":10}])";
-    CHECK(!room.Apply(*room.owner, {{"controller.entries", exotic, false}}).ok);
+    // Expensive 是生成时统一附加的标记，实际品质不能填 Expensive。
+    const std::string expensive =
+        R"([{"player":"","team":1,"mob":"Beetle","rarity":"Expensive","x":10,"y":10}])";
+    CHECK(!room.Apply(*room.owner, {{"controller.entries", expensive, false}}).ok);
 
     // 直接提交超过总上限的生成表会被跨字段校验拒绝；当前配置保持不变。
     CHECK(room.Apply(*room.owner, {{"controller.entries", "", true}}).ok);
@@ -309,6 +400,7 @@ TEST(MobPvpSpawnsEntriesThenFillsToTheTotalCount)
     auto controller = std::make_unique<CMobPvpController>(params);
     auto* rules = controller.get();
     CHECK(world.SetController(std::move(controller)));
+    world.Tick(0.05f);
     CHECK(rules->MaxMobs() == 4);
     // 显式条目拿到固定身体句柄，随机填充不会影响这两项。
     const auto& bodies = rules->Bodies();
@@ -320,7 +412,7 @@ TEST(MobPvpSpawnsEntriesThenFillsToTheTotalCount)
     if (beetle)
     {
         CHECK(beetle->GetRarity() == ERarity::Super);
-        CHECK(beetle->IsExotic());
+        CHECK(beetle->IsExpensive());
         CHECK(beetle->Team() == 2);
     }
     if (hornet)
@@ -329,15 +421,15 @@ TEST(MobPvpSpawnsEntriesThenFillsToTheTotalCount)
         CHECK(hornet->Team() == 1);
     }
 
-    int total = 0, exotic = 0;
+    int total = 0, expensive = 0;
     world.ForEachEntity([&](CEntity* entity) {
         auto* mob = dynamic_cast<CMobBase*>(entity);
         if (!mob) return;
         ++total;
-        if (mob->IsExotic()) ++exotic;
+        if (mob->IsExpensive()) ++expensive;
     });
-    // 随机填充类型可能带体节，因此总数以“至少生成 max_mobs 个 Exotic 生物”为准。
+    // 随机填充类型可能带体节，因此总数以“至少生成 max_mobs 个 Expensive 生物”为准。
     CHECK(total >= 4);
-    CHECK(exotic >= 4);
+    CHECK(expensive >= 4);
 }
 

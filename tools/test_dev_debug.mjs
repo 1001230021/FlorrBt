@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { transitionPanel } from "../web/src/panel_motion.js";
+import { resizeCanvasSurface, releaseCanvas } from '../web/src/canvas_memory.js';
 import { DebugFrameDecoder, packDebugMessage, DEBUG_SELECTION_LIMIT } from "../web/src/dev_debug_protocol.js";
 import * as model from "../web/src/dev_debug_model.js";
 import { stepFlowerFace } from "../web/src/flower_renderer.js";
@@ -10,7 +12,21 @@ import { stepEntityGait, sampleEntityVelocity } from '../web/src/entity_motion.j
 import { getSpritePhase,createSpriteMotionScope,withSpriteMotionScope } from '../web/src/sprite_motion.js';
 import { createBurrowParticles } from "../web/src/burrow_particles.js";
 import { flagAttacking, flagDefending, flagDead, playerFlowerType, normalFlowerType, mechaFlowerType, dummyType, titanType } from "../web/src/game_ids.js";
-import { parseServerMessage, ServerType } from "../web/src/protocol.js";
+import { ChatFlag, packChat, parseServerMessage, rarityDescription, rarityName, ServerType } from "../web/src/protocol.js";
+import { initI18n, t } from "../web/src/i18n.js";
+import { CommandId } from "../web/src/command_ids.js";
+import { encodeCommand } from "../web/src/command_codec.js";
+
+const localeGlobals = { fetch: globalThis.fetch, document: globalThis.document };
+try {
+  globalThis.fetch = async url => ({ ok: true, json: async () => JSON.parse(readFileSync(url, "utf8")) });
+  globalThis.document = { documentElement: {}, querySelectorAll: () => [] };
+  assert.equal((await initI18n("zh-Hans")).ok, true);
+} finally {
+  globalThis.fetch = localeGlobals.fetch;
+  if (localeGlobals.document === undefined) delete globalThis.document;
+  else globalThis.document = localeGlobals.document;
+}
 
 const frame = value => {
   const bytes = new TextEncoder().encode(JSON.stringify(value)), packet = new Uint8Array(bytes.length + 6);
@@ -69,6 +85,8 @@ assert.equal(visual.entityId,42);assert.equal(visual.entityGeneration,'fffffffff
 assert.equal(visual.segment.rootGeneration,'fffffffffffffffe');assert.deepEqual(visual.presentation,visualRaw.presentation);
 assert.equal(visual.runtimeValue,3e10);assert.equal(visual.primarySlots[0].copies[0].visual,3e10);
 assert.equal(model.debugRenderSnapshot({...visualRaw,radius:5,renderRadius:300}).radius,300,'visual area radius is separate from inspected collision radius');
+const pallidVisual = model.debugRenderSnapshot({ ...visualRaw, pallid: { plane: 1, phase: 1, detachment: .75 } });
+assert.deepEqual(pallidVisual.pallid, { plane: 1, phase: 1, detachment: .75 }, 'dev snapshots retain authoritative detachment');
 getSpritePhase(42,'isolation',0,1,0);const nativePhase=getSpritePhase(42,'isolation',.1,1,0);
 withSpriteMotionScope(createSpriteMotionScope(),()=>assert.equal(getSpritePhase(42,'isolation',.1,50,2),2));
 assert.equal(getSpritePhase(42,'isolation',.1,1,0),nativePhase,'dev motion cannot change the normal scene phase');
@@ -104,7 +122,9 @@ function element(tag = "div") {
     focus() { active = this; }, setPointerCapture() {}, releasePointerCapture() {},
     getBoundingClientRect() { return { left: 0, top: 0, right: 800, bottom: 500, width: 800, height: 500 }; },
     getContext() { return new Proxy({}, { get: (_, name) => name === "measureText" ? () => ({ width: 40 }) : () => {} }); },
-    classList: { toggle(name, on) { if (on) classes.add(name); else classes.delete(name); }, contains(name) { return classes.has(name); } },
+    classList: { add(...names) { for (const name of names) classes.add(name); },
+      remove(...names) { for (const name of names) classes.delete(name); },
+      toggle(name, on) { if (on) classes.add(name); else classes.delete(name); }, contains(name) { return classes.has(name); } },
   };
   return el;
 }
@@ -127,6 +147,9 @@ const loadedMaps = [];
 let failMapLoad = false, debugMapState;
 const timers = new Map(); let timer = 0;
 const scope = {
+  transitionPanel,
+  resizeCanvasSurface, releaseCanvas,
+  t, rarityName, rarityDescription,
   ...model, DebugFrameDecoder, packDebugMessage, DEBUG_SELECTION_LIMIT, stepFlowerFace, stepRenderZoom, stepEntityGait, sampleEntityVelocity, createBurrowParticles, flagAttacking, flagDefending, flagDead,
   playerFlowerType, normalFlowerType, mechaFlowerType, dummyType, titanType,
   document, navigator: {}, window: { innerWidth: 1400, innerHeight: 900, devicePixelRatio: 1, prompt: () => "3", confirm: () => true },
@@ -174,7 +197,8 @@ const refresh = socket.sent.findLast(message => message.op === "refresh");
 socket.message({ kind: "result", request: refresh.request, ok: true, message: "World view refreshed" });
 await Promise.resolve();
 socket.message({ kind: "snapshot", world: 1, worldGeneration: "5", entities: [
-  { ...entities[0], pos: { x: 100, y: 80 }, radius: 15, entityType: playerFlowerType, visible: true, flags: flagDead },
+  { ...entities[0], pos: { x: 100, y: 80 }, radius: 15, entityType: playerFlowerType, visible: true, flags: flagDead,
+    pallid: { plane: 1, phase: 0, detachment: .25, lockSeconds: 0 } },
   { ...entities[1], pos: { x: 150, y: 80 }, radius: 15, entityType: 7, visible: true, flags: 0 },
 ] });
 clock += 120; ui.render(clock);
@@ -188,6 +212,7 @@ canvas.fire("pointerdown", { button: 0, pointerId: 1, clientX: 400, clientY: 250
 canvas.fire("pointerup", { button: 0, pointerId: 1, clientX: 400, clientY: 250 });
 assert.match(find("dev-view-footer").children[0].textContent, /已选 1/);
 assert.ok(find("dev-menu"), "left-click must expose entity operations immediately");
+assert.equal(find("dev-detachment-control").children[1].value, "25", "the slider reflects the selected entity's detachment");
 assert.ok(socket.sent.some(message => message.op === "inspect" && message.id === 1 && message.generation === "10"));
 const inspection = socket.sent.findLast(message => message.op === "inspect");
 socket.message({ kind: "result", request: inspection.request, ok: true, message: "Entity", data: {
@@ -216,6 +241,22 @@ const action = socket.sent.findLast(message => message.op === "entity_action");
 assert.equal(action.action, "team"); assert.equal(action.team, 3); assert.equal(action.targets.length, 2);
 assert.equal(action.worldGeneration, "5");
 socket.message({ kind: "result", request: action.request, ok: true, message: "offline action accepted" });
+const detachmentInput = find("dev-detachment-control").children.find(node => node.tagName === "INPUT");
+detachmentInput.value = "75"; detachmentInput.fire("input");
+assert.equal(find("dev-detachment-control").children.at(-1).textContent, "75%");
+find("dev-toolbar").children.find(node => node.textContent === "应用到选中实体").fire("click");
+const detachmentAction = socket.sent.findLast(message => message.op === "entity_action");
+assert.equal(detachmentAction.action, "detachment"); assert.equal(detachmentAction.value, 75);
+assert.equal(detachmentAction.targets.length, 2); assert.equal(detachmentAction.worldGeneration, "5");
+socket.message({ kind: "result", request: detachmentAction.request, ok: true, message: "Detachment set" });
+canvas.fire("contextmenu", { clientX: 650, clientY: 440 });
+assert.ok(find("dev-menu").children.some(node => node.textContent.includes("设置此处砖瓦为 75%")));
+find("dev-menu").children.find(node => node.textContent.includes("设置此处砖瓦")).fire("click");
+const fieldCellAction = socket.sent.findLast(message => message.op === "field_cell");
+assert.equal(fieldCellAction.value, 75); assert.equal(fieldCellAction.plane, 0);
+assert.equal(fieldCellAction.worldGeneration, "5");
+assert.ok(Number.isFinite(fieldCellAction.x) && Number.isFinite(fieldCellAction.y));
+socket.message({ kind: "result", request: fieldCellAction.request, ok: true, message: "Detachment tile set" });
 canvas.fire("contextmenu", { clientX: 650, clientY: 440 });
 assert.ok(find("dev-menu").children.some(node => node.textContent.includes("生成生物")));
 const oldWorld = socket.sent.findLast(message => message.op === "view");
@@ -239,6 +280,10 @@ assert.equal(rendered.entities, renderMap, "observer render collections are reus
 assert.equal(rendered.entities.size, 1, "offscreen records are not submitted to the renderer");
 assert.equal([...rendered.entities.values()][0].raw.radius, 0.01, "tiny visible entities still render");
 assert.equal(find("dev-viewport").dataset.count, "2", "culling never deletes authoritative records");
+const selectedPoint = model.pointToDebugScreen({ x: 100, y: 80 }, rendered.camera, { width: 800, height: 500 });
+canvas.fire("pointerdown", { button: 0, pointerId: 1, clientX: selectedPoint.x, clientY: selectedPoint.y });
+canvas.fire("pointerup", { button: 0, pointerId: 1, clientX: selectedPoint.x, clientY: selectedPoint.y });
+assert.equal(find("dev-detachment-control").children[1].value, "0", "selecting an entity without Pallid state resets the slider");
 ui.close(); await Promise.resolve();
 assert.equal(closed, 1); assert.equal(ui.isOpen(), false); assert.equal(socket.readyState, 3); assert.equal(timers.size, 0);
 assert.equal(background.inert, false, "closing restores the original game's focus state");
@@ -247,11 +292,31 @@ const mapSource = readFileSync(new URL("../web/src/map_renderer.js", import.meta
 assert.match(mapSource, /state = appState/);
 assert.match(mapSource, /loadMapDecorations\(tmj,\s*path,\s*token,\s*state\)/);
 const gameSource = readFileSync(new URL("../web/src/game.js", import.meta.url), "utf8");
+const entrySource = gameSource.match(/^function requestDevDebug\(\) \{[\s\S]*?^\}/m)[0];
+const ticketPackets = [], ticketErrors = [];
+let canSendTicketRequest = false;
+const requestDevDebug = vm.runInNewContext(`${entrySource}\nrequestDevDebug`, {
+  state: { authenticated: true, connected: true }, devDebugUi: null, devDebugRequestAt: -Infinity,
+  performance: { now: () => 1000 }, ChatFlag, CommandId,
+  sendCommand(id, args) {
+    if (!canSendTicketRequest) return false;
+    ticketPackets.push(encodeCommand(id, args));
+    return true;
+  },
+  addConsoleLine: (_, kind) => ticketErrors.push(kind),
+});
+requestDevDebug();
+assert.deepEqual(ticketErrors, ["error"], "the console reports a failed ticket request");
+canSendTicketRequest = true;
+requestDevDebug();
+requestDevDebug();
+assert.deepEqual(ticketPackets, [packChat(ChatFlag.Local, "/dev_debug")], "failed requests can retry and successful ones are throttled");
 assert.match(gameSource, /const rawMove = state\.devDebugOpen \? \{ x: 0, y: 0 \}/);
-assert.match(gameSource, /const effectiveAttacking = !state\.devDebugOpen && attacking/);
+assert.match(gameSource, /const effectiveAttacking = !state\.devDebugOpen && !state\.roomConfigOpen && attacking/);
 assert.match(gameSource, /const effectiveDefending = !state\.devDebugOpen/);
 const debugServerSource = readFileSync(new URL("../src/Server/DevTools/dev_debug_service.cpp", import.meta.url), "utf8");
 assert.equal([...debugServerSource.matchAll(/Set\((?:entry|out), "mapPath", Str\(world->GetMapPath\(\)\)\)/g)].length, 3,
   "world status, player details and entity snapshots must include the actual map path");
 assert.match(debugServerSource, /else if \(op == "refresh"\)[\s\S]*?Reply\(session, request, true, "World view refreshed"\)/);
+assert.match(debugServerSource, /else if \(op == "field_cell"\)[\s\S]*?SetCellConcentration/);
 console.log("PASS debug framing/tickets, map paths and reload retry, camera, selection/groups, world identities, restored render state, fake-socket workspace and input isolation");

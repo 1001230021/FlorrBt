@@ -79,7 +79,7 @@ bool IWorldModule::RequestCloseMountedWorld(SWorldHandle child, bool completed)
     return true;
 }
 
-void IWorldModule::UpdateMountedWorlds(float dt)
+void IWorldModule::UpdateMountedWorlds(double real_elapsed_seconds)
 {
     auto entries = std::move(m_mount_entries);
     m_mount_entries.clear();
@@ -132,7 +132,8 @@ void IWorldModule::UpdateMountedWorlds(float dt)
             for (const auto& player : child->GameContext()->Players())
                 if (player && player->IsAuthenticated() && player->IsInStartMenu() && player->MenuResumeWorld() == mount.child)
                 { occupied = true; break; }
-        mount.empty_seconds = occupied ? 0.f : mount.empty_seconds + std::max(0.f, dt);
+        mount.empty_seconds = occupied ? 0.f : static_cast<float>(std::min(30.0,
+            static_cast<double>(mount.empty_seconds) + real_elapsed_seconds));
         if (mount.empty_seconds >= 30.f) RequestCloseMountedWorld(mount.child, false);
     }
     auto closes = std::move(m_mount_closes);

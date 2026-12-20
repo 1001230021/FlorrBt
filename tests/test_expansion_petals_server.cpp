@@ -9,6 +9,34 @@
 
 bool RegisterPetals(std::string& error);
 
+TEST(PlankDefenseUsesOneFixedReachReduction)
+{
+    std::string error; CHECK(RegisterPetals(error)); CHECK(RegisterMobs(error));
+    CGameWorld world("data/maps/test.tmj", 913); world.SetController(nullptr); world.ClearEntitiesForRestore();
+    SFlowerStats stats; stats.max_health = 100.f; stats.radius = 20.f;
+    auto owned = std::make_unique<CNormalFlower>(&world, florrbt::Vector2f{400.f, 400.f}, 20.f,
+                                                EMobType::NormalFlower, ERarity::Common, stats);
+    auto* flower = dynamic_cast<CFlower*>(world.InsertEntity(std::move(owned)));
+    CHECK(flower); if (!flower) return;
+    flower->SetDefending(true);
+    const auto* prototype = FindPetalPrototype(EPetalType::Plank);
+    CHECK(prototype); if (!prototype) return;
+    flower->LoadPetalSlot(0, prototype, ERarity::Common);
+    auto& slot = flower->GetSlots()[0];
+    slot.SpawnCopy(0, flower);
+    flower->Tick(.05f); // establishes layout copy indices and runs one normal, collision-free slot tick
+    CPetal* plank = slot.m_p_petals[0];
+    CHECK(plank); if (!plank) return;
+    plank->RefreshOrbitAnchor(flower);
+    prototype->m_p_behavior->OnTick(plank, ERarity::Common, flower, .05f);
+
+    const float effective_follow = game_config::default_petal_orbit_k *
+        game_config::default_petal_follow_k_multiplier * game_config::default_petal_follow_multiplier;
+    const float one_reduction = flower->GetBaseStats()->radius + game_config::default_petal_orbit_radius +
+        game_config::default_petal_neutral_reach + game_config::default_petal_defend_offset;
+    CHECK_NEAR(std::hypot(plank->m_vel.x, plank->m_vel.y) / effective_follow, one_reduction, .01f);
+}
+
 TEST(NativeDominoAndDiceUseStoredFacesForActualDamage)
 {
     std::string error; CHECK(RegisterPetals(error)); CHECK(RegisterMobs(error));

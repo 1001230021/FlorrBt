@@ -23,7 +23,7 @@ class CChainEntity final : public CEntity
 {
   public:
     CChainEntity(CGameWorld* world, CEntity& first, CEntity& second, float max_length, float integrity,
-                 float elasticity, CEntity* lease_owner);
+                 float elasticity, CEntity* lease_owner, bool pallid_network = false);
 
     void OnTickActions(float) override {}
     bool CanCollide() const override { return false; }
@@ -45,6 +45,14 @@ class CChainEntity final : public CEntity
     float Integrity() const { return std::max(0.f, Health()); }
     float Tension() const { return m_tension; }
     float Elasticity() const { return m_elasticity; }
+    bool IsPallidNetworkEdge() const { return m_pallid_network; }
+    float NetworkAge() const { return m_network_age; }
+    float NetworkWidth() const { return m_network_width; }
+    void RestoreNetworkState(float age, float width)
+    {
+        m_network_age = m_pallid_network && std::isfinite(age) ? std::clamp(age, 0.f, 3600.f) : 0.f;
+        if (m_pallid_network && std::isfinite(width) && width > 0.f) m_network_width = width;
+    }
     bool HasLease() const { return m_lease_ref.IsValid(); }
     std::string SnapshotName() const;
     void RestoreState(float integrity, float tension)
@@ -69,5 +77,8 @@ class CChainEntity final : public CEntity
     // 零为定长约束，正值为弹簧，负值为单向绳索。
     float m_elasticity = -1.f;
     float m_tension = 0.f;
+    float m_network_age = 0.f;
+    float m_network_width = 0.f;
+    bool m_pallid_network = false;
     bool m_lease_notified = false;
 };

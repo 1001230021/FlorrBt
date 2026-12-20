@@ -1,5 +1,6 @@
 #include "state_zone.h"
-#include "../../Shared/game_config.h"
+#include "../../Shared/config/mob_config.h"
+#include "../../Shared/config/world_config.h"
 #include "../../Shared/tools.h"
 #include "entities/flower.h"
 #include "entities/mob.h"
@@ -56,7 +57,7 @@ void CStateZone::Apply()
     if (!world || !m_state || Radius() <= 0.f) return;
 
     world->ForEachEntityInEdgeRange(Pos(), Radius(), [this](CEntity* entity) {
-        if (!entity || entity == this) return;
+        if (!entity || entity == this || !SharesPlane(*entity)) return;
         if (entity->IsDead() || !entity->CanCollide()) return;
         const float radius = Radius() + std::max(0.f, entity->Radius());
         if (DistanceSq(Pos(), entity->Pos()) > radius * radius) return;
@@ -90,6 +91,7 @@ CSpiderWebZone::CSpiderWebZone(CGameWorld* world, florrbt::Vector2f pos, float r
           MakeEntityType(EEntityType::StateZone, server_spider_web_entity_type))
 {
     SetTeam(owner ? owner->Team() : 0);
+    if (owner) RestorePlaneState(owner->Plane(), {});
     Mass() = 0.f;
     Health() = 1.f;
     m_timer = lifetime;

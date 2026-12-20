@@ -1,10 +1,11 @@
 #pragma once
-#include "../../Shared/shared.h"
+#include "../../Shared/gameplay_types.h"
 #include "../../Shared/rarity.h"
 #include "../../Shared/math_types.h"
 #include "../../Shared/terrain_rules.h"
 #include "../../Shared/source_effects.h"
 #include "../../Shared/entity_presentation.h"
+#include "detachment.h"
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -89,17 +90,17 @@ enum class EEntityTickMode : std::uint8_t
     PlayerVisible,
 };
 
-// Exotic 只是实体上的修饰标记：实体始终持有一个用于全部计算的真实品质。
+// Expensive 只是实体上的修饰标记：实体始终持有一个用于全部计算的真实品质。
 struct SEntityRarity
 {
     ERarity actual = ERarity::Null;
-    bool exotic = false;
+    bool expensive = false;
 };
 
-inline SEntityRarity ResolveEntityRarity(ERarity requested, ERarity actual_if_exotic = ERarity::Common)
+inline SEntityRarity ResolveEntityRarity(ERarity requested, ERarity actual_if_expensive = ERarity::Common)
 {
-    if (requested == ERarity::Exotic)
-        return {actual_if_exotic == ERarity::Exotic ? ERarity::Common : actual_if_exotic, true};
+    if (requested == ERarity::Expensive)
+        return {actual_if_expensive == ERarity::Expensive ? ERarity::Common : actual_if_expensive, true};
     return {requested, false};
 }
 
@@ -114,46 +115,60 @@ class CEntity
     }
     virtual ~CEntity() = default;
 
-    // 实际品质：所有数值、内容表、掉落与图鉴都使用它；永远是真实品质而不是 Exotic。
+    // 实际品质：所有数值、内容表、掉落与图鉴都使用它；永远是真实品质而不是 Expensive。
     virtual ERarity GetRarity() const { return m_rarity; }
     ERarity Rarity() const { return m_rarity; }
-    bool IsExotic() const { return m_exotic; }
-    // 线上展示品质：Exotic 实体仍然按 Exotic 发给客户端。
-    ERarity NetworkRarity() const { return m_exotic ? ERarity::Exotic : m_rarity; }
+    bool IsExpensive() const { return m_expensive; }
+    // 线上展示品质：Expensive 实体仍然按 Expensive 发给客户端。
+    ERarity NetworkRarity() const { return m_expensive ? ERarity::Expensive : m_rarity; }
 
     // 创建时赋值，不触发重建回调。
     void InitializeRarity(ERarity requested)
     {
         const SEntityRarity resolved = ResolveEntityRarity(requested);
         m_rarity = resolved.actual;
-        m_exotic = resolved.exotic;
+        m_expensive = resolved.expensive;
     }
 
     // 生命周期中修改品质；派生类通过 OnRarityChanged 重建属性。
     void SetRarity(ERarity requested)
     {
         const SEntityRarity resolved = ResolveEntityRarity(requested);
-        if (resolved.actual == m_rarity && resolved.exotic == m_exotic) return;
+        if (resolved.actual == m_rarity && resolved.expensive == m_expensive) return;
         const ERarity previous = m_rarity;
         m_rarity = resolved.actual;
-        m_exotic = resolved.exotic;
+        m_expensive = resolved.expensive;
         OnRarityChanged(previous, m_rarity);
     }
 
-    // 显式指定 Exotic 的实际品质（运行时使用），并保留 Exotic 标记。
-    void SetExoticRarity(ERarity actual)
+    // 显式指定 Expensive 的实际品质（运行时使用），并保留 Expensive 标记。
+    void SetExpensiveRarity(ERarity actual)
     {
-        if (actual == ERarity::Exotic || actual == ERarity::Null) actual = ERarity::Common;
-        if (actual == m_rarity && m_exotic) return;
+        if (actual == ERarity::Expensive || actual == ERarity::Null) actual = ERarity::Common;
+        if (actual == m_rarity && m_expensive) return;
         const ERarity previous = m_rarity;
         m_rarity = actual;
-        m_exotic = true;
+        m_expensive = true;
         OnRarityChanged(previous, m_rarity);
     }
 
-    void MarkExotic(bool exotic = true) { m_exotic = exotic; }
+    void MarkExpensive(bool expensive = true) { m_expensive = expensive; }
 
     CGameWorld* GameWorld() const { return m_p_game_world; }
+    // Legacy plane IDs are accepted when loading older saves. Gameplay has one world layer.
+    EWorldPlane Plane() const { return EWorldPlane::Material; }
+    const SDetachmentState& Detachment() const { return m_detachment; }
+    bool SharesPlane(const CEntity& other) const { return GameWorld() == other.GameWorld() && Plane() == other.Plane(); }
+    void RestorePlaneState(EWorldPlane plane, SDetachmentState state);
+    bool SetDetachmentValue(float value);
+    bool ApplyDetachmentDelta(float delta);
+    double TransferDetachment(double delta);
+    float RefundDetachment(float amount);
+    bool CanSpendDetachment(float amount) const;
+    bool TrySpendDetachment(float amount);
+    bool TryLockDetachment(float seconds, int slot = -1, std::uint64_t slot_epoch = 0,
+                           ERarity rarity = ERarity::Null);
+    float DetachmentThreshold() const;
     SEntityHandle GetHandle() const;
     CGameContext* GameContext();
 
@@ -290,6 +305,7 @@ class CEntity
     }
 
     CGameWorld* m_p_game_world = nullptr;
+    SDetachmentState m_detachment;
     SEntityTypeInfo m_entity_type;
     SEntityPresentation m_presentation;
     SEntityHandle m_last_damage_source;
@@ -327,7 +343,7 @@ class CEntity
     bool m_has_facing = false;
     SEntityStats m_entity_stats;
     ERarity m_rarity = ERarity::Null;
-    bool m_exotic = false;
+    bool m_expensive = false;
 };
 
 bool CanDealDamageToTarget(const CEntity* source, const CEntity* target);

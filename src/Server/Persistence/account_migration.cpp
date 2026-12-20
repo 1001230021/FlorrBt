@@ -94,6 +94,8 @@ std::string DescribeAccountDifference(const SPlayerAccount& expected, const SPla
     if (expected.unique_petals != actual.unique_petals) add("unique_petals");
     if (expected.recovery_credentials != actual.recovery_credentials) add("recovery_credentials");
     if (expected.economy != actual.economy) add("economy");
+    if (expected.character != actual.character) add("character");
+    if (expected.server_rewards != actual.server_rewards) add("server_rewards");
     return fields.empty() ? "unknown difference" : fields;
 }
 
@@ -173,6 +175,7 @@ int MigrateJsonToMysql(const std::string& json_path_override)
     }
 
     const std::vector<SPlayerAccount> accounts = CAccountDataStore::SnapshotAccounts();
+    const auto invitations = CAccountDataStore::SnapshotInvitations();
     const std::uint64_t generation = CAccountDataStore::SnapshotGeneration();
     CAccountDataStore::ShutDown();
     PrintStats("  Loaded", CollectStats(accounts));
@@ -184,15 +187,16 @@ int MigrateJsonToMysql(const std::string& json_path_override)
     }
     // 完整发布为新快照，不使用差异检测。
     mysql_account_backend::ResetPublishState();
-    if (!mysql_account_backend::PublishSnapshot(accounts, generation, &error))
+    if (!mysql_account_backend::PublishSnapshot(accounts, generation, &error, true, invitations))
     {
         std::cout << "ERROR: failed to write accounts into MySQL: " << error << "\n";
         return 1;
     }
 
     std::vector<SPlayerAccount> reloaded;
+    std::vector<std::string> reloaded_invitations;
     std::uint64_t reloaded_generation = 0;
-    if (!mysql_account_backend::LoadAll(reloaded, reloaded_generation, &error))
+    if (!mysql_account_backend::LoadAll(reloaded, reloaded_generation, &error, nullptr, &reloaded_invitations))
     {
         std::cout << "ERROR: failed to reload accounts from MySQL for verification: " << error << "\n";
         return 1;
@@ -200,7 +204,7 @@ int MigrateJsonToMysql(const std::string& json_path_override)
     PrintStats("  Stored", CollectStats(reloaded));
     std::cout << "  Save generation: " << generation << " -> " << reloaded_generation << "\n";
 
-    const bool verified = VerifyRoundTrip(accounts, reloaded) && reloaded_generation == generation;
+    const bool verified = VerifyRoundTrip(accounts, reloaded) && reloaded_generation == generation && invitations == reloaded_invitations;
     if (!verified)
     {
         std::cout << "MIGRATION VERIFICATION FAILED - MySQL data does not match the JSON source.\n";
@@ -235,6 +239,7 @@ int MigrateMysqlToJson(const std::string& json_path)
         return 1;
     }
     const auto accounts = CAccountDataStore::SnapshotAccounts();
+    const auto invitations = CAccountDataStore::SnapshotInvitations();
     if (!CAccountDataStore::ShutDown(&error))
     {
         std::cout << "ERROR: failed to finalize MySQL source: " << error << "\n";
@@ -248,7 +253,7 @@ int MigrateMysqlToJson(const std::string& json_path)
         std::cout << "ERROR: failed to open target JSON store " << json_path << ": " << error << "\n";
         return 1;
     }
-    if (!CAccountDataStore::ImportAccounts(accounts, &error) || !CAccountDataStore::Flush(&error))
+    if (!CAccountDataStore::ImportAccounts(accounts, &error, &invitations) || !CAccountDataStore::Flush(&error))
     {
         std::cout << "ERROR: failed to write " << json_path << ": " << error << "\n";
         CAccountDataStore::ShutDown();

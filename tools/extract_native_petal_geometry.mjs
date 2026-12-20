@@ -7,7 +7,7 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.FL
 try{
  const page=await browser.newPage();
  const output=await page.evaluate(inputs=>{
-  const boxes={},random={};
+  const boxes={},random={},clay=[];
   const round=n=>+n.toFixed(6),matrixArray=m=>[m.a,m.b,m.c,m.d,m.e,m.f].map(round);
   for(const {file,text}of inputs){
    const name=file.slice(0,-4),host=document.createElement('div');host.innerHTML=text;document.body.append(host);
@@ -53,10 +53,15 @@ try{
      random[name].spacing=4.571;
     }
    }
+   if(name==='clay') clay.push(...paths.slice(0,2).map(p=>{
+    const s=getComputedStyle(p);
+    return {d:p.getAttribute('d'),matrix:matrixArray(inv.multiply(p.getCTM())),fill:s.fill,
+      opacity:+s.opacity,rule:s.fillRule};
+   }));
    host.remove();
   }
-  return {boxes,random};
+  return {boxes,random,clay};
  },inputs);
- await writeFile(new URL('web/src/native_petal_geometry.js',base),'// 由 tools/extract_native_petal_geometry.mjs 从本地原 SVG 生成。\nexport const PETAL_NATIVE_BOXES=Object.freeze('+JSON.stringify(output.boxes)+');\nexport const RANDOM_PETAL_ART=Object.freeze('+JSON.stringify(output.random)+');\n');
+ await writeFile(new URL('web/src/native_petal_geometry.js',base),'// 由 tools/extract_native_petal_geometry.mjs 从本地原 SVG 生成。\nexport const PETAL_NATIVE_BOXES=Object.freeze('+JSON.stringify(output.boxes)+');\nexport const RANDOM_PETAL_ART=Object.freeze('+JSON.stringify(output.random)+');\nexport const CLAY_ART=Object.freeze('+JSON.stringify(output.clay)+');\n');
  console.log(`Extracted ${Object.keys(output.boxes).length} native bounds and ${Object.keys(output.random).length} random-petal shells.`);
 }finally{await browser.close();}

@@ -12,11 +12,12 @@
 #include "Game/gameworld.h"
 #include "Game/player.h"
 #include "Game/extensions/weather_view.h"
-#include "Game/gamecontrollers/world_controller_factory.h"
+#include "Game/controllers/world_controller_factory.h"
 #include "Module/network_module.h"
 #include "Module/world_module.h"
 #include "DevTools/dev_debug_service.h"
 #include "Persistence/account_store.h"
+#include "committed_console_output.h"
 #include "server.h"
 #include <algorithm>
 #include <array>
@@ -108,7 +109,8 @@ std::optional<ERarity> ParseRarity(std::string_view text)
     if (rarity == "eternal") return ERarity::Eternal;
     if (rarity == "unique") return ERarity::Unique;
     if (rarity == "primordial") return ERarity::Primordial;
-    if (rarity == "ex" || rarity == "exotic") return ERarity::Exotic;
+    if (rarity == "exp" || rarity == "expensive") return ERarity::Expensive;
+    if (rarity == "ex" || rarity == "exotic") return ERarity::Expensive; // Legacy command aliases.
     return std::nullopt;
 }
 
@@ -138,8 +140,8 @@ std::string RarityName(ERarity rarity)
         return "Unique";
     case ERarity::Primordial:
         return "Primordial";
-    case ERarity::Exotic:
-        return "Exotic";
+    case ERarity::Expensive:
+        return "Expensive";
     default:
         return "Null";
     }
@@ -510,7 +512,9 @@ REGISTER_CONSOLE_COMMAND_USAGE(
         LogWeatherStatus(*system);
     })
 
-REGISTER_CONSOLE_COMMAND_USAGE(perf, "perf", {}, {
+REGISTER_CONSOLE_COMMAND_USAGE(perf, "perf [worlds [world_id]]", {}, {
+    if ((!args.empty() && ToLower(args[0]) != "worlds") || args.size() > 2)
+    { LOG_INFO("performance", "Usage: perf [worlds [world_id]]"); return; }
     const auto* server = CServer::GetInstance();
     if (!server)
     {
@@ -529,6 +533,7 @@ REGISTER_CONSOLE_COMMAND_USAGE(perf, "perf", {}, {
             << telemetry.catch_up_ticks_in_sample << " dropped=" << telemetry.dropped_ticks_in_sample
             << " worlds=" << telemetry.world_count << " players=" << telemetry.player_count
             << " entities(active/total)=" << telemetry.active_entity_count << "/" << telemetry.entity_count;
+    message << " tick_ms(p95/p99)=" << telemetry.p95_tick_ms << "/" << telemetry.p99_tick_ms;
     if (network)
     {
         const INetworkModule::SSnapshotTelemetry& snapshot = network->GetSnapshotTelemetry();
@@ -586,6 +591,28 @@ REGISTER_CONSOLE_COMMAND_USAGE(perf, "perf", {}, {
         }
     }
     LOG_INFO("performance", message.str());
+    if (!args.empty())
+    {
+        std::optional<std::uint32_t> selected;
+        if (args.size() == 2)
+        {
+            selected = ParseWorldId(args[1]);
+            if (!selected) { LOG_WARN("performance", "Invalid world ID."); return; }
+        }
+        for (const auto* world : server->GetWorlds())
+        {
+            if (!world || (selected && world->GetId() != *selected)) continue;
+            const auto& cost = world->GetTickTelemetry();
+            std::ostringstream detail;
+            detail << std::fixed << std::setprecision(3) << "world=" << world->GetId()
+                << " map=" << world->GetMapName() << " tick_ms(last/avg/p95/p99/max)=" << cost.last_ms
+                << "/" << cost.AverageMs() << "/" << cost.P95Ms() << "/" << cost.P99Ms() << "/" << cost.max_ms
+                << " budget_ms=" << cost.budget_ms << " overruns=" << cost.budget_overruns
+                << " ticks(simulated/passive)=" << cost.simulated_ticks << "/" << cost.idle_ticks
+                << " window_samples=" << cost.window_samples;
+            LOG_INFO("performance", detail.str());
+        }
+    }
 })
 
 REGISTER_CONSOLE_COMMAND_USAGE(hot_reload, "hot_reload [executable]", {}, {
@@ -596,6 +623,39 @@ REGISTER_CONSOLE_COMMAND_USAGE(hot_reload, "hot_reload [executable]", {}, {
     {
         LOG_ERROR("hot_reload", "Can't find instance of the server");
     }
+})
+
+REGISTER_CONSOLE_COMMAND_USAGE(invite, "invite [generate [count] | list [page]]", {}, {
+    const auto action = args.empty() ? std::string("generate") : ToLower(args[0]);
+    if (action == "list" && args.size() <= 2)
+    {
+        const auto codes = CAccountDataStore::SnapshotInvitations();
+        const auto page = args.size() == 2 ? ParseInt(args[1]) : std::optional<int>(1);
+        const auto pages = std::max<std::size_t>(1, (codes.size() + 99) / 100);
+        if (!page || *page < 1 || static_cast<std::size_t>(*page) > pages)
+        { LOG_WARN("invitation", "Invitation page is out of range."); return; }
+        std::string message = "Unused registration invitations (" + std::to_string(codes.size()) + ", page " +
+            std::to_string(*page) + "/" + std::to_string(pages) + "):";
+        const auto first = static_cast<std::size_t>(*page - 1) * 100;
+        for (auto i = first; i < std::min(codes.size(), first + 100); ++i) message += " " + codes[i];
+        if (!QueueCommittedConsoleOutput(std::move(message), CAccountDataStore::CurrentSaveFence()))
+            LOG_WARN("invitation", "Console output queue is busy; retry invite list shortly.");
+        return;
+    }
+    if (action != "generate" || args.size() > 2)
+    { LOG_INFO("invitation", "Usage: invite [generate [count] | list [page]]"); return; }
+    const auto count = args.size() == 2 ? ParseInt(args[1]) : std::optional<int>(1);
+    if (!count || *count < 1 || *count > 100)
+    { LOG_WARN("invitation", "Invitation count must be between 1 and 100."); return; }
+    std::vector<std::string> codes;
+    std::string error;
+    if (!CAccountDataStore::GenerateInvitations(static_cast<std::size_t>(*count), codes, &error))
+    { LOG_WARN("invitation", error.empty() ? "Unable to generate invitations." : error); return; }
+    std::string message = "Saved registration invitations:";
+    for (const auto& code : codes) message += " " + code;
+    if (!QueueCommittedConsoleOutput(std::move(message), CAccountDataStore::CurrentSaveFence()))
+        LOG_WARN("invitation", "Invitations queued for storage; use invite list to retrieve them.");
+    else LOG_INFO("invitation", "Saving invitations; codes will appear after storage confirms.");
 })
 
 REGISTER_CONSOLE_COMMAND_USAGE(echo, "echo <message...>", {}, {
@@ -999,6 +1059,50 @@ REGISTER_CONSOLE_COMMAND_USAGE(set_team, "set_team <world_id>:<entity_id> <team>
     CGameWorld* world = entity->GameWorld();
     LOG_INFO("console", "Entity " + std::to_string(world ? world->GetId() : 0) + ":" + std::to_string(entity->Id()) +
                             " team " + std::to_string(old_team) + " -> " + std::to_string(entity->Team()));
+})
+
+REGISTER_CONSOLE_COMMAND_USAGE(detachment_tile,
+    "detachment_tile <world_id> <x> <y> <0..100>", "world x y", {
+    if (args.size() != 4 && args.size() != 5)
+    {
+        LOG_INFO("console", "Usage: detachment_tile <world_id> <x> <y> <0..100>");
+        return;
+    }
+
+    const auto world_id = ParseWorldId(args[0]);
+    const size_t coordinate = args.size() == 5 ? 2 : 1;
+    const auto x = ParseFloat(args[coordinate]);
+    const auto y = ParseFloat(args[coordinate + 1]);
+    const auto value = ParseInt(args[coordinate + 2]);
+    if (!world_id || !x || !y || !std::isfinite(*x) || !std::isfinite(*y) || !value ||
+        *value < 0 || *value > 100)
+    {
+        LOG_WARN("console", "Invalid detachment tile arguments; concentration must be 0..100");
+        return;
+    }
+
+    auto* server = CServer::GetInstance();
+    CGameWorld* world = server ? server->FindWorldById(*world_id) : nullptr;
+    if (!world)
+    {
+        LOG_WARN("console", "World not found: " + args[0]);
+        return;
+    }
+
+    const florrbt::Vector2f position{*x, *y};
+    if (!world->DetachmentField().SetCellConcentration(EWorldPlane::Material, position, static_cast<float>(*value) / 100.f))
+    {
+        LOG_WARN("console", "Could not set detachment tile at " + args[coordinate] + "," + args[coordinate + 1] +
+                              " (coordinate outside supported field range)");
+        return;
+    }
+
+    const int cell_size = world->GetCellSize();
+    const int cell_x = static_cast<int>(std::floor(*x / cell_size));
+    const int cell_y = static_cast<int>(std::floor(*y / cell_size));
+    LOG_INFO("console", "Set detachment tile world=" + std::to_string(*world_id) +
+                        " cell=" + std::to_string(cell_x) + "," + std::to_string(cell_y) +
+                        " concentration=" + std::to_string(*value) + "%");
 })
 
 REGISTER_CONSOLE_COMMAND_USAGE(set, "set <config> <value>", "config", {
@@ -1440,12 +1544,42 @@ REGISTER_CONSOLE_COMMAND_USAGE(
             return;
         }
 
-        if (!flower->EquipPetal(slot, proto, *rarity))
+        CPlayer* owner = context->FindPlayerFromEntity(flower);
+        if (owner && !owner->IsAuthenticated()) owner = nullptr;
+        const std::string inventory_account = owner ? owner->GetInventoryAccountName() : std::string{};
+        SInventoryItem previous_item;
+        if (owner)
         {
-            LOG_WARN("console", "Failed to equip " + RarityName(*rarity) + " " + proto->m_name + " to entity " +
-                                      FormatEntityCommandReference(target_entity) + " slot " + std::to_string(slot) + ".");
-            return;
+            std::uint64_t revision = 0, last_request = 0;
+            if (slot > std::numeric_limits<uint8_t>::max() ||
+                !CAccountDataStore::GetEconomyCounters(inventory_account, revision, last_request))
+            {
+                LOG_WARN("console", "Player inventory unavailable for equip command.");
+                return;
+            }
+            const auto saved_slots = CAccountDataStore::GetSlots(inventory_account);
+            if (static_cast<size_t>(slot) < saved_slots.size()) previous_item = saved_slots[slot];
         }
+
+        {
+            CAccountDataStore::CSaveBatch save_batch;
+            if (!flower->EquipPetal(slot, proto, *rarity))
+            {
+                LOG_WARN("console", "Failed to equip " + RarityName(*rarity) + " " + proto->m_name + " to entity " +
+                                          FormatEntityCommandReference(target_entity) + " slot " + std::to_string(slot) + ".");
+                return;
+            }
+            if (owner)
+            {
+                // Player loadout requests compare every runtime slot with this inventory scope.
+                // Return the saved card before persisting the command-granted replacement.
+                if (previous_item.petal_type && previous_item.rarity)
+                    CAccountDataStore::AddItem(inventory_account, previous_item.petal_type, previous_item.rarity, 1);
+                CAccountDataStore::SetSlot(inventory_account, static_cast<uint8_t>(slot),
+                    static_cast<uint8_t>(proto->m_type), static_cast<uint8_t>(*rarity));
+            }
+        }
+        if (owner) context->PlayerUpdates().QueueInventoryUpdate(*owner);
         LOG_INFO("console", "Equipped " + RarityName(*rarity) + " " + proto->m_name + " to entity " +
                                 FormatEntityCommandReference(target_entity) + " slot " + std::to_string(slot) + ".");
     })

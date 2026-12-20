@@ -4,6 +4,7 @@
 #include "Server/Game/controllers/ghost_controller.h"
 #include "Server/Game/controllers/expansion_rules.h"
 #include "Server/Game/controllers/player_controller.h"
+#include "Server/Game/controllers/melee_controller.h"
 #include "Server/Game/entities/petals/petal.h"
 #include "Server/Game/entities/petals/expansion_petals.h"
 #include "Server/Game/entities/petals/petals_behavior.h"
@@ -30,6 +31,13 @@ CMobBase* ExpansionSpawn(CGameWorld& world, EMobType type, ERarity rarity = ERar
     auto mob = CreateMob(type, &world, {1000.f, 1000.f}, rarity, false, false);
     CHECK(mob != nullptr); return static_cast<CMobBase*>(world.InsertEntity(std::move(mob)));
 }
+
+class CTestMeleeController final : public CMeleeController
+{
+  public:
+    using CMeleeController::ResolveTarget;
+    using CMeleeController::SetTarget;
+};
 }
 
 TEST(NativeRangedAttackInputFiresWithoutAnAITarget)
@@ -101,7 +109,7 @@ TEST(NativeMobInfoUsesPrototypeStatsWithoutCreatingEntities)
     RegisterExpansionFixtures();
     CHECK(!BuildMobInfo(EMobType::None, ERarity::Common));
     CHECK(!BuildMobInfo(EMobType::Beetle, static_cast<ERarity>(255)));
-    for (const auto rarity : {ERarity::Common, ERarity::Super, ERarity::Primordial, ERarity::Exotic})
+    for (const auto rarity : {ERarity::Common, ERarity::Super, ERarity::Primordial, ERarity::Expensive})
         for (const auto type : {EMobType::Beetle, EMobType::Cactus, EMobType::Bush, EMobType::Sponge, EMobType::Leech, EMobType::Hornet})
         {
             const auto info = BuildMobInfo(type, rarity); CHECK(info); if (!info) continue;
@@ -256,7 +264,7 @@ TEST(NativeRangedFireTurnsReleasesAndAppliesOnlySpecifiedRecoil)
 TEST(NativeMobProfilesAndRangedSpacingMatchTheirReferenceFamilies)
 {
     RegisterExpansionFixtures();CGameWorld world("data/maps/test.tmj",718);world.SetController(nullptr);world.ClearEntitiesForRestore();
-    for(const auto rarity:{ERarity::Common,ERarity::Super,ERarity::Primordial,ERarity::Exotic}){
+    for(const auto rarity:{ERarity::Common,ERarity::Super,ERarity::Primordial,ERarity::Expensive}){
         const auto beetle=FindMobPrototype(EMobType::Beetle)->BuildStats(rarity),hornet=FindMobPrototype(EMobType::Hornet)->BuildStats(rarity);
         for(const auto type:{EMobType::PharaohBeetle,EMobType::HelBeetle}){const auto s=FindMobPrototype(type)->BuildStats(rarity);
             CHECK(s.mass==beetle.mass&&s.radius==beetle.radius&&s.max_velocity==beetle.max_velocity&&s.acceleration==beetle.acceleration&&s.turn_speed==beetle.turn_speed);}
@@ -353,7 +361,7 @@ TEST(NativeSmallLeechAndDiggerBodyColliderUseTheirOwnGeometry)
 TEST(NativeFireflyLarvaPoisonExceedsTwentyFiveTimesCurrentContactDamage)
 {
     RegisterExpansionFixtures();CGameWorld world("data/maps/test.tmj",721);world.SetController(nullptr);world.ClearEntitiesForRestore();
-    for(const auto rarity:{ERarity::Common,ERarity::Rare,ERarity::Super,ERarity::Primordial,ERarity::Exotic}){
+    for(const auto rarity:{ERarity::Common,ERarity::Rare,ERarity::Super,ERarity::Primordial,ERarity::Expensive}){
         auto* larva=ExpansionSpawn(world,EMobType::FireflyLarva,rarity);larva->SetTeam(2);
         auto* target=ExpansionSpawn(world,EMobType::Beetle);target->SetTeam(1);target->Pos()=larva->Pos();
         auto* caster=dynamic_cast<ISkillCasterMob*>(larva);CHECK(caster);if(!caster)continue;
@@ -366,13 +374,19 @@ TEST(NativeFireflyLarvaPoisonExceedsTwentyFiveTimesCurrentContactDamage)
     }
 }
 
-TEST(NativeFireflyLarvaDoublesHealthContactPoisonAndEveryLightningSource)
+TEST(NativeFireflyLarvaBalancesHealthContactPoisonAndEveryLightningSource)
 {
     RegisterExpansionFixtures(); CGameWorld world("data/maps/test.tmj", 727);
     world.SetController(nullptr); world.ClearEntitiesForRestore();
+    for (const auto rarity : {ERarity::Common, ERarity::Rare, ERarity::Super, ERarity::Eternal, ERarity::Primordial, ERarity::Expensive})
+    {
+        const auto larva = FindMobPrototype(EMobType::FireflyLarva)->BuildStats(rarity);
+        const auto soldier = FindMobPrototype(EMobType::SoldierAnt)->BuildStats(rarity);
+        CHECK_NEAR(larva.damage / soldier.damage, 1.25, .0001);
+    }
     auto* head = ExpansionSpawn(world, EMobType::FireflyLarva);
-    CHECK_NEAR(head->GetBaseStats()->max_health, 400, .0001);
-    CHECK_NEAR(head->GetBaseStats()->damage, 10, .0001);
+    CHECK_NEAR(head->GetBaseStats()->max_health, 500, .0001);
+    CHECK_NEAR(head->GetBaseStats()->damage, 12.5, .0001);
     CHECK_NEAR(dynamic_cast<ILightningBoostSource*>(head)->LightningBoostDamage(), 26, .0001);
     AssembleMultiSegmentMob(*head);
     const auto* root = dynamic_cast<IMultiSegmentRootMob*>(head); CHECK(root); if (!root) return;
@@ -380,15 +394,15 @@ TEST(NativeFireflyLarvaDoublesHealthContactPoisonAndEveryLightningSource)
     for (const auto& ref : segments)
     {
         auto* segment = dynamic_cast<CMobBase*>(world.ResolveEntity(ref.entity_ref)); CHECK(segment); if (!segment) continue;
-        CHECK_NEAR(segment->GetBaseStats()->max_health, 400, .0001);
-        CHECK_NEAR(segment->GetBaseStats()->damage, 10, .0001);
+        CHECK_NEAR(segment->GetBaseStats()->max_health, 500, .0001);
+        CHECK_NEAR(segment->GetBaseStats()->damage, 12.5, .0001);
         auto* source = dynamic_cast<ILightningBoostSource*>(segment); CHECK(source);
         if (source) CHECK_NEAR(source->LightningBoostDamage(), ref.index == segments.back().index ? 50 : 26, .0001);
     }
     auto* target = ExpansionSpawn(world, EMobType::Beetle); head->SetTeam(2); target->SetTeam(1);
     CHECK(dynamic_cast<IAttackableMob*>(head)->TryAttack(target)); head->OnTickActions(0.f);
     const auto* poison = target->FindFirstState<CPoisonState>(); CHECK(poison);
-    if (poison) CHECK_NEAR(poison->GetBasicDmg(), 260, .0001);
+    if (poison) CHECK_NEAR(poison->GetBasicDmg(), 325, .0001);
 }
 
 TEST(NativeControlledGhostSeesGhostsAndKeepsAttackPresentationAndPetalTeam)
@@ -435,6 +449,48 @@ TEST(GhostUsesFlowerSlotsRealBasicReloadAndSharedOrbit)
     int fake_petals = 0;
     world.ForEachEntity([&](CEntity* e) { if (auto* missile = dynamic_cast<CExpansionMissile*>(e); missile && missile->Kind() == EExpansionMissileKind::GhostPetal) ++fake_petals; });
     CHECK(fake_petals == 0);
+}
+
+TEST(NoCollisionPetalPredictionFollowsRotationWithoutCreatingSlotResidual)
+{
+    RegisterExpansionFixtures();
+    CGameWorld world("data/maps/test.tmj", 731); world.SetController(nullptr); world.ClearEntitiesForRestore();
+    auto* flower = dynamic_cast<CGhostFlower*>(ExpansionSpawn(world, EMobType::Ghost));
+    CHECK(flower); if (!flower) return;
+    flower->SetController(nullptr);
+    auto& slot = flower->GetSlots()[0];
+    slot.SpawnCopy(0, flower);
+    auto* petal = slot.m_p_petals[0]; CHECK(petal); if (!petal) return;
+    const auto start = petal->Pos() - flower->Pos();
+    for (int i = 0; i < 80; ++i)
+    {
+        flower->Tick(.05f); // drives flower rotation and its normal slot controller; no world collisions run
+        const auto actual = petal->Pos() - flower->Pos();
+        const auto predicted = petal->m_slot_motion_prediction_position - flower->Pos();
+        CHECK(Length(actual - predicted) < .05f);
+    }
+    CHECK(Length((petal->Pos() - flower->Pos()) - start) > 1.f);
+}
+
+TEST(WingSlotPredictionIncludesItsAttackWaveWithoutCollisionResidual)
+{
+    RegisterExpansionFixtures();
+    CGameWorld world("data/maps/test.tmj", 732); world.SetController(nullptr); world.ClearEntitiesForRestore();
+    auto* flower = dynamic_cast<CFlower*>(ExpansionSpawn(world, EMobType::NormalFlower));
+    CHECK(flower); if (!flower) return;
+    flower->SetController(nullptr);
+    const auto* wing = FindPetalPrototype(EPetalType::Wing); CHECK(wing); if (!wing) return;
+    flower->LoadPetalSlot(0, wing, ERarity::Common);
+    flower->GetSlots()[0].SpawnCopy(0, flower);
+    auto* petal = flower->GetSlots()[0].m_p_petals[0]; CHECK(petal); if (!petal) return;
+    flower->SetAttacking(true);
+    for (int i = 0; i < 80; ++i)
+    {
+        flower->Tick(.05f);
+        const auto actual = petal->Pos() - flower->Pos();
+        const auto predicted = petal->m_slot_motion_prediction_position - flower->Pos();
+        CHECK(Length(actual - predicted) < .08f);
+    }
 }
 
 TEST(GhostFlowerKeepsNeutralAvoidanceAndEpicRetaliation)
@@ -650,6 +706,69 @@ TEST(ExpansionLeechGrabUsesAttackHalfContactDpsNormalArmorAndActualLifesteal)
     CHECK_NEAR(before - target->Health(), 24.f * std::max(1, game_config::entity_mob_mob_hits_per_tick) * .5f - 3.f, .001);
 }
 
+TEST(ExpansionLeechGrabUsesOneWorldAfterLegacyPlaneRestore)
+{
+    RegisterExpansionFixtures();
+    CGameWorld world("data/maps/test.tmj", 781);
+    world.SetController(nullptr);
+    world.ClearEntitiesForRestore();
+    auto* leech = dynamic_cast<CExpansionMob*>(ExpansionSpawn(world, EMobType::Leech));
+    auto* target = ExpansionSpawn(world, EMobType::Beetle);
+    auto* larva = ExpansionSpawn(world, EMobType::FireflyLarva);
+    auto* larva_target = ExpansionSpawn(world, EMobType::Beetle);
+    CHECK(leech && target && larva && larva_target);
+    if (!leech || !target || !larva || !larva_target) return;
+    target->SetTeam(1);
+    target->RestorePlaneState(EWorldPlane::Pallid, {});
+    leech->SetCombatTarget(target);
+    CHECK(leech->CombatTarget() == target);
+    CHECK(leech->TryAttack(target));
+    CHECK(leech->IsSkillBusy());
+
+    larva_target->SetTeam(1);
+    larva_target->RestorePlaneState(EWorldPlane::Pallid, {});
+    auto* larva_skill = dynamic_cast<ISkillCasterMob*>(larva);
+    CHECK(larva_skill != nullptr);
+    if (!larva_skill) return;
+    CHECK(larva_skill->TryCastSkill(0, larva_target));
+    CHECK(larva_skill->IsSkillBusy());
+
+    target->RestorePlaneState(EWorldPlane::Material, {});
+    leech->SetCombatTarget(target);
+    CHECK(leech->CombatTarget() == target);
+    CHECK(leech->IsSkillBusy());
+    target->RestorePlaneState(EWorldPlane::Pallid, {});
+    CHECK(leech->IsSkillBusy());
+
+    larva_target->RestorePlaneState(EWorldPlane::Material, {});
+    CHECK(larva_skill->IsSkillBusy());
+    larva_target->RestorePlaneState(EWorldPlane::Pallid, {});
+    CHECK(larva_skill->IsSkillBusy());
+}
+
+TEST(MeleeControllerRetainsTargetsAfterLegacyPlaneRestore)
+{
+    RegisterExpansionFixtures();
+    CGameWorld world("data/maps/test.tmj", 782);
+    world.SetController(nullptr);
+    world.ClearEntitiesForRestore();
+    auto* hunter = ExpansionSpawn(world, EMobType::Beetle);
+    auto* target = ExpansionSpawn(world, EMobType::FireflyLarva);
+    CHECK(hunter && target);
+    if (!hunter || !target) return;
+
+    CTestMeleeController controller;
+    target->RestorePlaneState(EWorldPlane::Pallid, {});
+    controller.SetTarget(target);
+    CHECK(controller.ResolveTarget(hunter) == target);
+
+    target->RestorePlaneState(EWorldPlane::Material, {});
+    controller.SetTarget(target);
+    CHECK(controller.ResolveTarget(hunter) == target);
+    target->RestorePlaneState(EWorldPlane::Pallid, {});
+    CHECK(controller.ResolveTarget(hunter) == target);
+}
+
 TEST(ExpansionLeechClingsWithoutPullingOrSlowingTargetAndBreaksBeforeLarva)
 {
     RegisterExpansionFixtures(); CGameWorld world("data/maps/test.tmj", 741);
@@ -842,7 +961,7 @@ TEST(ExpansionLeechBodyForwardsDamageExactlyOnceAndDoesNotDrop)
     CHECK(body->HasTag(EEntityTag::NoDefeatRewards)); CHECK(SharesMultiSegmentRootHealth(*body));
 }
 
-TEST(ExpansionNazarRuntimeSnapshotPreservesChargeLockAndExoticDisablesIt)
+TEST(ExpansionNazarRuntimeSnapshotPreservesChargeLockAndExpensiveDisablesIt)
 {
     RegisterExpansionFixtures(); CGameWorld world("data/maps/test.tmj", 703);
     world.SetController(nullptr); world.ClearEntitiesForRestore();
@@ -853,9 +972,9 @@ TEST(ExpansionNazarRuntimeSnapshotPreservesChargeLockAndExoticDisablesIt)
     auto* restored = dynamic_cast<CExpansionMob*>(ExpansionSpawn(world, EMobType::NazarBeetle, ERarity::Super));
     std::string error; CHECK(restored->RestoreRuntimeSnapshot(CSnapshotReader(data.get()), 1, error));
     restored->TakeDamage(100.f, nullptr, EDamageType::True); CHECK(restored->NazarCharges() == 2);
-    auto* exotic = dynamic_cast<CExpansionMob*>(ExpansionSpawn(world, EMobType::NazarBeetle, ERarity::Exotic));
-    const float before = exotic->Health(); exotic->TakeDamage(10.f, nullptr, EDamageType::True);
-    CHECK(exotic->Health() == before - 10.f); CHECK(exotic->NazarCharges() == 3); CHECK(exotic->NazarGuardRemaining() == 0.f);
+    auto* expensive = dynamic_cast<CExpansionMob*>(ExpansionSpawn(world, EMobType::NazarBeetle, ERarity::Expensive));
+    const float before = expensive->Health(); expensive->TakeDamage(10.f, nullptr, EDamageType::True);
+    CHECK(expensive->Health() == before - 10.f); CHECK(expensive->NazarCharges() == 3); CHECK(expensive->NazarGuardRemaining() == 0.f);
 }
 
 TEST(ExpansionMantisArmorBreakAndMissileStateSurviveSnapshots)
@@ -880,7 +999,7 @@ TEST(ExpansionPharaohAndCrownUseSameBandageDeathLockDuration)
 {
     RegisterExpansionFixtures(); CGameWorld world("data/maps/test.tmj", 705);
     world.SetController(nullptr); world.ClearEntitiesForRestore();
-    for (auto rarity : {ERarity::Common, ERarity::Super, ERarity::Exotic})
+    for (auto rarity : {ERarity::Common, ERarity::Super, ERarity::Expensive})
     {
         auto* normal = ExpansionSpawn(world, EMobType::BandageBeetle, rarity);
         auto* pharaoh = ExpansionSpawn(world, EMobType::PharaohBeetle, rarity);
@@ -895,42 +1014,42 @@ TEST(ExpansionPharaohAndCrownUseSameBandageDeathLockDuration)
     }
 }
 
-TEST(ExpansionNativeStatsAndExoticHornetEligibilityStaySeparate)
+TEST(ExpansionNativeStatsAndExpensiveHornetEligibilityStaySeparate)
 {
     RegisterExpansionFixtures(); CGameWorld world("data/maps/test.tmj", 706);
     world.SetController(nullptr); world.ClearEntitiesForRestore();
     auto* scorpion = ExpansionSpawn(world, EMobType::Scorpion);
     CHECK(scorpion->Health() == 100.f); CHECK(scorpion->GetBaseStats()->damage == 15.f);
-    auto* exotic = ExpansionSpawn(world, EMobType::Scorpion, ERarity::Exotic);
-    CHECK(exotic->GetRarity() == ERarity::Common);
-    CHECK(exotic->IsExotic());
-    CHECK(exotic->NetworkRarity() == ERarity::Exotic);
-    CHECK(exotic->GetBaseStats()->max_health == scorpion->GetBaseStats()->max_health);
-    CHECK(exotic->GetBaseStats()->damage == scorpion->GetBaseStats()->damage);
-    // 生命周期中修改：Exotic 标记清除，属性按新实际品质重建。
-    exotic->SetRarity(ERarity::Super);
-    CHECK(exotic->GetRarity() == ERarity::Super);
-    CHECK(!exotic->IsExotic());
-    CHECK(exotic->GetBaseStats()->max_health > scorpion->GetBaseStats()->max_health);
-    exotic->SetExoticRarity(ERarity::Eternal);
-    CHECK(exotic->GetRarity() == ERarity::Eternal && exotic->IsExotic());
+    auto* expensive = ExpansionSpawn(world, EMobType::Scorpion, ERarity::Expensive);
+    CHECK(expensive->GetRarity() == ERarity::Common);
+    CHECK(expensive->IsExpensive());
+    CHECK(expensive->NetworkRarity() == ERarity::Expensive);
+    CHECK(expensive->GetBaseStats()->max_health == scorpion->GetBaseStats()->max_health);
+    CHECK(expensive->GetBaseStats()->damage == scorpion->GetBaseStats()->damage);
+    // 生命周期中修改：Expensive 标记清除，属性按新实际品质重建。
+    expensive->SetRarity(ERarity::Super);
+    CHECK(expensive->GetRarity() == ERarity::Super);
+    CHECK(!expensive->IsExpensive());
+    CHECK(expensive->GetBaseStats()->max_health > scorpion->GetBaseStats()->max_health);
+    expensive->SetExpensiveRarity(ERarity::Eternal);
+    CHECK(expensive->GetRarity() == ERarity::Eternal && expensive->IsExpensive());
     auto* flower = dynamic_cast<CFlower*>(ExpansionSpawn(world, EMobType::NormalFlower));
-    auto exotic_petal = FindPetalPrototype(EPetalType::Basic)->m_factory(flower, 0, ERarity::Exotic);
-    CHECK(exotic_petal && exotic_petal->GetRarity() == ERarity::Common && exotic_petal->IsExotic());
-    CHECK(exotic_petal && exotic_petal->NetworkRarity() == ERarity::Exotic);
-    if (exotic_petal)
+    auto expensive_petal = FindPetalPrototype(EPetalType::Basic)->m_factory(flower, 0, ERarity::Expensive);
+    CHECK(expensive_petal && expensive_petal->GetRarity() == ERarity::Common && expensive_petal->IsExpensive());
+    CHECK(expensive_petal && expensive_petal->NetworkRarity() == ERarity::Expensive);
+    if (expensive_petal)
     {
-        exotic_petal->SetRarity(ERarity::Rare);
-        CHECK(exotic_petal->GetRarity() == ERarity::Rare && !exotic_petal->IsExotic());
+        expensive_petal->SetRarity(ERarity::Rare);
+        CHECK(expensive_petal->GetRarity() == ERarity::Rare && !expensive_petal->IsExpensive());
     }
     auto* cactus = ExpansionSpawn(world, EMobType::Cactus);
     CHECK(cactus->Health() >= 35.f && cactus->Health() <= 52.5f); CHECK(cactus->GetBaseStats()->damage == 35.f);
     auto* common_hornet = ExpansionSpawn(world, EMobType::Hornet);
-    auto* exotic_hornet = ExpansionSpawn(world, EMobType::Hornet, ERarity::Exotic);
+    auto* expensive_hornet = ExpansionSpawn(world, EMobType::Hornet, ERarity::Expensive);
     CHECK(dynamic_cast<ISkillCasterMob*>(common_hornet)->GetSkillCount() == 1);
     CHECK(!dynamic_cast<ISkillCasterMob*>(common_hornet)->CanCastSkill(2));
-    CHECK(dynamic_cast<ISkillCasterMob*>(exotic_hornet)->GetSkillCount() == 4);
-    CHECK(dynamic_cast<ISkillCasterMob*>(exotic_hornet)->CanCastSkill(2));
+    CHECK(dynamic_cast<ISkillCasterMob*>(expensive_hornet)->GetSkillCount() == 4);
+    CHECK(dynamic_cast<ISkillCasterMob*>(expensive_hornet)->CanCastSkill(2));
 }
 
 TEST(ExpansionDiggerRemainsFriendlyAcrossPlayerTeamIds)
@@ -1019,4 +1138,234 @@ TEST(ExpansionMeleeRejectsUnperceivableGhostCandidatesAndCurrentTargets)
     CHECK(!CanPerceiveGhost(attacker, ghost->GetRarity()));
     CHECK(probe.IsTargetUnavailable(attacker, ghost, 10000.f, 0.f, los_timer));
     CHECK(probe.FindTargetCandidate(attacker, 10000.f) == nullptr);
+}
+
+namespace
+{
+CMobBase* SpawnFireflySpinFixture(CGameWorld& world, ERarity rarity = ERarity::Eternal)
+{
+    auto* larva = ExpansionSpawn(world, EMobType::FireflyLarva, rarity);
+    larva->SetTeam(2); larva->FacingAngle() = 0.f; larva->HasFacing() = true;
+    auto stats = *larva->GetBaseStats();
+    stats.horizon = larva->Radius() * 8.f; stats.max_velocity = 0.f; stats.acceleration = 0.f;
+    larva->RestoreBaseStats(stats);
+    AssembleMultiSegmentMob(*larva);
+    const auto* root = dynamic_cast<IMultiSegmentRootMob*>(larva);
+    CHECK(root && root->SegmentAssemblyState() == EMultiSegmentAssemblyState::Complete);
+    if (root) for (const auto& reference : root->GetSegmentReferences())
+    {
+        auto* body = dynamic_cast<CMobBase*>(world.ResolveEntity(reference.entity_ref));
+        CHECK(body); if (!body) continue;
+        const float spacing = std::min(larva->Radius(), body->Radius()) *
+                              game_config::mob_firefly_larva_segment_distance_radius_scale;
+        body->Pos() = larva->Pos() - florrbt::Vector2f{spacing * reference.index, 0.f};
+        body->PrevPos() = body->Pos(); body->FacingAngle() = 0.f; body->HasFacing() = true;
+    }
+    return larva;
+}
+
+CMobBase* SpawnFireflySpinTarget(CGameWorld& world, const CMobBase& larva,
+                               florrbt::Vector2f offset, bool controlled = true, int team = 1)
+{
+    auto owned = CreateMob(EMobType::Beetle, &world, larva.Pos() + offset, ERarity::Common, false, false);
+    CHECK(owned); if (!owned) return nullptr;
+    owned->SetTeam(team); owned->Radius() = larva.Radius() * .1f;
+    auto stats = *owned->GetBaseStats(); stats.max_health = 1.e8f;
+    owned->RestoreBaseStats(stats); owned->Health() = stats.max_health;
+    if (controlled) owned->SetController(std::make_unique<CPlayerController>());
+    else owned->SetController(nullptr);
+    return static_cast<CMobBase*>(world.InsertEntity(std::move(owned)));
+}
+
+std::vector<CMobBase*> FireflySpinBodies(CGameWorld& world, const CMobBase& larva)
+{
+    std::vector<CMobBase*> bodies;
+    const auto* root = dynamic_cast<const IMultiSegmentRootMob*>(&larva);
+    CHECK(root); if (!root) return bodies;
+    for (const auto& reference : root->GetSegmentReferences())
+    {
+        auto* body = dynamic_cast<CMobBase*>(world.ResolveEntity(reference.entity_ref));
+        CHECK(body); if (body) bodies.push_back(body);
+    }
+    return bodies;
+}
+
+float FireflyControllerSnapshotField(const IController& controller, std::string_view field)
+{
+    auto saved = MakeJsonObject(); CSnapshotWriter writer(saved.get());
+    controller.CaptureSnapshot(writer);
+    return CSnapshotReader(saved.get()).Float(field);
+}
+
+bool FireflyControllerIsSpinning(const IController& controller)
+{
+    return FireflyControllerSnapshotField(controller, "spin_remaining") > 0.f;
+}
+}
+
+TEST(NativeFireflyLarvaSpinChecksEveryFiveSecondsAndRequiresStrictlyMoreThanThreeQuarters)
+{
+    RegisterExpansionFixtures();
+    for (const int near_count : {3, 4})
+    {
+        CGameWorld world("data/maps/test.tmj", 740 + near_count);
+        world.SetController(nullptr); world.ClearEntitiesForRestore();
+        auto* larva = SpawnFireflySpinFixture(world);
+        for (int player = 0; player < near_count; ++player)
+            SpawnFireflySpinTarget(world, *larva, {larva->Radius() * 3.f, player * larva->Radius() * .1f});
+        SpawnFireflySpinTarget(world, *larva, {larva->Radius() * 6.f, 0.f});
+        auto* controller = larva->GetController();
+        controller->OnActions(larva, 4.9f);
+        CHECK(!FireflyControllerIsSpinning(*controller));
+        controller->OnActions(larva, .1f);
+        CHECK(FireflyControllerIsSpinning(*controller) == (near_count == 4));
+        if (near_count == 4)
+        {
+            controller->OnTick(larva, 1.25f);
+            CHECK(!FireflyControllerIsSpinning(*controller));
+            controller->OnActions(larva, 4.9f);
+            CHECK(!FireflyControllerIsSpinning(*controller));
+            controller->OnActions(larva, .1f);
+            CHECK(FireflyControllerIsSpinning(*controller));
+        }
+    }
+}
+
+TEST(NativeFireflyLarvaSpinIncludesTheFourRadiusBoundaryAndUsesExactlyItsHorizon)
+{
+    RegisterExpansionFixtures(); CGameWorld world("data/maps/test.tmj", 745);
+    world.SetController(nullptr); world.ClearEntitiesForRestore();
+    auto* larva = SpawnFireflySpinFixture(world);
+    SpawnFireflySpinTarget(world, *larva, {larva->Radius() * 4.f, 0.f});
+    for (int player = 0; player < 4; ++player)
+        SpawnFireflySpinTarget(world, *larva, {larva->Radius() * 12.f, player * larva->Radius()});
+    auto* controller = larva->GetController();
+    controller->OnActions(larva, 0.f);
+    CHECK(!FireflyControllerIsSpinning(*controller));
+    auto stats = *larva->GetBaseStats(); stats.horizon = larva->Radius() * 2.f;
+    larva->RestoreBaseStats(stats);
+    controller->OnActions(larva, 5.f);
+    CHECK(!FireflyControllerIsSpinning(*controller));
+    stats.horizon = larva->Radius() * 8.f; larva->RestoreBaseStats(stats);
+    controller->OnActions(larva, 4.9f);
+    CHECK(!FireflyControllerIsSpinning(*controller));
+    controller->OnActions(larva, .1f);
+    CHECK(FireflyControllerIsSpinning(*controller));
+}
+
+TEST(NativeFireflyLarvaSpinCountsLivingHostilePlayersInUnifiedWorld)
+{
+    RegisterExpansionFixtures(); CGameWorld world("data/maps/test.tmj", 746);
+    world.SetController(nullptr); world.ClearEntitiesForRestore();
+    auto* larva = SpawnFireflySpinFixture(world);
+    const florrbt::Vector2f near_offset{larva->Radius() * 3.f, 0.f};
+    const florrbt::Vector2f far_offset{larva->Radius() * 6.f, 0.f};
+    SpawnFireflySpinTarget(world, *larva, near_offset, false);
+    SpawnFireflySpinTarget(world, *larva, near_offset, true, larva->Team());
+    auto* dead = SpawnFireflySpinTarget(world, *larva, near_offset); dead->Health() = 0.f;
+    auto* pallid = SpawnFireflySpinTarget(world, *larva, near_offset);
+    pallid->RestorePlaneState(EWorldPlane::Pallid, {});
+    CHECK(pallid->Plane() == larva->Plane());
+    auto* removed = SpawnFireflySpinTarget(world, *larva, near_offset); removed->MarkForDestroy();
+    auto* valid = SpawnFireflySpinTarget(world, *larva, far_offset);
+    auto* controller = larva->GetController();
+    controller->OnActions(larva, 5.f);
+    CHECK(!FireflyControllerIsSpinning(*controller));
+    SpawnFireflySpinTarget(world, *larva, near_offset);
+    SpawnFireflySpinTarget(world, *larva, near_offset);
+    controller->OnActions(larva, 5.f);
+    CHECK(!FireflyControllerIsSpinning(*controller));
+    SpawnFireflySpinTarget(world, *larva, near_offset);
+    SpawnFireflySpinTarget(world, *larva, far_offset, false);
+    SpawnFireflySpinTarget(world, *larva, far_offset, true, larva->Team());
+    auto* far_dead = SpawnFireflySpinTarget(world, *larva, far_offset); far_dead->Health() = 0.f;
+    auto* far_removed = SpawnFireflySpinTarget(world, *larva, far_offset); far_removed->MarkForDestroy();
+    controller->OnActions(larva, 5.f);
+    CHECK(FireflyControllerIsSpinning(*controller));
+}
+
+TEST(NativeFireflyLarvaControllerSpinStartsAtEternal)
+{
+    RegisterExpansionFixtures();
+    for (const auto rarity : {ERarity::Super, ERarity::Eternal, ERarity::Primordial})
+    {
+        CGameWorld world("data/maps/test.tmj", 747);
+        world.SetController(nullptr); world.ClearEntitiesForRestore();
+        auto* larva = SpawnFireflySpinFixture(world, rarity);
+        SpawnFireflySpinTarget(world, *larva, {larva->Radius() * 3.f, 0.f});
+        larva->GetController()->OnActions(larva, 5.f);
+        CHECK(FireflyControllerIsSpinning(*larva->GetController()) == (rarity != ERarity::Super));
+    }
+}
+
+TEST(NativeFireflyLarvaControllerStopsChasingForOneRevolutionAndTheTailFollowsItsHead)
+{
+    RegisterExpansionFixtures(); CGameWorld world("data/maps/test.tmj", 749);
+    world.SetController(nullptr); world.ClearEntitiesForRestore();
+    auto* larva = SpawnFireflySpinFixture(world);
+    SpawnFireflySpinTarget(world, *larva, {larva->Radius() * 3.f, 0.f});
+    auto bodies = FireflySpinBodies(world, *larva); CHECK(!bodies.empty()); if (bodies.empty()) return;
+    const auto anchor = larva->Pos(); const auto tail_start = bodies.back()->Pos();
+    auto* controller = larva->GetController();
+    larva->m_vel = {larva->Radius() * 10.f, larva->Radius() * 5.f};
+    controller->OnActions(larva, 5.f);
+    CHECK(FireflyControllerIsSpinning(*controller)); CHECK_NEAR(LengthSq(larva->m_vel), 0.f, .001);
+    for (int frame = 0; frame < 12; ++frame)
+    {
+        larva->m_vel = {larva->Radius() * 10.f, larva->Radius() * 5.f};
+        larva->Tick(.05f);
+        CHECK_NEAR(DistanceSq(larva->Pos(), anchor), 0.f, .001);
+        CHECK_NEAR(LengthSq(larva->m_vel), 0.f, .001);
+    }
+    CHECK(FireflyControllerIsSpinning(*controller));
+    CHECK(DistanceSq(bodies.back()->Pos(), tail_start) > larva->Radius() * larva->Radius() * .01f);
+    const float angle = std::numbers::pi_v<float> * 2.f * .6f / 1.25f;
+    CHECK_NEAR(larva->FacingAngle(), angle, .001);
+    larva->Tick(.65f);
+    CHECK(!FireflyControllerIsSpinning(*controller));
+    CHECK_NEAR(DistanceSq(larva->Pos(), anchor), 0.f, .001);
+    CHECK_NEAR(larva->FacingAngle(), std::numbers::pi_v<float> * 2.f, .001);
+}
+
+TEST(NativeFireflyLarvaControllerSnapshotPreservesItsTimerAndRemainingSpin)
+{
+    RegisterExpansionFixtures(); CGameWorld world("data/maps/test.tmj", 751);
+    world.SetController(nullptr); world.ClearEntitiesForRestore();
+    auto* larva = SpawnFireflySpinFixture(world);
+    SpawnFireflySpinTarget(world, *larva, {larva->Radius() * 3.f, 0.f});
+    larva->GetController()->OnActions(larva, 4.f);
+    auto saved = MakeJsonObject(); CSnapshotWriter writer(saved.get());
+    larva->GetController()->CaptureSnapshot(writer);
+    CFireflyLarvaController restored; std::string error;
+    CHECK(restored.RestoreSnapshot(CSnapshotReader(saved.get()), larva->GetController()->SnapshotVersion(), error));
+    restored.OnActions(larva, .9f); CHECK(!FireflyControllerIsSpinning(restored));
+    restored.OnActions(larva, .1f); CHECK(FireflyControllerIsSpinning(restored));
+    restored.OnTick(larva, .5f);
+    auto spinning = MakeJsonObject(); CSnapshotWriter spinning_writer(spinning.get());
+    restored.CaptureSnapshot(spinning_writer);
+    CFireflyLarvaController resumed;
+    CHECK(resumed.RestoreSnapshot(CSnapshotReader(spinning.get()), restored.SnapshotVersion(), error));
+    CHECK(FireflyControllerIsSpinning(resumed));
+    resumed.OnTick(larva, .75f);
+    CHECK(!FireflyControllerIsSpinning(resumed));
+    CHECK_NEAR(larva->FacingAngle(), std::numbers::pi_v<float> * 2.f, .001);
+}
+
+TEST(NativeFireflyLarvaControllerLegacySnapshotAndWorldChangeStartWithAFullCheckDelay)
+{
+    RegisterExpansionFixtures(); CGameWorld world("data/maps/test.tmj", 752);
+    world.SetController(nullptr); world.ClearEntitiesForRestore();
+    auto* larva = SpawnFireflySpinFixture(world);
+    SpawnFireflySpinTarget(world, *larva, {larva->Radius() * 3.f, 0.f});
+    auto legacy_data = MakeJsonObject(); CSnapshotWriter writer(legacy_data.get());
+    CTestMeleeController legacy; legacy.CaptureSnapshot(writer);
+    CFireflyLarvaController upgraded; std::string error;
+    CHECK(upgraded.RestoreSnapshot(CSnapshotReader(legacy_data.get()), 1, error));
+    CHECK(!FireflyControllerIsSpinning(upgraded));
+    upgraded.OnActions(larva, 4.9f); CHECK(!FireflyControllerIsSpinning(upgraded));
+    upgraded.OnActions(larva, .1f); CHECK(FireflyControllerIsSpinning(upgraded));
+    upgraded.OnWorldChanged(larva);
+    CHECK(!FireflyControllerIsSpinning(upgraded));
+    upgraded.OnActions(larva, 4.9f); CHECK(!FireflyControllerIsSpinning(upgraded));
+    upgraded.OnActions(larva, .1f); CHECK(FireflyControllerIsSpinning(upgraded));
 }

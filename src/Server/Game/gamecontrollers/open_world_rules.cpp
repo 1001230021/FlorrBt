@@ -2,7 +2,8 @@
 #include "open_reward_service.h"
 #include "../../../Engine/logger.h"
 #include "../../HotReload/snapshot_archive.h"
-#include "../../../Shared/game_config.h"
+#include "../../../Shared/config/mob_config.h"
+#include "../../../Shared/config/world_config.h"
 #include "../entities/flower.h"
 #include "../entities/mob.h"
 #include "../gamecontext.h"
@@ -31,12 +32,13 @@ std::string LowerOpenControllerText(std::string_view text)
 std::optional<ERarity> ParseOpenControllerRarity(std::string_view text)
 {
     const std::string target = LowerOpenControllerText(text);
-    for (int value = static_cast<int>(ERarity::Common); value <= static_cast<int>(ERarity::Exotic); ++value)
+    for (int value = static_cast<int>(ERarity::Common); value <= static_cast<int>(ERarity::Expensive); ++value)
     {
         const ERarity rarity = static_cast<ERarity>(value);
         if (LowerOpenControllerText(GetRarityName(rarity)) == target) return rarity;
     }
-    if (target == "ex") return ERarity::Exotic;
+    if (target == "exp") return ERarity::Expensive;
+    if (target == "ex" || target == "exotic") return ERarity::Expensive; // Legacy map aliases.
     return std::nullopt;
 }
 

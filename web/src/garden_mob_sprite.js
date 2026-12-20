@@ -1,5 +1,7 @@
 import { drawSpriteImage } from "./sprite_raster_cache.js";
-import { prepareSvgImage, readSvgSource, whenVisualReady } from "./visual_assets.js";
+import { spriteLayers, spriteLayerTexture } from "./animated_sprite_layers.js";
+import { createReferenceTexture } from "./reference_textures.js";
+import { parseSvgPathEndpoints } from "./visual_assets.js";
 import { getSpritePhase, getLimbMotionAmount } from "./sprite_motion.js";
 const SVG_VIEWBOX_SIZE = 110;
 const SVG_CLIP_X = 9.167;
@@ -20,7 +22,6 @@ const OVERMIND_VISUAL_SCALE = 4.1;
 const LEAF_PIECE_VISUAL_SCALE = 3.1;
 const DANDELION_VISUAL_SCALE = 4;
 const DANDELION_BASE_IMAGE_ANGLE_OFFSET = Math.PI * 0.5;
-const BASE_CACHE = new Map();
 const PART_CACHE = new Map();
 const ROCK_SHAPE_CACHE = new Map();
 
@@ -31,7 +32,7 @@ const BUBBLE_FALLBACK_STROKE = "rgba(255, 255, 255, 0.7)";
 
 export function drawBubble(ctx, pos, radius, entityId) {
   if (!(radius > 0) || !Number.isFinite(radius)) return;
-  const image = baseImage("./assets/bubble.svg", "raw", "raw");
+  const image = createReferenceTexture("./assets/bubble.svg");
   // 服务端出生时已将半径随机变化写入快照，客户端不再随机。
   const size = Math.max(1, radius * BUBBLE_VISUAL_SCALE);
   const half = size * 0.5;
@@ -123,7 +124,6 @@ export function drawBabyAnt(ctx, pos, radius, entityId, angle, motion, time) {
   drawGardenAnt(ctx, pos, radius, entityId, angle, motion, time, {
     src: "./assets/baby_ant.svg",
     sizeScale: BABY_ANT_VISUAL_SCALE,
-    stripWings: false,
     forelimbAmplitude: 0.18,
   });
 }
@@ -132,7 +132,6 @@ export function drawWorkerAnt(ctx, pos, radius, entityId, angle, motion, time) {
   drawGardenAnt(ctx, pos, radius, entityId, angle, motion, time, {
     src: "./assets/worker_ant.svg",
     sizeScale: 5.83,
-    stripWings: false,
     forelimbAmplitude: 0.18,
   });
 }
@@ -150,7 +149,6 @@ export function drawLeafcutterSoldier(
   drawGardenAnt(ctx, pos, radius, entityId, angle, motion, time, {
     src: "./assets/soldier_leafcutter_ant.svg",
     sizeScale: SOLDIER_ANT_VISUAL_SCALE,
-    stripWings: false,
     forelimbAmplitude: 0.22,
     carryingLeafPiece: Boolean(carryingLeafPiece),
   });
@@ -160,8 +158,6 @@ export function drawQueenAnt(ctx, pos, radius, entityId, angle, motion, time) {
   drawGardenAnt(ctx, pos, radius, entityId, angle, motion, time, {
     src: "./assets/queen_ant.svg",
     sizeScale: 4.3,
-    stripWings: true,
-    layeredWings: true,
     forelimbAmplitude: 0.28,
   });
 }
@@ -173,7 +169,7 @@ export function drawAntEggMob(ctx, pos, radius, variant = "normal") {
       : variant === "termite"
         ? "./assets/termite_egg.svg"
         : "./assets/ant_egg.svg";
-  drawSvgMob(ctx, src, pos, radius, undefined, {
+  drawGardenTexture(ctx, src, pos, radius, undefined, {
     sizeScale: ANT_EGG_VISUAL_SCALE,
   });
 }
@@ -181,7 +177,7 @@ export function drawAntEggMob(ctx, pos, radius, variant = "normal") {
 export function drawLeafPiece(ctx, pos, radius, entityId, angle) {
   if (!(radius > 0) || !Number.isFinite(radius)) return;
   const variant = (stableHash(entityId || 0) % 4) + 1;
-  const image = baseImage(`./assets/leaf_piece_${variant}.svg`, "raw", "raw");
+  const image = createReferenceTexture(`./assets/leaf_piece_${variant}.svg`);
   const size = Math.max(1, radius * LEAF_PIECE_VISUAL_SCALE);
   const half = size * 0.5;
   const fallbackAngle =
@@ -210,7 +206,6 @@ export function drawBabyFireAnt(
   drawGardenAnt(ctx, pos, radius, entityId, angle, motion, time, {
     src: "./assets/baby_fire_ant.svg",
     sizeScale: BABY_ANT_VISUAL_SCALE,
-    stripWings: false,
     forelimbAmplitude: 0.18,
   });
 }
@@ -227,7 +222,6 @@ export function drawWorkerFireAnt(
   drawGardenAnt(ctx, pos, radius, entityId, angle, motion, time, {
     src: "./assets/worker_fire_ant.svg",
     sizeScale: 5.3,
-    stripWings: false,
     forelimbAmplitude: 0.18,
   });
 }
@@ -244,8 +238,6 @@ export function drawFireQueenAnt(
   drawGardenAnt(ctx, pos, radius, entityId, angle, motion, time, {
     src: "./assets/fire_queen_ant.svg",
     sizeScale: 4.3,
-    stripWings: true,
-    layeredWings: true,
     forelimbAmplitude: 0.28,
   });
 }
@@ -262,7 +254,6 @@ export function drawBabyTermite(
   drawGardenAnt(ctx, pos, radius, entityId, angle, motion, time, {
     src: "./assets/baby_termite.svg",
     sizeScale: BABY_ANT_VISUAL_SCALE,
-    stripWings: false,
     forelimbAmplitude: 0.18,
   });
 }
@@ -279,7 +270,6 @@ export function drawWorkerTermite(
   drawGardenAnt(ctx, pos, radius, entityId, angle, motion, time, {
     src: "./assets/worker_termite.svg",
     sizeScale: 5.3,
-    stripWings: false,
     forelimbAmplitude: 0.18,
   });
 }
@@ -296,8 +286,6 @@ export function drawSoldierFireAntMob(
   drawGardenAnt(ctx, pos, radius, entityId, angle, motion, time, {
     src: "./assets/soldier_fire_ant.svg",
     sizeScale: FULL_ANT_VISUAL_SCALE,
-    stripWings: true,
-    layeredWings: true,
     forelimbAmplitude: 0.22,
   });
 }
@@ -314,8 +302,6 @@ export function drawSoldierTermite(
   drawGardenAnt(ctx, pos, radius, entityId, angle, motion, time, {
     src: "./assets/soldier_termite.svg",
     sizeScale: 5.45,
-    stripWings: true,
-    layeredWings: true,
     forelimbAmplitude: 0.22,
   });
 }
@@ -332,14 +318,12 @@ export function drawTermiteOvermind(
   drawGardenAnt(ctx, pos, radius, entityId, angle, motion, time, {
     src: "./assets/termite_overmind.svg",
     sizeScale: OVERMIND_VISUAL_SCALE,
-    stripWings: true,
-    layeredWings: true,
     forelimbAmplitude: 0.3,
   });
 }
 
 export function drawAntHole(ctx, pos, radius) {
-  const image = baseImage("./assets/ant_hole.svg", "plain", false);
+  const image = createReferenceTexture("./assets/ant_hole.svg");
   const size = Math.max(1, radius * 3.05);
 
   ctx.save();
@@ -358,8 +342,8 @@ export function drawAntHole(ctx, pos, radius) {
   ctx.restore();
 }
 
-function drawSvgMob(ctx, src, pos, radius, angle, options = {}) {
-  const image = baseImage(src, "raw", "raw");
+function drawGardenTexture(ctx, src, pos, radius, angle, options = {}) {
+  const image = createReferenceTexture(src);
   const sizeScale = Number.isFinite(options.sizeScale) ? options.sizeScale : 4;
   const size = Math.max(1, radius * sizeScale);
   const half = size * 0.5;
@@ -395,11 +379,7 @@ export function drawDandelion(
   angle,
   options = {},
 ) {
-  const image = baseImage(
-    "./assets/dandelion_base.svg",
-    "dandelion-base",
-    "raw",
-  );
+  const image = createReferenceTexture("./assets/dandelion_base.svg");
   const visualScale = Number.isFinite(options.scale)
     ? options.scale
     : DANDELION_VISUAL_SCALE;
@@ -425,11 +405,10 @@ export function drawDandelion(
 }
 
 function sandstormImage(summoned) {
-  if (!summoned) return baseImage("./assets/sandstorm.svg", "sandstorm", "plain");
+  if (!summoned) return createReferenceTexture("./assets/sandstorm.svg");
   // 只替换原图三层沙色，几何、描边透明度及动画参数共用普通沙尘暴。
-  return prepareSvgImage("./assets/sandstorm.svg", "garden-sandstorm-summoned-yellow", text =>
-    stripAnimatedSvg(text, "plain").replace(/#d5c7a6/gi, "#ead36e")
-      .replace(/#bfb295/gi, "#d2bc60").replace(/#a99e84/gi, "#bba651"));
+  return createReferenceTexture("./assets/sandstorm.svg", {cacheKey: "summoned-sandstorm",
+    palette: {"#d5c7a6": "#ead36e", "#bfb295": "#d2bc60", "#a99e84": "#bba651"}});
 }
 
 export function drawSandstorm(ctx, pos, radius, entityId, time, summoned = false) {
@@ -464,7 +443,7 @@ export function drawSandstorm(ctx, pos, radius, entityId, time, summoned = false
 export function drawPortal(ctx, pos, radius, entityId, time, angle = 0) {
   if (!(radius > 0) || !Number.isFinite(radius)) return;
 
-  const image = baseImage("./assets/portal.svg", "portal", "raw");
+  const image = createReferenceTexture("./assets/portal.svg");
   const basePhase =
     (entityId || 0) * 0.37 + (Number.isFinite(angle) ? angle : 0);
   const t = time || 0;
@@ -503,8 +482,8 @@ function drawGardenAnt(
 ) {
   const spriteSize = Math.max(1, radius * options.sizeScale);
   const spriteHalf = spriteSize * 0.5;
-  const forelimbs = svgParts(options.src, "forelimbs");
-  const wings = svgParts(options.src, "wings");
+  const forelimbs = movingParts(options.src, "forelimbs");
+  const wings = movingParts(options.src, "wings");
   const animation = antAnimation(
     entityId,
     motion || 0,
@@ -519,8 +498,8 @@ function drawGardenAnt(
   ctx.translate(pos.x, pos.y);
   if (Number.isFinite(angle)) ctx.rotate(angle - ANT_BASE_FACE_ANGLE);
 
-  const abdomen = baseImage(options.src, "ant-abdomen", "ant-abdomen");
-  const head = baseImage(options.src, "ant-head", "ant-head");
+  const abdomen = antBodyImage(options.src, false);
+  const head = antBodyImage(options.src, true);
 
   if (isImageReady(abdomen) || isImageReady(head)) {
     if (isImageReady(abdomen))
@@ -577,9 +556,8 @@ function drawAnimatedParts(
       ctx.stroke(part.path);
     } else {
       ctx.fillStyle = part.fill || "#eee";
-      ctx.globalAlpha = part.opacity ?? 0.498;
+      ctx.globalAlpha *= part.opacity ?? 0.498;
       ctx.fill(part.path);
-      ctx.globalAlpha = 1;
     }
     ctx.restore();
   }
@@ -603,191 +581,63 @@ function clipWingLayer(ctx, layer) {
   ctx.clip();
 }
 
-function baseImage(src, key, stripWings) {
-  const cacheKey = `${key}:${src}`;
-  let entry = BASE_CACHE.get(cacheKey);
-  if (entry) return entry.image;
+const isForelimb = layer => layer.kind === "path" && ["#292929", "#3f2618"].includes(layer.stroke);
+const isWing = layer => layer.kind === "path" && ["#eee", "#eeeeee", "#f0e4d4"].includes(layer.fill);
+const antBodyLayers = new Map();
 
-  const image = prepareSvgImage(src, `garden-${key}`, text => stripAnimatedSvg(text, stripWings));
-  entry = { image };
-  BASE_CACHE.set(cacheKey, entry);
-
-  return image;
+function antHeadLayers(src) {
+  if (!antBodyLayers.has(src)) {
+    const body = spriteLayers(src).filter(layer => layer.kind === "path" && !isWing(layer) && !isForelimb(layer));
+    // The head is the upper-left segment in the reference pose. Keep its fill and outline together.
+    const ranks = body.map(layer => {
+      const {start} = parseSvgPathEndpoints(layer.d);
+      return start.x + start.y;
+    });
+    const limit = Math.min(...ranks) + 12;
+    antBodyLayers.set(src, new Set(body.filter((layer, index) => ranks[index] <= limit)));
+  }
+  return antBodyLayers.get(src);
 }
 
-function svgParts(src, kind) {
-  const cacheKey = `${kind}:${src}`;
-  let entry = PART_CACHE.get(cacheKey);
-  if (entry) return entry.parts;
+function antBodyImage(src, drawHead) {
+  const head = antHeadLayers(src);
+  return spriteLayerTexture(src, drawHead ? "ant-head" : "ant-abdomen", layer =>
+    !isWing(layer) && !isForelimb(layer) && head.has(layer) === drawHead);
+}
 
-  entry = { parts: [] };
-  PART_CACHE.set(cacheKey, entry);
-  if (typeof Path2D === "undefined") return entry.parts;
-
-  entry.ready = readSvgSource(src)
-    .then((svgText) => {
-      entry.parts = extractSvgParts(svgText, kind);
-    })
-    .catch(() => {
-      entry.parts = [];
-    });
-  return entry.parts;
+function movingParts(src, kind) {
+  const key = `${src}:${kind}`;
+  if (PART_CACHE.has(key)) return PART_CACHE.get(key);
+  if (typeof Path2D === "undefined") return [];
+  const parts = spriteLayers(src).filter(kind === "forelimbs" ? isForelimb : isWing).map((layer, index) => ({
+    path: new Path2D(layer.d),
+    pivot: parseSvgPathEndpoints(layer.d).start,
+    direction: index % 2 === 0 ? -1 : 1,
+    stroke: layer.stroke, strokeWidth: layer.lineWidth,
+    fill: layer.fill, opacity: layer.fillOpacity,
+  }));
+  PART_CACHE.set(key, parts);
+  return parts;
 }
 
 export function prepareGardenSprites() {
-  const jobs = [];
-  const ants = ["baby_ant", "worker_ant", "soldier_leafcutter_ant", "queen_ant",
-    "baby_fire_ant", "worker_fire_ant", "fire_queen_ant", "baby_termite",
-    "worker_termite", "soldier_fire_ant", "soldier_termite", "termite_overmind"];
-  for (const name of ants) {
+  for (const name of ["baby_ant", "worker_ant", "soldier_leafcutter_ant", "queen_ant", "baby_fire_ant",
+    "worker_fire_ant", "fire_queen_ant", "baby_termite", "worker_termite", "soldier_fire_ant",
+    "soldier_termite", "termite_overmind"]) {
     const src = `./assets/${name}.svg`;
-    for (const part of ["ant-abdomen", "ant-head"])
-      jobs.push(whenVisualReady(baseImage(src, part, part)));
-    for (const kind of ["forelimbs", "wings"]) {
-      svgParts(src, kind);
-      jobs.push(PART_CACHE.get(`${kind}:${src}`).ready);
-    }
+    antBodyImage(src, false);
+    antBodyImage(src, true);
+    movingParts(src, "forelimbs");
+    movingParts(src, "wings");
   }
   for (const name of ["bubble", "leaf_piece_1", "leaf_piece_2", "leaf_piece_3", "leaf_piece_4",
-    "ant_egg", "fire_ant_egg", "leafcutter_ant_egg", "termite_egg"])
-    jobs.push(whenVisualReady(baseImage(`./assets/${name}.svg`, "raw", "raw")));
-  for (const [name, key, mode] of [["ant_hole", "plain", false],
-    ["dandelion_base", "dandelion-base", "raw"], ["sandstorm", "sandstorm", "plain"],
-    ["portal", "portal", "raw"], ["firefly", "firefly-body", "firefly-body"],
-    ["firefly_cyan", "firefly-cyan-body", "firefly-body"]])
-    jobs.push(whenVisualReady(baseImage(`./assets/${name}.svg`, key, mode)));
-  jobs.push(whenVisualReady(sandstormImage(true)));
-  svgParts("./assets/firefly.svg", "wings");
-  jobs.push(PART_CACHE.get("wings:./assets/firefly.svg").ready);
-  svgParts("./assets/firefly_cyan.svg", "wings");
-  jobs.push(PART_CACHE.get("wings:./assets/firefly_cyan.svg").ready);
-  return Promise.all(jobs);
-}
-
-function stripAnimatedSvg(svgText, stripWings) {
-  if (typeof DOMParser === "undefined" || typeof XMLSerializer === "undefined")
-    return svgText;
-
-  const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
-  const root = doc.documentElement;
-  if (!root || root.tagName.toLowerCase() !== "svg") return svgText;
-
-  const mode =
-    typeof stripWings === "string"
-      ? stripWings
-      : stripWings
-        ? "no-limbs-wings"
-        : "no-limbs";
-  if (mode === "raw") return svgText;
-  const paths = Array.from(root.querySelectorAll("path"));
-  const headPaths =
-    mode === "ant-head" || mode === "ant-abdomen"
-      ? classifyAntHeadPaths(paths)
-      : new Set();
-  const firstWing = paths.findIndex((path) => isWingPath(path));
-  const lastForelimb = paths.reduce(
-    (last, path, index) => (isForelimbPath(path) ? index : last),
-    -1,
-  );
-
-  paths.forEach((path, index) => {
-    const forelimb = isForelimbPath(path);
-    const wing = isWingPath(path);
-    if (mode === "ant-head") {
-      if (forelimb || wing || !headPaths.has(path)) path.remove();
-      return;
-    }
-    if (mode === "ant-abdomen") {
-      if (forelimb || wing || headPaths.has(path)) path.remove();
-      return;
-    }
-    if (mode === "queen-back") {
-      if (forelimb || wing || (lastForelimb >= 0 && index > lastForelimb))
-        path.remove();
-      return;
-    }
-    if (mode === "queen-front") {
-      if (
-        forelimb ||
-        wing ||
-        index <= lastForelimb ||
-        (lastForelimb < 0 && firstWing >= 0 && index <= firstWing)
-      )
-        path.remove();
-      return;
-    }
-    if (mode === "firefly-body") {
-      if (wing) path.remove();
-      return;
-    }
-    if (forelimb || (mode === "no-limbs-wings" && wing)) path.remove();
-  });
-  return new XMLSerializer().serializeToString(root);
-}
-
-function classifyAntHeadPaths(paths) {
-  const bodyPaths = paths
-    .filter((path) => !isForelimbPath(path) && !isWingPath(path))
-    .map((path) => ({
-      path,
-      pivot: parseMovePivot(path.getAttribute("d") || ""),
-    }))
-    .sort((a, b) => a.pivot.x + a.pivot.y - (b.pivot.x + b.pivot.y));
-
-  if (bodyPaths.length === 0) return new Set();
-
-  const headPaths = new Set();
-  const headScore = bodyPaths[0].pivot.x + bodyPaths[0].pivot.y;
-  for (const item of bodyPaths) {
-    const score = item.pivot.x + item.pivot.y;
-    if (score - headScore > 12) break;
-    headPaths.add(item.path);
+    "ant_egg", "fire_ant_egg", "leafcutter_ant_egg", "termite_egg", "ant_hole", "dandelion_base",
+    "sandstorm", "portal"]) createReferenceTexture(`./assets/${name}.svg`);
+  for (const magic of [false, true]) {
+    fireflyBodyImage(magic);
+    movingParts(magic ? "./assets/firefly_cyan.svg" : "./assets/firefly.svg", "wings");
   }
-  return headPaths;
-}
-
-function extractSvgParts(svgText, kind) {
-  if (typeof DOMParser === "undefined" || typeof Path2D === "undefined")
-    return [];
-
-  const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
-  const root = doc.documentElement;
-  if (!root || root.tagName.toLowerCase() !== "svg") return [];
-
-  const nodes = Array.from(root.querySelectorAll("path")).filter((path) =>
-    kind === "forelimbs" ? isForelimbPath(path) : isWingPath(path),
-  );
-  return nodes.map((node, index) => {
-    const d = node.getAttribute("d") || "";
-    const pivot = parseMovePivot(d);
-    return {
-      path: new Path2D(d),
-      pivot,
-      direction: index % 2 === 0 ? -1 : 1,
-      stroke: node.getAttribute("stroke") || "#292929",
-      strokeWidth: Number.parseFloat(
-        node.getAttribute("stroke-width") || "5.833",
-      ),
-      fill: node.getAttribute("fill") || "#eee",
-      opacity: Number.parseFloat(node.getAttribute("fill-opacity") || "0.498"),
-    };
-  });
-}
-
-function isForelimbPath(path) {
-  const stroke = (path.getAttribute("stroke") || "").trim().toLowerCase();
-  return stroke === "#292929" || stroke === "#3f2618";
-}
-
-function isWingPath(path) {
-  const fill = (path.getAttribute("fill") || "").trim().toLowerCase();
-  return fill === "#eee" || fill === "#eeeeee" || fill === "#f0e4d4";
-}
-
-function parseMovePivot(d) {
-  const match = /M\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/i.exec(d);
-  if (!match) return { x: SVG_VIEWBOX_SIZE * 0.5, y: SVG_VIEWBOX_SIZE * 0.5 };
-  return { x: Number.parseFloat(match[1]), y: Number.parseFloat(match[2]) };
+  sandstormImage(true);
 }
 
 function clipSvgBounds(ctx) {
@@ -896,17 +746,14 @@ const FIREFLY_GLOW_AREA_PULSE = 0.125;
 const FIREFLY_GLOW_PULSE_HZ = 4.4;
 
 function fireflyBodyImage(magic) {
-  return baseImage(
-    magic ? "./assets/firefly_cyan.svg" : "./assets/firefly.svg",
-    magic ? "firefly-cyan-body" : "firefly-body",
-    "firefly-body",
-  );
+  const src = magic ? "./assets/firefly_cyan.svg" : "./assets/firefly.svg";
+  return spriteLayerTexture(src, "firefly-body", layer => !isWing(layer));
 }
 
 // 萤火虫光晕、身体及翅膀按半径整体缩放。
 export function drawFirefly(ctx, pos, radius, entityId, angle, motion, time, magic = false) {
   const body = fireflyBodyImage(magic);
-  const wings = svgParts(
+  const wings = movingParts(
     magic ? "./assets/firefly_cyan.svg" : "./assets/firefly.svg",
     "wings",
   );

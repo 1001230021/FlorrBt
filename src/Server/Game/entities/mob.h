@@ -1,8 +1,8 @@
 #pragma once
-#include "../../../Shared/game_config.h"
+#include "../../../Shared/config/values.h"
 #include "../../../Shared/math_types.h"
 #include "../../../Shared/mob_skill_rules.h"
-#include "../../../Shared/shared.h"
+#include "../../../Shared/gameplay_types.h"
 #include "../controller.h"
 #include "../entity.h"
 #include "../prototype_registry.h"
@@ -138,10 +138,10 @@ class CMobBase : public CEntity
         return stats ? std::max(0.f, stats->horizon) : CEntity::TickHorizon();
     }
     virtual ERarity GetRarity() const = 0;
-    // 技能资格：Exotic 全解锁；具体效果数值仍使用实际品质。
+    // 技能资格：Expensive 全解锁；具体效果数值仍使用实际品质。
     bool CanUseSkillTier(ERarity tier) const
     {
-        return IsExotic() || SupportsMobSkillAtLeast(GetRarity(), tier);
+        return IsExpensive() || SupportsMobSkillAtLeast(GetRarity(), tier);
     }
     // 自然刷新标记独立于稀有度，控制台、精确刷怪和技能召唤不消耗自然稀有配额。
     bool IsNaturallySpawned() const { return m_naturally_spawned; }
@@ -780,7 +780,7 @@ template <EMobType Type, typename TMob> bool RegisterMobPrototype(CMobPrototype 
     }
     if (prototype.m_segment_count_factory)
     {
-        for (int value = static_cast<int>(ERarity::Common); value <= static_cast<int>(ERarity::Exotic); ++value)
+        for (int value = static_cast<int>(ERarity::Common); value <= static_cast<int>(ERarity::Expensive); ++value)
         {
             const int count = prototype.m_segment_count_factory(static_cast<ERarity>(value));
             if (count < 0 || count > CMobPrototype::max_segment_count)
@@ -832,18 +832,18 @@ template <EMobType Type, typename TMob> bool RegisterMobPrototype(CMobPrototype 
     auto ptr = std::make_unique<CMobPrototype>(std::move(prototype));
     CMobPrototype* raw_ptr = ptr.get();
     raw_ptr->m_factory = [raw_ptr](CGameWorld* world, florrbt::Vector2f pos, ERarity rarity,
-                                    bool exotic) -> std::unique_ptr<CMobBase> {
+                                    bool expensive) -> std::unique_ptr<CMobBase> {
         if (!world) return nullptr;
 
         typename TMob::stats_type stats = raw_ptr->BuildTypedStats<typename TMob::stats_type>(rarity);
         auto mob = std::make_unique<TMob>(world, pos, stats.radius, Type, rarity, stats);
-        mob->MarkExotic(exotic);
+        mob->MarkExpensive(expensive);
         mob->SetTeam(raw_ptr->m_team);
         mob->AllowSkipTick() = raw_ptr->m_allow_skip_tick;
         if (raw_ptr->m_after_create) raw_ptr->m_after_create(*mob, rarity);
-        // 控制器选择需要知道 Exotic 的全技能资格；数值仍从 mob->GetRarity() 读取实际品质。
+        // 控制器选择需要知道 Expensive 的全技能资格；数值仍从 mob->GetRarity() 读取实际品质。
         if (raw_ptr->m_controller_factory)
-            mob->SetController(raw_ptr->m_controller_factory(exotic ? ERarity::Exotic : rarity));
+            mob->SetController(raw_ptr->m_controller_factory(expensive ? ERarity::Expensive : rarity));
         return mob;
     };
     return mob_registry_detail::MutableRegistry().Add(Type, std::move(ptr));

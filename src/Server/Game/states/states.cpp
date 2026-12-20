@@ -54,7 +54,7 @@ bool DoesMobNullifyTarget(const CMobBase* nullified, const CMobBase* target)
     });
     if (null_level == 0) return false;
     int target_level = GetLevel(target->GetRarity());
-    return target_level <= null_level - game_config::nullification_level_gap;
+    return target_level <= null_level;
 }
 
 int CountHallucinogenicParameters(std::uint8_t mask)
@@ -763,7 +763,7 @@ float GetBandageUndeadDuration(ERarity rarity)
         return game_config::default_bandage_undead_mythic;
     case ERarity::Ultra:
         return game_config::default_bandage_undead_ultra;
-    case ERarity::Exotic:
+    case ERarity::Expensive:
         return game_config::default_bandage_undead_common;
     case ERarity::Super:
         return game_config::default_bandage_undead_super;

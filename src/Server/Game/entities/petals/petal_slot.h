@@ -1,5 +1,5 @@
 #pragma once
-#include "../../../../Shared/shared.h"
+#include "../../../../Shared/gameplay_types.h"
 #include "../../../../Shared/source_effects.h"
 #include <vector>
 #include <atomic>

@@ -1,6 +1,7 @@
 import { drawSpriteImage } from "./sprite_raster_cache.js";
 import { getLimbMotionAmount, getSpritePhase } from "./sprite_motion.js";
-import { parseSvgPathEndpoints, prepareSvgImage, whenVisualReady } from "./visual_assets.js";
+import { parseSvgPathEndpoints, whenVisualReady } from "./visual_assets.js";
+import { spriteLayers, spriteLayerTexture } from "./animated_sprite_layers.js";
 
 const CRAB_ASSET = "./assets/crab.svg";
 const CRAB_VIEWBOX = 110;
@@ -34,10 +35,15 @@ export function prepareCrabSprites() {
 function crabAsset() {
   if (CRAB_CACHE.started) return CRAB_CACHE;
   CRAB_CACHE.started = true;
-  CRAB_CACHE.body = prepareSvgImage(CRAB_ASSET, "crab-body", (svgText) => {
-    CRAB_CACHE.limbs = extractCrabLimbs(svgText);
-    return stripCrabLimbs(svgText);
+  const isLimb = layer => Boolean(layer.data?.["crab-limb"]);
+  CRAB_CACHE.limbs = spriteLayers(CRAB_ASSET).filter(isLimb).map((layer, index) => {
+    const {start: pivot, end} = parseSvgPathEndpoints(layer.d);
+    const length = Math.hypot(end.x - pivot.x, end.y - pivot.y) || 1;
+    return {index, kind: layer.data["crab-limb"], path: new Path2D(layer.d), pivot,
+      forward: {x: (end.x - pivot.x) / length, y: (end.y - pivot.y) / length},
+      stroke: layer.stroke, strokeWidth: layer.lineWidth};
   });
+  CRAB_CACHE.body = spriteLayerTexture(CRAB_ASSET, "crab-body", layer => !isLimb(layer));
   return CRAB_CACHE;
 }
 
@@ -69,37 +75,6 @@ function drawCrabLimbs(ctx, limbs, spriteSize, entityId, motion, time) {
     ctx.restore();
   }
   ctx.restore();
-}
-
-function extractCrabLimbs(svgText) {
-  if (typeof DOMParser === "undefined" || typeof Path2D === "undefined") return [];
-  const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
-  const root = doc.documentElement;
-  if (!root || root.tagName.toLowerCase() !== "svg") return [];
-  return Array.from(root.querySelectorAll("[data-crab-limb]"))
-    .map((node, index) => {
-      const d = node.getAttribute("d") || "";
-      const { start: pivot, end } = parseSvgPathEndpoints(d, { x: 55, y: 55 });
-      const length = Math.hypot(end.x - pivot.x, end.y - pivot.y) || 1;
-      return {
-        index,
-        kind: node.getAttribute("data-crab-limb") || "leg",
-        path: new Path2D(d),
-        pivot,
-        forward: { x: (end.x - pivot.x) / length, y: (end.y - pivot.y) / length },
-        stroke: node.getAttribute("stroke") || "#5a3432",
-        strokeWidth: Number.parseFloat(node.getAttribute("stroke-width") || "5.2"),
-      };
-    });
-}
-
-function stripCrabLimbs(svgText) {
-  if (typeof DOMParser === "undefined" || typeof XMLSerializer === "undefined") return svgText;
-  const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
-  const root = doc.documentElement;
-  if (!root || root.tagName.toLowerCase() !== "svg") return svgText;
-  root.querySelectorAll("[data-crab-limb]").forEach((node) => node.remove());
-  return new XMLSerializer().serializeToString(root);
 }
 
 function drawCrabFallback(ctx, radius) {

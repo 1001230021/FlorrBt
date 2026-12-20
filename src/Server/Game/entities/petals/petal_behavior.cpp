@@ -89,6 +89,9 @@ bool RegisterPetals(std::string& error)
     RegisterModPetalDefinition<EModPetalType::MagicBubble, CMagicBubbleBehavior, CMagicNoCollisionPetal>();
     RegisterModPetalDefinition<EModPetalType::MagicLightning, CMagicLightningBehavior>();
     RegisterModPetalDefinition<EModPetalType::MagicCactus, CMagicCactusBehavior>();
+    RegisterModPetalDefinition<EModPetalType::PhantomBandage, CPhantomBandageBehavior, CMagicNoCollisionPetal>();
+    RegisterModPetalDefinition<EModPetalType::PhantomFang, CPhantomFangBehavior>();
+    RegisterModPetalDefinition<EModPetalType::PhantomGlass, CPhantomGlassBehavior, CPhantomGlassPetal>();
 
     RegisterExpansionPetals();
     return registry.Finalize(error);

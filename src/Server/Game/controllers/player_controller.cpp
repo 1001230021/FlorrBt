@@ -1,5 +1,7 @@
 #include "player_controller.h"
-#include "../../../Shared/game_config.h"
+#include "../../../Shared/protocol/server_messages.h"
+#include "../../../Shared/config/mob_config.h"
+#include "../../../Shared/config/world_config.h"
 #include "../../HotReload/snapshot_archive.h"
 #include "../player.h"
 #include "../entities/flower.h"
@@ -60,7 +62,8 @@ void CPlayerController::OnTick(CMobBase* mob, float dt)
             ExecuteOperate(chores, mob);
             if (chores_sequence) m_applied_chores_sequence = chores_sequence;
         }
-        if (has_skill) m_skill_for_actions = skill;
+        if (has_skill)
+            m_skill_for_actions = skill;
     }
 
     // 技能拥有本帧速度时，玩家输入不能立即改写冲刺方向。

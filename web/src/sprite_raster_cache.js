@@ -2,8 +2,9 @@ import { state } from "./app_context.js";
 import { sceneRasterBudget } from "./raster_budget.js";
 import { requestRedraw } from "./render_invalidate.js";
 import { enqueuePreparation } from "./preparation_queue.js";
+import { createCanvasSurface } from "./canvas_memory.js";
 
-// SVG 按设备像素尺寸分桶缓存到画布，避免每实体每帧重新栅格化。
+// 按设备像素尺寸从几何重绘缓存，避免每实体每帧重新生成路径。
 // 桶按 1.25 倍递增并向上取整，绘制只轻微缩小。
 const spriteRasterCache = new Map();
 // 超过缓存尺寸时回退矢量图，避免放大低分辨率位图；全部变体共享字节预算。
@@ -21,10 +22,13 @@ export function setSpriteRasterFrameTime(now = performance.now()) {
 
 // 受击闪光使用预着色缓存轮廓，避免画布滤镜创建临时表面。
 let whiteTintActive = false;
+let hitTintColor = "#ffffff";
 const whiteSourceVariants = new WeakMap(); // 非图片源的弱引用着色缓存。
+const redSourceVariants = new WeakMap();
 
-export function setSpriteHitTint(active) {
+export function setSpriteHitTint(active, color = "#ffffff") {
   whiteTintActive = !!active;
+  hitTintColor = color === "#ff0000" ? color : "#ffffff";
 }
 
 function bucketPx(sizePx) {
@@ -41,10 +45,7 @@ function bucketPx(sizePx) {
 
 export function drawSpriteImage(ctx, image, dx, dy, dw, dh) {
   if (!(dw > 0) || !(dh > 0)) return;
-  if (
-    typeof HTMLImageElement !== "undefined" &&
-    image instanceof HTMLImageElement
-  ) {
+  if (image?.drawTexture || (typeof HTMLImageElement !== "undefined" && image instanceof HTMLImageElement)) {
     const transform=typeof ctx.getTransform==='function'?ctx.getTransform():null;
     const fallback=state.dpr||1;
     const scaleX=transform?Math.hypot(transform.a,transform.b):fallback;
@@ -52,7 +53,7 @@ export function drawSpriteImage(ctx, image, dx, dy, dw, dh) {
     if(!Number.isFinite(scaleX)||!Number.isFinite(scaleY)||scaleX<=0||scaleY<=0)return;
     // 超大尺寸使用矢量源，避免拉伸有限尺寸缓存造成模糊。
     if (Math.max(dw*scaleX, dh*scaleY) > maxBucketPx && !whiteTintActive) {
-      ctx.drawImage(image, dx, dy, dw, dh);
+      paintSource(ctx, image, dx, dy, dw, dh);
       return;
     }
     const entry = rasterizedSprite(image, dw, dh, false, scaleX, scaleY);
@@ -64,17 +65,36 @@ export function drawSpriteImage(ctx, image, dx, dy, dw, dh) {
       return;
     }
     // 未加载图像无法着色，保留普通绘制回退。
-    if (whiteTintActive) return;
-    ctx.drawImage(image, dx, dy, dw, dh);
+    if (whiteTintActive && image.drawTexture) {
+      const white = whiteVariantForSource(image);
+      if (white) {
+        ctx.drawImage(white, dx, dy, dw, dh);
+        return;
+      }
+    }
+    paintSource(ctx, image, dx, dy, dw, dh);
     return;
   }
   // 画布/位图直接绘制；着色副本以弱映射保存，允许按实体创建的画布回收。
   if (whiteTintActive) {
     const white = whiteVariantForSource(image);
-    if (white) ctx.drawImage(white, dx, dy, dw, dh);
-    return;
+    if (white) {
+      ctx.drawImage(white, dx, dy, dw, dh);
+      return;
+    }
   }
   ctx.drawImage(image, dx, dy, dw, dh);
+}
+
+function paintSource(ctx, image, x, y, width, height) {
+  // Entity fades, tints and shadows apply to the combined sprite. Painting its
+  // paths separately under that compositing state would darken overlaps.
+  const grouped = ctx.globalAlpha < 1 ||
+    (ctx.globalCompositeOperation && ctx.globalCompositeOperation !== "source-over") ||
+    (ctx.filter && ctx.filter !== "none") || ctx.shadowBlur > 0 ||
+    ctx.shadowOffsetX || ctx.shadowOffsetY;
+  if (image.drawTexture && (!grouped || (image.ensureRaster && !image.ensureRaster()))) image.drawTexture(ctx, x, y, width, height);
+  else ctx.drawImage(image, x, y, width, height);
 }
 
 function rasterizedSprite(image, dw, dh, prepare = false, scaleX=state.dpr||1, scaleY=scaleX) {
@@ -110,21 +130,21 @@ function rasterizedSprite(image, dw, dh, prepare = false, scaleX=state.dpr||1, s
     }
     const bytes = bucketW * bucketH * 4;
     if (!sceneRasterBudget.makeRoom(bytes)) return null;
-    const canvas = document.createElement("canvas");
-    canvas.width = bucketW;
-    canvas.height = bucketH;
+    const canvas = createCanvasSurface(bucketW, bucketH);
+    if (!canvas) return null;
     const context = canvas.getContext("2d");
     if (!context) { canvas.width = canvas.height = 0; return null; }
     try {
-      context.drawImage(image, 0, 0, bucketW, bucketH);
+      paintSource(context, image, 0, 0, bucketW, bucketH);
     } catch {
       canvas.width = canvas.height = 0;
       return null;
     }
-    entry = { canvas, white: null, bytes };
+    entry = { canvas, white: null, red: null, bytes };
     const owner = cached, created = entry;
     if (!sceneRasterBudget.store(entry, entry.bytes, () => {
       if (created.white) sceneRasterBudget.remove(created.white);
+      if (created.red) sceneRasterBudget.remove(created.red);
       owner.buckets.delete(key);
       if (!owner.buckets.size && spriteRasterCache.get(image) === owner) spriteRasterCache.delete(image);
       canvas.width = canvas.height = 0;
@@ -190,26 +210,26 @@ export function primeSpriteRasters(images) {
 function whitenedCanvas(source, width, height) {
   if (!(width > 0) || !(height > 0)) return null;
   if (!sceneRasterBudget.makeRoom(width * height * 4)) return null;
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
+  const canvas = createCanvasSurface(width, height);
+  if (!canvas) return null;
   const context = canvas.getContext("2d");
   if (!context) { canvas.width = canvas.height = 0; return null; }
   try {
+    if (source.ensureRaster && !source.ensureRaster()) { canvas.width=canvas.height=0;return null; }
     context.drawImage(source, 0, 0, width, height);
   } catch {
     canvas.width = canvas.height = 0;
     return null;
   }
   context.globalCompositeOperation = "source-in";
-  // 受击轮廓使用暖色，仍只额外位图绘制一次。
-  context.fillStyle = "#ff7954";
+  context.fillStyle = hitTintColor;
   context.fillRect(0, 0, width, height);
   return canvas;
 }
 
 function whiteVariantForEntry(entry) {
-  if (entry.white) { sceneRasterBudget.touch(entry.white); return entry.white; }
+  const key = hitTintColor === "#ff0000" ? "red" : "white";
+  if (entry[key]) { sceneRasterBudget.touch(entry[key]); return entry[key]; }
   const white = whitenedCanvas(
     entry.canvas,
     entry.canvas.width,
@@ -217,22 +237,23 @@ function whiteVariantForEntry(entry) {
   );
   if (!white) return null;
   if (!sceneRasterBudget.store(white, entry.bytes, () => {
-    if (entry.white === white) entry.white = null;
+    if (entry[key] === white) entry[key] = null;
     white.width = white.height = 0;
   })) { white.width = white.height = 0; return null; }
-  entry.white = white;
+  entry[key] = white;
   sceneRasterBudget.touch(white);
   return white;
 }
 
 function whiteVariantForSource(source) {
+  const variants = hitTintColor === "#ff0000" ? redSourceVariants : whiteSourceVariants;
   const width = Math.floor(source.width || source.naturalWidth || 0);
   const height = Math.floor(source.height || source.naturalHeight || 0);
   if (!(width > 0) || !(height > 0)) return null;
   // A canvas owned by the shared budget is visible too; keep it alive while
   // making room for the copy, just as rasterizedSprite pins image entries.
   sceneRasterBudget.touch(source);
-  const cached = whiteSourceVariants.get(source);
+  const cached = variants.get(source);
   if (cached && cached.width === width && cached.height === height) {
     sceneRasterBudget.touch(cached.canvas);
     return cached.canvas;
@@ -241,10 +262,10 @@ function whiteVariantForSource(source) {
   const canvas = whitenedCanvas(source, width, height);
   if (!canvas) return null;
   if (!sceneRasterBudget.store(canvas, width * height * 4, () => {
-    if (whiteSourceVariants.get(source)?.canvas === canvas) whiteSourceVariants.delete(source);
+    if (variants.get(source)?.canvas === canvas) variants.delete(source);
     canvas.width = canvas.height = 0;
   })) { canvas.width = canvas.height = 0; return null; }
-  whiteSourceVariants.set(source, { canvas, width, height });
+  variants.set(source, { canvas, width, height });
   sceneRasterBudget.touch(canvas);
   return canvas;
 }

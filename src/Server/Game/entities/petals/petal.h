@@ -1,7 +1,7 @@
 #pragma once
-#include "../../../../Shared/game_config.h"
+#include "../../../../Shared/config/values.h"
 #include "../../../../Shared/math_types.h"
-#include "../../../../Shared/shared.h"
+#include "../../../../Shared/gameplay_types.h"
 #include "../../chain.h"
 #include "../../prototype_registry.h"
 #include "../flower.h"
@@ -50,6 +50,11 @@ class CPetalBehavior
     virtual ~CPetalBehavior() = default;
 
     virtual bool IsOpen() const { return false; }
+    // Override this for ordinary behavior-specific motion (for example Wing's
+    // attack wave). The slot predictor steps this target without collisions.
+    virtual std::optional<florrbt::Vector2f> GetSlotMotionTarget(CPetal* owner, CFlower* flower,
+                                                                  float time_offset) const;
+    virtual void StepSlotMotionPrediction(CPetal* owner, CFlower* flower, float dt) const;
     // 已释放或隐藏的辅助花瓣保留重载归属，但不占轨道位置。
     virtual bool CountsForPetalLayout(const CPetal*) const { return true; }
     virtual EPetalBonusMode GetBonusMode() const { return EPetalBonusMode::AliveOnly; }
@@ -163,9 +168,26 @@ class CPetal : public CProjectile
     SEntityHandle m_orbit_anchor_ref;
     bool m_detach_from_slot = false;
     bool m_spawn_flight_boost = false;
+    florrbt::Vector2f m_slot_motion_prediction_position{};
+    florrbt::Vector2f m_slot_motion_prediction_velocity{};
+    florrbt::Vector2f m_slot_motion_prediction_acceleration{};
+    florrbt::Vector2f m_slot_motion_prediction_relative_velocity{};
+    florrbt::Vector2f m_slot_motion_prediction_relative_acceleration{};
+    florrbt::Vector2f m_slot_motion_prediction_orbit_center{};
+    florrbt::Vector2f m_slot_motion_prediction_orbit_velocity{};
+    float m_slot_motion_prediction_orbit_phase = 0.f;
+    bool m_slot_motion_prediction_initialized = false;
+    float m_slot_hurt_flash_remaining = 0.f;
+    uint16_t m_slot_hurt_flash_sequence = 0;
     float m_growth_base_damage = 0.f;
     float m_growth_base_health = 0.f;
     float m_growth_base_radius = 0.f;
+    float m_phantom_fang_detachment_cost = 0.f;
+    float m_phantom_fang_detachment_intended_transfer = 0.f;
+    float m_phantom_fang_detachment_transferred = 0.f;
+    bool m_phantom_fang_cost_recorded = false;
+    bool m_phantom_fang_contact_resolved = false;
+    bool m_phantom_fang_refund_resolved = false;
     std::uint64_t m_growth_stats_revision = std::numeric_limits<std::uint64_t>::max();
     std::uint64_t m_applied_flower_stats_revision = std::numeric_limits<std::uint64_t>::max();
     // Lightning 按连续接触累计命中次数，接触结束后按伤害乘次数释放一次连锁。
@@ -316,6 +338,13 @@ class CGlassPetal : public CPetal
     std::unordered_map<SEntityHandle, float, SEntityHandleHash> m_hit_cooldowns;
 };
 
+class CPhantomGlassPetal : public CPetal
+{
+  public:
+    using CPetal::CPetal;
+    void OnTakeDamage(float dmg, CEntity* attacker, EDamageType damage_type) override;
+};
+
 class CBrokenEggPetal : public CPetal
 {
   public:
@@ -420,14 +449,14 @@ template <typename TPetal> bool RegisterPetalPrototype(EPetalType type, CPetalPr
     raw_ptr->m_factory = [raw_ptr](CFlower* flower, int slot, ERarity rarity) -> std::unique_ptr<CPetal> {
         if (!flower || !raw_ptr->m_p_behavior) return nullptr;
 
-        // Exotic 在创建边界解析为实际品质；花瓣属性按实际品质计算。
+        // Expensive 在创建边界解析为实际品质；花瓣属性按实际品质计算。
         const SEntityRarity resolved = ResolveEntityRarity(rarity);
         SPetalStats petal_stats = raw_ptr->m_p_behavior->GetPetalStats(resolved.actual);
         NormalizePetalStatsPerCopy(petal_stats);
         petal_stats.radius *= game_config::default_petal_collision_radius_multiplier;
         auto petal = std::make_unique<TPetal>(petal_stats.radius, flower, slot, petal_stats, raw_ptr->m_type);
         petal->InitializeRarity(resolved.actual);
-        petal->MarkExotic(resolved.exotic);
+        petal->MarkExpensive(resolved.expensive);
         petal->m_slot_index = slot;
         petal->SetTeam(flower->Team());
         return petal;
@@ -455,3 +484,6 @@ template <EModPetalType Type, class TBehavior, class TPetal = CPetal> bool Regis
 }
 
 const CPetalPrototype* FindPetalPrototype(EPetalType type);
+
+bool ResolvePhantomFangContact(CPetal& fang, CEntity& target);
+float PhantomFangDetachmentCost(ERarity rarity);

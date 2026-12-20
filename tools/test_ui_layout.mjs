@@ -9,25 +9,32 @@ near(reference.scale, 1);
 near(reference.loadout.primary * 100 / 110, 70);
 near(reference.loadout.secondary * 100 / 110, 50);
 near(reference.loadout.x + reference.loadout.width / 2, 955);
-near(884 - reference.loadout.bottom - reference.loadout.height, 725);
-near(884 - reference.quick.bottom - 3 * reference.quick.size - 2 * reference.quick.gap, 662);
-near(reference.panel.left, 92);
-near(884 - reference.panel.bottom - reference.panel.craftHeight, 270);
-near(884 - reference.panel.bottom - reference.panel.talentHeight, 290);
-assert.deepEqual(reference.minimap, { x: 1790, y: 18, size: 100 });
-assert.deepEqual(reference.chat, { x: 100, width: 420, bottom: 20 });
+near(reference.loadout.bottom, 0);
+near(reference.top.x, 6); near(reference.top.y, 6);
+near(reference.quick.x, 0); near(reference.quick.bottom, 0);
+near(reference.panel.left, 0);
+near(reference.panel.bottom, 0);
+near(884 - reference.panel.bottom - reference.panel.craftHeight, 288);
+near(884 - reference.panel.bottom - reference.panel.talentHeight, 308);
+assert.deepEqual(reference.minimap, { x: 1807, y: 3, size: 100 });
+assert.deepEqual(reference.chat, { x: 92, width: 420, bottom: 0 });
 const portrait = getHudPortraitLayout(reference);
-assert.deepEqual(portrait.flower, { x: 60, y: 108 });
-assert.deepEqual(portrait.health, { x: 100, y: 90, width: 195, height: 36 });
+assert.deepEqual(portrait.flower, { x: 60, y: 86 });
+assert.deepEqual(portrait.health, { x: 100, y: 65, width: 210, height: 42 });
 near(portrait.radius, 32);
-near(getHudPortraitLayout(reference, 0).flower.y, 208);
-near(getHudPortraitLayout(reference, 1).flower.y, 270);
+near(getHudPortraitLayout(reference, 0).flower.y, 186);
+near(getHudPortraitLayout(reference, 1).flower.y, 248);
 
 for (const [width, height] of [[1910, 884], [1366, 768], [1280, 720], [960, 540], [2560, 1440], [3840, 2160], [390, 844], [844, 390], [320, 568]]) {
   for (const mobile of [false, true]) for (const primaryCount of [5, 10, 16, 24]) for (const collapsed of [false, true]) {
     const layout = calculateUiLayout({ width, height, mobile, primaryCount, secondaryCount: primaryCount, collapsed,
       insets: mobile ? { top: 24, bottom: 16, left: 6, right: 6 } : {} });
     const slots = layout.loadout;
+    near(layout.top.x, layout.safe.left + 6 * layout.scale); near(layout.top.y, layout.safe.top + 6 * layout.scale);
+    near(layout.quick.x, layout.safe.left); near(layout.quick.bottom, layout.safe.bottom);
+    near(slots.bottom, layout.safe.bottom); near(layout.panel.bottom, layout.safe.bottom);
+    near(layout.panel.left, layout.safe.left);
+    near(layout.width - layout.minimap.x - layout.minimap.size - 3 * layout.scale, layout.safe.right);
     assert.ok(slots.x >= 0 && slots.x + slots.width <= width, "no slots outside the screen");
     assert.ok(slots.bottom >= layout.safe.bottom);
     assert.ok(slots.height + slots.bottom < height);
@@ -45,7 +52,7 @@ for (const [width, height] of [[1910, 884], [1366, 768], [1280, 720], [960, 540]
       if (width < height) assert.ok(layout.actionBottom > slots.bottom + slots.height);
     }
     const owner = getHudPortraitLayout(layout);
-    assert.ok(owner.flower.y - owner.radius >= layout.top.y + layout.top.size);
+    assert.ok(owner.flower.y - owner.radius + 1e-6 >= layout.top.y + layout.top.size);
     assert.ok(owner.health.x + owner.health.width < width);
     assert.ok(owner.experience.y > owner.health.y + owner.health.height);
   }

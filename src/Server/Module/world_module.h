@@ -29,18 +29,21 @@ class IWorldModule : public IModule
     IWorldModule();
     bool Init() override;
     void Tick(float dt) override;
+    void Tick(const SFrameTime& frame);
     bool DeferWorldTransfer(const SDeferredWorldTransfer& request);
+    bool FinishRoomGame(CGameWorld& world);
     bool EnterMountedWorld(CPlayer&, const SEntityHandle& entrance);
     bool RequestCloseMountedWorld(SWorldHandle child, bool completed = true);
     bool HasMountedWorldForEntrance(const SEntityHandle& entrance) const;
     CGameWorld* AffiliationWorld(CGameWorld& world) const;
     bool IsSimulationActive() const
-    { return m_simulating_worlds || !m_deferred_transfers.empty() || !m_mount_entries.empty() || !m_mount_closes.empty(); }
+    { return m_simulating_worlds || !m_deferred_transfers.empty() || !m_mount_entries.empty() || !m_mount_closes.empty() || !m_finished_games.empty(); }
     void ShutDown() override;
     const std::vector<std::unique_ptr<CGameWorld>>& GetWorlds() const { return m_worlds; }
     CGameWorld* GetMainWorld() const;
     bool SetMainWorld(std::uint32_t world_id);
     bool IsMainWorld(const CGameWorld& world) const;
+    bool IsPersistentPublicWorld(const CGameWorld& world) const;
     CGameWorld* FindWorldById(std::uint32_t world_id) const;
     std::vector<CGameWorld*> FindWorldsByMapName(const std::string& map_name) const;
     CGameWorld* FindRandomWorldByMapName(const std::string& map_name) const;
@@ -66,6 +69,7 @@ class IWorldModule : public IModule
         std::uint32_t id = 0;
         std::uint64_t generation = 0;
         std::string map_path;
+        bool persistent_public = false;
     };
     struct SRoomBlueprint
     {
@@ -96,15 +100,18 @@ class IWorldModule : public IModule
   private:
     SWorldRef MakeWorldRef(const CGameWorld* world) const;
     CGameWorld* ResolveWorld(const SWorldRef& reference) const;
-    void UpdateRoomLifecycle(float dt);
+    void UpdateRoomLifecycle(double real_elapsed_seconds);
+    void ProcessFinishedGames();
     void DestroyRoom(int room_code);
     void DestroyRoomWaitingWorld(int room_code);
-    void UpdateMountedWorlds(float dt);
+    void UpdateMountedWorlds(double real_elapsed_seconds);
     std::size_t AffiliatedPlayerCount(const CGameWorld&) const;
 
     std::vector<std::unique_ptr<CGameWorld>> m_worlds;
+    std::vector<SWorldRef> m_persistent_public_worlds;
     bool m_simulating_worlds = false;
     std::vector<SDeferredWorldTransfer> m_deferred_transfers;
+    std::vector<SWorldRef> m_finished_games;
     struct SMountEntryRequest { SPlayerSessionRef player; SEntityHandle entrance; };
     struct SMountCloseRequest { SWorldHandle child; bool completed; };
     std::vector<SMountEntryRequest> m_mount_entries;

@@ -36,6 +36,12 @@ export function prepareLeechChains(entities, visible) {
       const representative = [...run].reverse().find(item=>shown.has(item.entity))?.entity;
       if (representative) {
         const chain={members:run.map(item=>item.entity),representative};
+        chain.detached = chain.members.some(member => member.snapshot.pallid?.detachment > 0);
+        if (chain.detached) {
+          const halves = leechBodyCurve(chain.members.map(position)).map(splitBodyCurve);
+          chain.localCurves = new Map(chain.members.map((member, index) => [member,
+            [halves[index - 1]?.[1], halves[index]?.[0]].filter(Boolean)]));
+        }
         for (const item of run) result.set(item.entity,chain);
       }
       run=[];
@@ -62,16 +68,27 @@ export function leechBodyCurve(points) {
   });
 }
 
+function splitBodyCurve({ a, c1, c2, b }) {
+  const midpoint = (left, right) => ({ x: (left.x + right.x) / 2, y: (left.y + right.y) / 2 });
+  const first = midpoint(a, c1), middle = midpoint(c1, c2), last = midpoint(c2, b);
+  const before = midpoint(first, middle), after = midpoint(middle, last);
+  const center = midpoint(before, after);
+  return [{ a, c1: first, c2: before, b: center }, { a: center, c1: after, c2: last, b }];
+}
+
 export function drawLeechBody(ctx, chain, entity, pos, radius, strokes) {
-  if (chain.representative !== entity || !strokes?.length || !(entity.snapshot.radius>0)) return;
+  if ((!chain.detached && chain.representative !== entity) || !strokes?.length || !(entity.snapshot.radius>0)) return;
   const origin=position(entity),scale=radius/entity.snapshot.radius;
-  const points=chain.members.map(member=>{
-    const p=position(member);return {x:pos.x+(p.x-origin.x)*scale,y:pos.y+(p.y-origin.y)*scale};
-  });
-  const path=new Path2D();path.moveTo(points[0].x,points[0].y);
-  const curve=leechBodyCurve(points);
+  const toScreen = point => ({ x: pos.x + (point.x - origin.x) * scale, y: pos.y + (point.y - origin.y) * scale });
+  const curve = chain.detached
+    ? chain.localCurves.get(entity).map(part => ({
+      a: toScreen(part.a), b: toScreen(part.b), c1: toScreen(part.c1), c2: toScreen(part.c2),
+    }))
+    : leechBodyCurve(chain.members.map(member => toScreen(position(member))));
+  const start = curve[0]?.a || pos;
+  const path=new Path2D();path.moveTo(start.x,start.y);
   for(const {b,c1,c2} of curve)path.bezierCurveTo(c1.x,c1.y,c2.x,c2.y,b.x,b.y);
-  if(!curve.length)path.lineTo(points[0].x,points[0].y);
+  if(!curve.length)path.lineTo(start.x,start.y);
   ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
   // 整条身体先画原 SVG 外描边，再画内描边，接头不留下端帽或黑缝。
   for(const stroke of strokes){ctx.strokeStyle=stroke.color;ctx.lineWidth=radius*stroke.width;ctx.stroke(path);}

@@ -27,13 +27,15 @@ ${['deathOverlay', 'topLeftActions', 'slotsPanel'].map(section).join('')}
 const script = `
 import { calculateUiLayout, writeUiLayoutVariables } from '/src/ui_layout.js';
 import { drawDeathPortrait } from '/src/death_portrait.js';
+import { deathOverlayPose } from '/src/death_presentation.js';
 import { drawExpansionEquipment } from '/src/entity_presentation.js';
 import { PETAL_IDS } from '/src/generated_ids.js';
 import { makePetalStack, getPetalIconPath } from '/src/petal_info.js';
-import { prepareSvgImage, whenVisualReady } from '/src/visual_assets.js';
-import { stripLivePetalLabel, centerPetalArtSvg, extractBandageOverlaySvg } from '/src/petal_svg.js';
+import { installUiTextures, whenVisualReady } from '/src/visual_assets.js';
+import { getPetalTexture } from '/src/petal_svg.js';
 import { initI18n } from '/src/i18n.js';
 await initI18n('en');
+installUiTextures(document.documentElement);
 const params = new URLSearchParams(location.search);
 document.body.classList.toggle('mobile-ui', params.has('mobile'));
 for (const id of ['deathOverlay', 'topLeftActions', 'slotsPanel']) document.getElementById(id).classList.remove('hidden');
@@ -60,9 +62,8 @@ if (params.has('equipment')) summary.portrait.equipment = {
   timeSeconds: 12.375,
 };
 const images = new Map(slots.map(slot => [slot.petalType,
-  prepareSvgImage(getPetalIconPath(slot.petalType, slot.rarity, {live:true}), 'death-fixture-live', stripLivePetalLabel)]));
-const bandage = prepareSvgImage(getPetalIconPath(PETAL_IDS.bandage), 'death-fixture-bandage',
-  text => centerPetalArtSvg(extractBandageOverlaySvg(text)));
+  getPetalTexture(getPetalIconPath(slot.petalType, slot.rarity, {live:true}), 'live')]));
+const bandage = getPetalTexture(getPetalIconPath(PETAL_IDS.bandage), 'bandage-overlay');
 await Promise.all([...images.values(), bandage].map(whenVisualReady));
 const render = () => drawDeathPortrait(document.getElementById('deathPortrait'), summary, performance.now(),
   {getImage:type => images.get(type), drawEquipment:drawExpansionEquipment,
@@ -89,10 +90,17 @@ document.getElementById('deathCloseBtn').addEventListener('click', () => overlay
 document.getElementById('reviveBtn').addEventListener('click', () => overlay.classList.add('hidden'));
 window.addEventListener('resize', sync); sync();
 // Production draws every frame, including the asynchronous native SVG decode.
-function frame() { render(); requestAnimationFrame(frame); } requestAnimationFrame(frame);
+let startedAt = params.has('still') ? -1e6 : performance.now();
+function frame() {
+  const pose = deathOverlayPose(performance.now() - startedAt, innerHeight,
+    matchMedia('(prefers-reduced-motion: reduce)').matches);
+  overlay.style.setProperty('--death-entry-offset', pose.offset + 'px');
+  overlay.style.setProperty('--death-shade', pose.shade);
+  render(); requestAnimationFrame(frame);
+} requestAnimationFrame(frame);
 await document.fonts.ready;
 window.deathVisual = {
-  show: () => overlay.classList.remove('hidden','closed'),
+  show: () => { overlay.classList.remove('hidden','closed'); startedAt = performance.now(); },
   metrics: () => {
     const ids = ['.death-card','.death-title','.death-source','.death-portrait','#reviveBtn','#deathCloseBtn','.death-loot-panel','#returnMenuBtn'];
     const boxes = Object.fromEntries(ids.map(selector => {

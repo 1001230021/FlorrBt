@@ -59,7 +59,7 @@ feature { key:"room_config", icon:"settings",
 
 | 覆盖 | 位置 |
 |---|---|
-| 等待世界声明特征、provider 路由、只读降级、热重载保留 | `tests/test_runtime_repairs.cpp`（`WaitingRoomConfigIsDeclaredByTheWaitingWorldExtension`） |
+| 等待世界声明特征、provider 路由、只读降级、热重载保留 | `tests/runtime/test_accounts_and_rooms.cpp`（`WaitingRoomConfigIsDeclaredByTheWaitingWorldExtension`） |
 | 原子提交、跨字段冲突、reset、房主权限、开局锁定、schema 内容 | `tests/test_room_config.cpp` |
 | 包格式与解码 | `tools/test_room_config_protocol.mjs` |
 | 面板控件、滑块单次提交、只读与错误定位 | `tools/test_room_config_ui.mjs` |

@@ -20,7 +20,7 @@ inline std::int64_t GetPetalCardExpForRarity(ERarity rarity)
         return 11142;
     case ERarity::Ultra:
         return 164328;
-    case ERarity::Exotic:
+    case ERarity::Expensive:
         return 1;
     case ERarity::Super:
         return 3086952;

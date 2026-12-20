@@ -1,5 +1,5 @@
 #include "party_extension.h"
-#include "../../../Shared/game_config.h"
+#include "../../../Shared/config/world_config.h"
 #include "../../HotReload/snapshot_archive.h"
 #include "../gameworld.h"
 #include "../player.h"

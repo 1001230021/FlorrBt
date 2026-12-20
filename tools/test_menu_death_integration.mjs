@@ -76,7 +76,7 @@ function entity(p, e) {
   p.string(e.name || '').u8((e.slots || []).length);
   for (const s of e.slots || []) {
     p.u8(s.petalType).u8(s.rarity).u8(0).u8(s.petalType ? 1 : 0);
-    if (s.petalType) p.u8(0).u8(255);
+    if (s.petalType) p.u8(0).u8(255).raw(Buffer.alloc(23));
   }
   p.u8(0).u8(0);
 }
@@ -238,6 +238,8 @@ async function suite(viewport) {
     await page.locator('#loadingScreen').waitFor({ state: 'hidden' });
     await page.evaluate(async () => { __integration.state = (await import('/src/app_context.js')).state; });
     assert.deepEqual(result.errors, []); check('unmodified complete game.js boots without ReferenceError');
+    await page.locator('#startGameBtn').click();
+    await page.locator('#accountPanel').waitFor({ state: 'visible' });
     await page.locator('#wsUrl').fill('ws://menu-death.integration.invalid/fixture');
     await page.locator('#account').fill(account); await page.locator('#password').fill('fixture-password');
     await page.locator('#connectBtn').click();
@@ -305,18 +307,12 @@ async function suite(viewport) {
     assert(await page.locator('#deathLoot .death-loot-item').count() > 0, 'fixture must include visible loot to exercise complete Close');
     check('death while mobile backpack is open paints UI portrait while world drawing stays paused');
     assert.equal(before.calls.length, 2, 'captures only real bit11 petal copies, never reconstructs the extra pearl slot');
-    const flowerScale = 36 / frozenGeometry.flowerRadius;
-    const sizeScale = Math.min(flowerScale, 27 / Math.max(1, ...frozenGeometry.petals.map(p => p.radius)));
-    let positionScale = flowerScale;
-    for (const p of frozenGeometry.petals) {
-      const extent = p.radius * sizeScale * (Math.abs(Math.cos(p.angle)) + Math.abs(Math.sin(p.angle)));
-      if (p.x) positionScale = Math.min(positionScale, (94 - extent) / Math.abs(p.x));
-      if (p.y) positionScale = Math.min(positionScale, (70 - extent) / Math.abs(p.y));
-    }
-    for (let i = 0; i < 2; i++) {
-      const expected = frozenGeometry.petals[i], actual = before.calls[i];
-      assert(Math.abs(actual.matrix[4] - (96 + expected.x * positionScale)) < 0.01, 'last living render x must survive death');
-      assert(Math.abs(actual.matrix[5] - (72 + expected.y * positionScale)) < 0.01, 'last living render y must survive death');
+    for (let i = 0; i < frozenGeometry.petals.length; i++) {
+      const expected = frozenGeometry.petals[i];
+      const angle = 1 + i * Math.PI * 2 / frozenGeometry.petals.length;
+      const x = 96 + Math.cos(angle) * 67.5, y = 72 + Math.sin(angle) * 40.5;
+      const actual = before.calls.find(call => Math.hypot(call.matrix[4] - x, call.matrix[5] - y) < 0.01);
+      assert(actual, 'captured copies occupy the original compact death ellipse');
       assert(Math.abs(actual.matrix[0] - Math.cos(expected.angle)) < 0.001, 'last living heading must survive death');
     }
     result.portraitGeometry = { living: frozenGeometry, deathCalls: before.calls };
@@ -330,7 +326,7 @@ async function suite(viewport) {
     assert.deepEqual(after.calls, before.calls);
     result.portraitSha256 = hash(Buffer.from(before.png.split(',')[1], 'base64'));
     await writeFile(resolve(output, `${name}-portrait-after.png`), Buffer.from(after.png.split(',')[1], 'base64'));
-    check('last living frame positions/headings/copies preserved; dead slot changes leave identical pixels');
+    check('captured copies form the original death ellipse; headings and pixels survive dead slot changes');
 
     await page.locator('#deathCloseBtn').click(); await page.locator('#deathOverlay').waitFor({ state: 'hidden' });
     await frames(10);

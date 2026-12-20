@@ -28,6 +28,7 @@ const serverSnapshotType = 0x01;
 const debugProtocolMagic = 0xd0;
 const maxDebugClientFrameSize = 32768 + 6;
 const maxDebugBridgeBacklog = 4 * 1024 * 1024;
+const maxBridgeBacklog = maxDebugBridgeBacklog;
 
 function normalizeIpAddress(value) {
   let address = String(value || "").trim();
@@ -223,8 +224,7 @@ function makeAcceptValue(key) {
     .digest("base64");
 }
 
-function writeWsFrame(socket, payload, opcode = 0x2) {
-  if (!socket || socket.destroyed) return;
+function encodeWsFrame(payload, opcode = 0x2) {
   const data = Buffer.isBuffer(payload) ? payload : Buffer.from(payload || "");
   let header;
   if (data.length < 126) {
@@ -240,7 +240,57 @@ function writeWsFrame(socket, payload, opcode = 0x2) {
     header[1] = 127;
     header.writeBigUInt64BE(BigInt(data.length), 2);
   }
-  return socket.write(Buffer.concat([header, data]));
+  return Buffer.concat([header, data]);
+}
+
+function writeWsFrame(socket, payload, opcode = 0x2) {
+  if (!socket || socket.destroyed) return;
+  return socket.write(encodeWsFrame(payload, opcode));
+}
+
+// Keep the queue in the socket, where Node preserves byte order. A false write
+// result pauses the producer until drain; bytes already in its current data
+// event may still be forwarded, but must fit the same total memory budget.
+function createBoundedSocketWriter(socket, source, options = {}) {
+  const maxBacklogBytes = options.maxBacklogBytes ?? maxBridgeBacklog;
+  const getBufferedBytes = options.getBufferedBytes || (() => 0);
+  let closed = false;
+  let paused = false;
+
+  const onDrain = () => {
+    if (!closed && paused && !source?.destroyed) {
+      paused = false;
+      source?.resume?.();
+    }
+  };
+  socket.on?.("drain", onDrain);
+
+  const writer = {
+    checkCapacity(bytes) {
+      if (closed || socket.destroyed) return false;
+      if ((socket.writableLength || 0) + getBufferedBytes() + bytes <= maxBacklogBytes) return true;
+      writer.close();
+      if (options.onOverflow) options.onOverflow();
+      else socket.destroy?.();
+      return false;
+    },
+    write(data) {
+      if (!writer.checkCapacity(Buffer.byteLength(data))) return false;
+      if (!socket.write(data)) {
+        if (!paused) source?.pause?.();
+        paused = true;
+      }
+      return true;
+    },
+    writeFrame(payload, opcode = 0x2) {
+      return writer.write(encodeWsFrame(payload, opcode));
+    },
+    close() {
+      closed = true;
+      socket.removeListener?.("drain", onDrain);
+    },
+  };
+  return writer;
 }
 
 function closePair(wsSocket, tcpSocket) {
@@ -263,6 +313,7 @@ function frameServerPayload(payload) {
 function createServerPacketForwarder(wsSocket, options) {
   const snapshotFlushMs = options?.snapshotFlushMs ?? 0;
   const snapshotBacklogDropBytes = options?.snapshotBacklogDropBytes ?? 0;
+  const maxBacklogBytes = options?.maxBacklogBytes ?? maxBridgeBacklog;
   let buffer = Buffer.alloc(0);
   let pendingSnapshot = null;
   let snapshotTimer = null;
@@ -270,16 +321,32 @@ function createServerPacketForwarder(wsSocket, options) {
   let debugProtocol = false;
   let closed = false;
 
-  const rejectDebugTraffic = () => {
-    closed = true;
+  const rejectTraffic = () => {
+    if (closed) return false;
+    close();
     if (options?.onOverflow) options.onOverflow();
     else wsSocket.destroy?.();
     return false;
   };
 
+  const writer = createBoundedSocketWriter(wsSocket, options?.source, {
+    maxBacklogBytes,
+    getBufferedBytes: () => buffer.length + (pendingSnapshot ? pendingSnapshot.length + 10 : 0),
+    onOverflow: rejectTraffic,
+  });
+
+  function close() {
+    closed = true;
+    pendingSnapshot = null;
+    buffer = Buffer.alloc(0);
+    if (snapshotTimer) clearTimeout(snapshotTimer);
+    snapshotTimer = null;
+    writer.close();
+  }
+
   const flushSnapshot = () => {
     snapshotTimer = null;
-    if (!pendingSnapshot || wsSocket.destroyed) {
+    if (closed || !pendingSnapshot || wsSocket.destroyed) {
       pendingSnapshot = null;
       return;
     }
@@ -289,7 +356,7 @@ function createServerPacketForwarder(wsSocket, options) {
     }
     const frame = pendingSnapshot;
     pendingSnapshot = null;
-    writeWsFrame(wsSocket, frame, 0x2);
+    writer.writeFrame(frame);
   };
 
   const scheduleSnapshot = () => {
@@ -304,15 +371,16 @@ function createServerPacketForwarder(wsSocket, options) {
   };
 
   const forwardPayload = (payload) => {
-    if (!payload || payload.length <= 0 || wsSocket.destroyed) return;
+    if (closed || !payload || payload.length <= 0 || wsSocket.destroyed) return;
     const frame = frameServerPayload(payload);
     if (!frame) return;
     if (payload[0] === serverSnapshotType) {
       pendingSnapshot = frame;
+      if (!writer.checkCapacity(0)) return;
       scheduleSnapshot();
       return;
     }
-    writeWsFrame(wsSocket, frame, 0x2);
+    writer.writeFrame(frame);
   };
 
   return {
@@ -325,22 +393,28 @@ function createServerPacketForwarder(wsSocket, options) {
         protocolSelected = true;
         debugProtocol = payload[0] === debugProtocolMagic;
       }
-      if (debugProtocol && (payload.length > maxDebugClientFrameSize || tcpBacklog + payload.length > maxDebugBridgeBacklog))
-        return rejectDebugTraffic();
+      const length = payload?.length || 0;
+      if (tcpBacklog + length > maxBacklogBytes ||
+          (debugProtocol && (length > maxDebugClientFrameSize || tcpBacklog + length > maxDebugBridgeBacklog)))
+        return rejectTraffic();
       return true;
     },
     push(chunk) {
       if (closed || wsSocket.destroyed) return;
+      if (!writer.checkCapacity(chunk.length)) return;
       if (debugProtocol) {
         if ((wsSocket.writableLength || 0) + chunk.length + 10 > maxDebugBridgeBacklog) {
-          rejectDebugTraffic(); return;
+          rejectTraffic(); return;
         }
-        writeWsFrame(wsSocket, chunk, 0x2);
+        writer.writeFrame(chunk);
         return;
       }
       buffer = Buffer.concat([buffer, chunk]);
-      for (;;) {
-        if (buffer.length < 2) return;
+      while (!closed) {
+        if (buffer.length < 2) {
+          if (!buffer.length) buffer = Buffer.alloc(0);
+          return;
+        }
         const len = buffer[0] | (buffer[1] << 8);
         if (len <= 0) {
           buffer = buffer.subarray(2);
@@ -348,37 +422,33 @@ function createServerPacketForwarder(wsSocket, options) {
         }
         if (buffer.length < 2 + len) return;
         const payload = buffer.subarray(2, 2 + len);
-        forwardPayload(payload);
         buffer = buffer.subarray(2 + len);
+        forwardPayload(payload);
       }
     },
-    close() {
-      closed = true;
-      pendingSnapshot = null;
-      buffer = Buffer.alloc(0);
-      if (snapshotTimer) clearTimeout(snapshotTimer);
-      snapshotTimer = null;
-    },
+    writeControl(payload, opcode) { return writer.writeFrame(payload, opcode); },
+    close,
   };
 }
 
 // Incremental WebSocket frame parser with masking support, a per-frame size cap
 // and a bounded accumulation buffer. On any protocol violation the connection is
 // closed via onClose instead of buffering unbounded data.
-function createFrameParser(onData, onClose, onPing) {
-  const maxFrameSize = MAX_WS_FRAME_SIZE;
-  const maxBufferSize = MAX_WS_BUFFER_SIZE;
+function createFrameParser(onData, onClose, onPing, options = {}) {
+  const maxFrameSize = Math.min(MAX_WS_FRAME_SIZE, options.maxFrameSize ?? MAX_WS_FRAME_SIZE);
+  const maxBufferSize = Math.min(MAX_WS_BUFFER_SIZE, options.maxBufferSize ?? MAX_WS_BUFFER_SIZE);
+  const getBacklogBytes = options.getBacklogBytes || (() => 0);
   let buffer = Buffer.alloc(0);
   let start = 0;
+  let closed = false;
 
-  return function parse(chunk) {
-    if (chunk.length > maxBufferSize) {
-      onClose();
-      return;
-    }
+  const stop = () => { closed = true; buffer = Buffer.alloc(0); start = 0; };
+  const reject = () => { stop(); onClose(); };
+  function parse(chunk) {
+    if (closed) return;
     const remaining = buffer.length - start;
-    if (remaining + chunk.length > maxBufferSize) {
-      onClose();
+    if (remaining + chunk.length + getBacklogBytes() > maxBufferSize) {
+      reject();
       return;
     }
     if (start > 0) {
@@ -389,7 +459,11 @@ function createFrameParser(onData, onClose, onPing) {
 
     for (;;) {
       const available = buffer.length - start;
-      if (available < 2) return;
+      if (available < 2) {
+        buffer = available ? buffer.subarray(start) : Buffer.alloc(0);
+        start = 0;
+        return;
+      }
 
       const first = buffer[start];
       const second = buffer[start + 1];
@@ -407,14 +481,14 @@ function createFrameParser(onData, onClose, onPing) {
         const bigLength = buffer.readBigUInt64BE(start + offset);
         offset += 8;
         if (bigLength > BigInt(maxFrameSize)) {
-          onClose();
+          reject();
           return;
         }
         length = Number(bigLength);
       }
 
       if (length > maxFrameSize) {
-        onClose();
+        reject();
         return;
       }
 
@@ -435,22 +509,26 @@ function createFrameParser(onData, onClose, onPing) {
       }
 
       if (opcode === 0x8) {
-        onClose();
+        reject();
         return;
       }
       if (opcode === 0x9) {
-        onPing(payload);
+        if (onPing(payload) === false || closed) { stop(); return; }
         continue;
       }
-      if (opcode === 0x1 || opcode === 0x2) onData(payload);
+      if ((opcode === 0x1 || opcode === 0x2) && (onData(payload) === false || closed)) { stop(); return; }
     }
-  };
+  }
+  Object.defineProperty(parse, "bufferedBytes", { get: () => buffer.length - start });
+  parse.close = stop;
+  return parse;
 }
 
 module.exports = {
   debugProtocolMagic,
   maxDebugClientFrameSize,
   maxDebugBridgeBacklog,
+  maxBridgeBacklog,
   MAX_WS_FRAME_SIZE,
   MAX_WS_BUFFER_SIZE,
   MAX_SERVER_PAYLOAD_SIZE,
@@ -460,6 +538,7 @@ module.exports = {
   createFileSender,
   makeAcceptValue,
   writeWsFrame,
+  createBoundedSocketWriter,
   closePair,
   frameServerPayload,
   createServerPacketForwarder,

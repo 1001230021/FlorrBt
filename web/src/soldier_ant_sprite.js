@@ -1,6 +1,8 @@
 import { drawSpriteImage } from "./sprite_raster_cache.js";
 import { getSpritePhase, getLimbMotionAmount } from "./sprite_motion.js";
-import { loadVisualImage, prepareSvgImage, whenVisualReady } from "./visual_assets.js";
+import { createReferenceTexture } from "./reference_textures.js";
+import { summonedBodyPalette } from "./animated_sprite_layers.js";
+import { whenVisualReady } from "./visual_assets.js";
 const SOLDIER_ANT_VIEWBOX_SIZE = 110;
 const SOLDIER_ANT_BODY_RADIUS = 19;
 const SOLDIER_ANT_BASE_FACE_ANGLE = -Math.PI * 0.75;
@@ -8,15 +10,9 @@ const SOLDIER_ANT_WING_ALPHA = 0.498;
 const SOLDIER_ANT_FORELIMB_WIDTH = 5.833;
 const SOLDIER_ANT_FORELIMB_COLOR = "#292929";
 const SUMMONED_BODY_FILL = "#f4dc59";
-const SUMMONED_BODY_DARK_FILL = "#d7bd3c";
-const SUMMONED_BODY_STROKE = "#c8ad35";
-const SUMMONED_BODY_CACHE = new Map();
+const abdomenSrc = "./assets/soldier_ant_abdomen.svg";
+const headSrc = "./assets/soldier_ant_head.svg";
 
-const abdomenSrc = new URL("../assets/soldier_ant_abdomen.svg", import.meta.url)
-  .href;
-const headSrc = new URL("../assets/soldier_ant_head.svg", import.meta.url).href;
-const abdomenImage = makeImage(abdomenSrc);
-const headImage = makeImage(headSrc);
 const wingParts = [
   {
     pivot: { x: 48.736, y: 52.701 },
@@ -64,8 +60,8 @@ export function drawSoldierAnt(
   const move = clamp01(motion || 0);
   const animation = antAnimation(entityId, move, time);
   const summoned = Boolean(options.summoned);
-  const abdomen = summoned ? summonedBodyImage(abdomenSrc) : abdomenImage;
-  const head = summoned ? summonedBodyImage(headSrc) : headImage;
+  const abdomen = summoned ? summonedBodyImage(abdomenSrc) : createReferenceTexture(abdomenSrc);
+  const head = summoned ? summonedBodyImage(headSrc) : createReferenceTexture(headSrc);
 
   ctx.save();
   ctx.translate(pos.x, pos.y);
@@ -186,60 +182,14 @@ function getForelimbPaths() {
   return forelimbPaths;
 }
 
-function makeImage(src) {
-  return loadVisualImage(src);
-}
-
 function summonedBodyImage(src) {
-  let entry = SUMMONED_BODY_CACHE.get(src);
-  if (entry) return entry.image;
-
-  const image = prepareSvgImage(src, "soldier-summoned", recolorSummonedBodySvg);
-  entry = { image };
-  SUMMONED_BODY_CACHE.set(src, entry);
-
-  return image;
+  return createReferenceTexture(src, {cacheKey: "soldier-summoned", palette: summonedBodyPalette});
 }
 
 export function prepareSoldierAntSprites() {
   getForelimbPaths(); getWingPaths();
-  return Promise.all([abdomenImage, headImage, summonedBodyImage(abdomenSrc),
+  return Promise.all([createReferenceTexture(abdomenSrc), createReferenceTexture(headSrc), summonedBodyImage(abdomenSrc),
     summonedBodyImage(headSrc)].map(whenVisualReady));
-}
-
-function recolorSummonedBodySvg(svgText) {
-  if (
-    typeof DOMParser === "undefined" ||
-    typeof XMLSerializer === "undefined"
-  ) {
-    return svgText
-      .replace(/#454545/gi, SUMMONED_BODY_DARK_FILL)
-      .replace(/#555\b/gi, SUMMONED_BODY_FILL)
-      .replace(/#905db0/gi, SUMMONED_BODY_FILL)
-      .replace(/#754b8f/gi, SUMMONED_BODY_DARK_FILL);
-  }
-
-  const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
-  const root = doc.documentElement;
-  if (!root || root.tagName.toLowerCase() !== "svg") return svgText;
-
-  root.querySelectorAll("[fill]").forEach((node) => {
-    const fill = (node.getAttribute("fill") || "").trim().toLowerCase();
-    if (!fill || fill === "none") return;
-    node.setAttribute("fill", summonedBodyFill(fill));
-  });
-  root.querySelectorAll("[stroke]").forEach((node) => {
-    const stroke = (node.getAttribute("stroke") || "").trim().toLowerCase();
-    if (!stroke || stroke === "none") return;
-    node.setAttribute("stroke", SUMMONED_BODY_STROKE);
-  });
-  return new XMLSerializer().serializeToString(root);
-}
-
-function summonedBodyFill(fill) {
-  if (fill === "#555" || fill === "#905db0") return SUMMONED_BODY_FILL;
-  if (fill === "#454545" || fill === "#754b8f") return SUMMONED_BODY_DARK_FILL;
-  return SUMMONED_BODY_FILL;
 }
 
 function isImageReady(image) {

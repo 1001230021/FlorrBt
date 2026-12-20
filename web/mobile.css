@@ -8,8 +8,8 @@ body.mobile-ui .mobile-controls { pointer-events: none; }
 body.mobile-ui .mobile-action-cluster {
   right: var(--mobile-right);
   grid-template-columns: var(--mobile-a-size) var(--mobile-small-size);
-  grid-template-rows: repeat(2, var(--mobile-small-size));
-  grid-template-areas: "attack swap" "attack defend";
+  grid-template-rows: repeat(3, var(--mobile-small-size));
+  grid-template-areas: "attack swap" "attack defend" "attack phase";
   gap: 10px; pointer-events: none;
 }
 body.mobile-ui .mobile-control-button {
@@ -24,10 +24,33 @@ body.mobile-ui .mobile-attack-button {
   grid-area: attack; align-self: center;
   width: var(--mobile-a-size); height: var(--mobile-a-size); font-size: 36px;
 }
+/* The real button text remains available to accessibility and fallback UI. */
+@supports (clip-path: polygon(0 0, 100% 0, 0 100%)) {
+  body.mobile-ui .mobile-control-button:not(.mobile-phase-button) {
+    position: relative; font-size: 0;
+  }
+  body.mobile-ui .mobile-control-button:not(.mobile-phase-button)::before {
+    content: ""; position: absolute; inset: 23%; background: currentColor;
+  }
+  body.mobile-ui .mobile-attack-button::before {
+    clip-path: polygon(96% 4%, 89% 33%, 45% 72%, 56% 83%, 48% 91%, 33% 76%, 17% 94%, 6% 83%, 24% 67%, 9% 52%, 17% 44%, 28% 55%, 67% 11%);
+  }
+  body.mobile-ui .mobile-defend-button::before {
+    clip-path: polygon(50% 3%, 91% 16%, 88% 54%, 77% 75%, 50% 97%, 23% 75%, 12% 54%, 9% 16%);
+  }
+  body.mobile-ui .mobile-swap-button::before {
+    clip-path: polygon(5% 22%, 68% 22%, 68% 3%, 98% 31%, 68% 58%, 68% 40%, 5% 40%, 5% 22%, 5% 69%, 32% 43%, 32% 60%, 95% 60%, 95% 78%, 32% 78%, 32% 97%, 5% 69%);
+  }
+}
 body.mobile-ui .mobile-defend-button { grid-area: defend; }
 body.mobile-ui .mobile-swap-button { grid-area: swap; }
+body.mobile-ui .mobile-phase-button { grid-area: phase; font-size: calc(var(--mobile-small-size) * .32); }
+body.mobile-ui .mobile-control-button {
+  border: 2px solid rgba(0,0,0,.14); box-sizing: border-box;
+  transition: transform 90ms ease-out, background-color 90ms linear;
+}
 body.mobile-ui .mobile-control-button.pressed,
-body.mobile-ui .mobile-control-button:active { background: rgba(0, 0, 0, .46); color: rgba(255, 255, 255, .9); }
+body.mobile-ui .mobile-control-button:active { transform: scale(.93); background: rgba(0, 0, 0, .46); color: rgba(255, 255, 255, .9); }
 
 body.mobile-ui .mobile-joystick {
   width: 120px; height: 120px; transform: translate(-50%, -50%);
@@ -97,13 +120,15 @@ body.mobile-ui .slot-collapse-btn:hover {
   border-color: rgba(255, 255, 255, 0.4);
 }
 
-body.mobile-ui .slot-collapse-btn svg {
+body.mobile-ui .slot-collapse-icon {
+  background: currentColor;
+  mask: var(--glyph-fold) center / contain no-repeat;
   width: 62%;
   height: 62%;
   transition: transform 0.2s ease;
 }
 
-body.mobile-ui.slots-collapsed .slot-collapse-btn svg {
+body.mobile-ui.slots-collapsed .slot-collapse-icon {
   transform: rotate(180deg);
 }
 
@@ -145,8 +170,7 @@ body.mobile-ui .craft-selection, body.mobile-ui .craft-chance { font-size: 13px;
 body.mobile-ui .talent-footer { flex-wrap: wrap; gap: 6px; height: auto; min-height: 44px; }
 body.mobile-ui .talent-help { flex-basis: 100%; }
 body.mobile-ui .talent-footer button { min-width: 44px; min-height: 44px; height: auto; }
-.talent-zoom-control { display: none; }
-body.mobile-ui .talent-zoom-control { display: inline-block; }
+
 body.mobile-ui .codex-loot-rate { font-size: 12px; }
 
 body.mobile-ui .console-panel {
@@ -178,7 +202,7 @@ body.mobile-ui .death-portrait {
 }
 body.mobile-ui .death-actions { gap: 4px; }
 body.mobile-ui .revive-button { width: 126px; font-size: 21px; }
-body.mobile-ui .death-close-button { width: 68px; font-size: 14px; }
+body.mobile-ui .death-close-button { width: 94px; font-size: 14px; }
 body.mobile-ui .revive-button, body.mobile-ui .death-close-button {
   min-width: 44px; min-height: 44px; touch-action: manipulation;
 }
@@ -222,5 +246,5 @@ body.mobile-ui .death-loot-item { width: 34px; height: 34px; }
   body.mobile-ui .mobile-joystick, body.mobile-ui .mobile-joystick-base { width: 104px; height: 104px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  body.mobile-ui .slot-collapse-btn svg { transition: none; }
+  body.mobile-ui .slot-collapse-icon { transition: none; }
 }

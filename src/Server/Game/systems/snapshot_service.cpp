@@ -1,4 +1,4 @@
-﻿#include "snapshot_service.h"
+#include "snapshot_service.h"
 #include "observer_snapshot.h"
 #include "../../../Shared/game_config.h"
 #include "../../../Shared/tools.h"
@@ -10,11 +10,12 @@
 #include "../entities/mob.h"
 #include "../entities/expansion_mobs.h"
 #include "../entities/petals/petal.h"
+#include "../entities/petals/petal_helpers.h"
 #include "../entities/petals/expansion_petals.h"
 #include "../entities/portal.h"
 #include "../entities/projectile.h"
 #include "../chain.h"
-#include "../gamecontrollers/eou_slot_proxy.h"
+#include "../controllers/ant_kingdom/eou_slot_proxy.h"
 #include "../extensions/extension_services.h"
 #include "../gameworld.h"
 #include "../player.h"
@@ -34,6 +35,7 @@ namespace
 std::string GetEntityName(const CEntity& entity)
 {
     if (const auto* chain = dynamic_cast<const CChainEntity*>(&entity)) return chain->SnapshotName();
+    if (const auto* aggregate = dynamic_cast<const CPallidAggregateMob*>(&entity)) return aggregate->EchoName();
     if (entity.IsEntityType(EEntityType::Mob))
     {
         const auto& mob = static_cast<const CMobBase&>(entity);
@@ -49,6 +51,8 @@ float GetHealthPercent(const CEntity& entity)
     if (entity.IsEntityType(EEntityType::Portal)) return 1.f;
     if (entity.IsEntityType(EEntityType::Mob))
     {
+        if (const auto* aggregate = dynamic_cast<const CPallidAggregateMob*>(&entity))
+            return aggregate->AggregateIntegrity();
         const SMobStats* stats = static_cast<const CMobBase&>(entity).GetFinalStats();
         if (stats && stats->max_health > 0.f) return entity.Health() / stats->max_health;
     }
@@ -115,6 +119,43 @@ void PopulateOwnerPetalRuntime(const CEntity& owner, ServerEntitySnap& snap)
                 copy_snap.state = SOwnerPetalSlot::ECopyState::Alive;
                 const float max_health = petal->m_final_petal_stats.health;
                 copy_snap.progress = PackPercent(max_health > 0.f ? petal->Health() / max_health : (petal->IsDead() ? 0.f : 1.f));
+                if (!petal->m_detach_from_slot && !petal->m_hidden)
+                {
+                    const auto pack_motion = [](float value, float scale) {
+                        if (!std::isfinite(value)) return static_cast<int16_t>(0);
+                        return static_cast<int16_t>(std::clamp(std::round(value * scale),
+                                                               static_cast<float>(INT16_MIN),
+                                                               static_cast<float>(INT16_MAX)));
+                    };
+                    const CPetalBehavior* behavior = slot.m_p_proto && slot.m_p_proto->m_p_behavior
+                        ? slot.m_p_proto->m_p_behavior.get() : nullptr;
+                    if (petal->m_slot_motion_prediction_initialized)
+                    {
+                        const auto actual_position = petal->Pos() - flower->Pos();
+                        const auto actual_velocity = petal->m_vel - flower->m_vel;
+                        const auto expected_position = petal->m_slot_motion_prediction_position - flower->Pos();
+                        const auto expected_velocity = petal->m_slot_motion_prediction_relative_velocity;
+                        copy_snap.motion_x = pack_motion(expected_position.x, net_slot_motion_position_scale);
+                        copy_snap.motion_y = pack_motion(expected_position.y, net_slot_motion_position_scale);
+                        copy_snap.motion_vx = pack_motion(expected_velocity.x, net_slot_motion_velocity_scale);
+                        copy_snap.motion_vy = pack_motion(expected_velocity.y, net_slot_motion_velocity_scale);
+                        copy_snap.motion_ax = pack_motion(petal->m_slot_motion_prediction_relative_acceleration.x,
+                                                          net_slot_motion_acceleration_scale);
+                        copy_snap.motion_ay = pack_motion(petal->m_slot_motion_prediction_relative_acceleration.y,
+                                                          net_slot_motion_acceleration_scale);
+                        copy_snap.residual_x = pack_motion(actual_position.x - expected_position.x,
+                                                           net_slot_motion_position_scale);
+                        copy_snap.residual_y = pack_motion(actual_position.y - expected_position.y,
+                                                           net_slot_motion_position_scale);
+                        copy_snap.residual_vx = pack_motion(actual_velocity.x - expected_velocity.x,
+                                                            net_slot_motion_velocity_scale);
+                        copy_snap.residual_vy = pack_motion(actual_velocity.y - expected_velocity.y,
+                                                            net_slot_motion_velocity_scale);
+                    }
+                }
+                copy_snap.hurt_flash_centiseconds = static_cast<uint8_t>(std::clamp(
+                    std::lround(std::max(0.f, petal->m_slot_hurt_flash_remaining) * 100.f), 0l, 255l));
+                copy_snap.hurt_flash_sequence = petal->m_slot_hurt_flash_sequence;
                 if (slot_snap.visual_type == SOwnerPetalSlot::EVisualType::Angle)
                 {
                     copy_snap.visual_value = static_cast<uint16_t>(PackAngle(petal->FacingAngle()));
@@ -441,11 +482,13 @@ bool CSnapshotService::BuildSnapshot(CPlayer& player, std::uint32_t snapshot_id,
     const cached_snapshot_entity& owner_cached = CachedSnapshotEntity(frame, *this, *owner->GameWorld(), *owner, snapshot_id);
     auto* controller = owner->GameWorld()->GetController();
     const auto can_observe = [&](const CEntity* entity) {
+        if (!entity || entity->GameWorld() != owner->GameWorld() || entity->IsMarkedForDes() || !entity->IsVisible() ||
+            (controller && !controller->SnapshotEntityVisibleToPlayer(*owner->GameWorld(), player, *entity)))
+            return false;
         if (FindGhostOwner(entity) && !CanSeeGhost(owner)) return false;
         if (const auto* missile = dynamic_cast<const CExpansionMissile*>(entity);
             missile && missile->Kind() == EExpansionMissileKind::GhostPetal && !CanSeeGhost(owner)) return false;
-        return entity && entity->GameWorld() == owner->GameWorld() && !entity->IsMarkedForDes() && entity->IsVisible() &&
-            (!controller || controller->SnapshotEntityVisibleToPlayer(*owner->GameWorld(), player, *entity));
+        return true;
     };
 
     auto& mandatory_squad_entities = scratch.mandatory_squad_entities;
@@ -544,6 +587,13 @@ bool CSnapshotService::BuildSnapshot(CPlayer& player, std::uint32_t snapshot_id,
 
     ServerEntitySnap owner_snap = owner_cached.snap;
     owner_snap.flags |= static_cast<std::uint16_t>(ServerEntityFlag::Owner);
+    if (owner->GameWorld()->PallidEnabled() || owner_snap.pallid)
+    {
+        if (!owner_snap.pallid) owner_snap.pallid.emplace();
+        owner_snap.pallid->lock_deciseconds = static_cast<std::uint16_t>(
+            std::clamp(std::ceil(owner->Detachment().lock_remaining * 10.f), 0.f, 65535.f));
+        owner_snap.pallid->deferred_delta = static_cast<float>(owner->Detachment().DeferredDelta());
+    }
     PopulateOwnerPetalRuntime(*owner, owner_snap);
     PopulateOwnerHallucinations(*owner, owner_snap);
     size_t packed_size = snapshot_header_size + ServerEntitySnap::GetPackedSize(owner_snap);
@@ -580,6 +630,11 @@ bool CSnapshotService::BuildSnapshot(CPlayer& player, std::uint32_t snapshot_id,
         if (msg.entities.size() >= effective_entity_budget) break;
 
         ServerEntitySnap snap = cached->snap;
+        if (const auto* portal = dynamic_cast<const CPortal*>(entity); portal && portal->IsPallidGate())
+        {
+            if (!snap.pallid) snap.pallid.emplace();
+            snap.pallid->plane = static_cast<std::uint8_t>(owner->Plane());
+        }
         // 此标记属于收件人，不能写入多个玩家共用的帧缓存。
         if (candidate.owner_related)
             if (const auto* petal = dynamic_cast<const CPetal*>(entity);
@@ -628,8 +683,16 @@ ServerEntitySnap CSnapshotService::BuildEntitySnap(const CEntity& entity, const 
     snap.entity_id = static_cast<net_entity_id>(entity.Id());
     snap.generation = entity.Generation();
     snap.entity_type = entity.GetNetworkType();
+    const auto* mob = dynamic_cast<const CMobBase*>(&entity);
+    const auto& detachment = entity.Detachment();
+    if ((entity.GameWorld() && entity.GameWorld()->PallidEnabled()) || entity.Plane() != EWorldPlane::Material ||
+        (mob && mob->GetMobType() == EMobType::Ghost) ||
+        detachment.value > 0.f || detachment.lock_remaining > 0.f ||
+        static_cast<std::uint8_t>(detachment.phase) != 0)
+        snap.pallid = SEntityPallidSnap{static_cast<std::uint8_t>(entity.Plane()),
+            static_cast<std::uint8_t>(detachment.phase), PackPercent(detachment.value), 0};
     // 扩展生物通过基础视觉类型进入协议。
-    if (const auto* mob = dynamic_cast<const CMobBase*>(&entity))
+    if (mob)
     {
         if (const CMobPrototype* proto = FindMobPrototype(mob->GetMobType());
             proto && proto->m_visual_proxy_type != EMobType::None)
@@ -644,6 +707,8 @@ ServerEntitySnap CSnapshotService::BuildEntitySnap(const CEntity& entity, const 
             root && SharesMultiSegmentRootHealth(*root))
             snap.hp_percent = GetHealthPercent(*root);
     snap.name = GetEntityName(entity);
+    if (const auto* chain = dynamic_cast<const CChainEntity*>(&entity))
+        if (chain->IsPallidNetworkEdge()) snap.runtime_value = chain->NetworkWidth();
     snap.angle = PackAngle(entity.FacingAngle());
     snap.presentation = entity.Presentation();
     if (const auto* petal = dynamic_cast<const CExpansionPetal*>(&entity))

@@ -1,6 +1,7 @@
 import { drawSpriteImage } from "./sprite_raster_cache.js";
 import { getSpritePhase } from "./sprite_motion.js";
-import { prepareSvgImage, whenVisualReady } from "./visual_assets.js";
+import { spriteLayers, spriteLayerTexture } from "./animated_sprite_layers.js";
+import { whenVisualReady } from "./visual_assets.js";
 const BEE_VIEWBOX_SIZE = 110;
 const BEE_EFFECTIVE_BOX = 91.667;
 const BEE_BASE_FACE_ANGLE = -Math.PI * 0.75;
@@ -8,7 +9,6 @@ const HORNET_BASE_FACE_ANGLE = -Math.PI * 0.75;
 const HORNET_BODY_OFFSET = { x: -7, y: -7 };
 const BEE_SPRITE_SCALE = 2.5;
 const HORNET_SPRITE_SCALE = 2.3;
-const BEE_BASE_CACHE = new Map();
 const BEE_ANTENNA_STROKE = "#333";
 const BEE_ANTENNA_LINE_WIDTH = 2.5;
 const HORNET_MISSILE_CENTER = { x: 86.5, y: 86.5 };
@@ -18,8 +18,10 @@ const HORNET_MISSILE_PATHS = new Set([
   "M94.545 98.24 82.288 76.79l2.352-1.343 1.915 1.915-9.193 9.193-1.915-1.915 1.344-2.352L98.24 94.545l-1.344 2.351zm4.703-2.688q.087.153.154.316.066.163.112.333.045.17.068.345.022.174.022.35t-.022.35-.068.345-.112.333-.154.316q-.066.115-.143.224-.078.108-.165.209t-.184.192-.202.172-.218.153q-.112.07-.231.13t-.244.107-.252.082-.26.057-.264.032q-.132.01-.265.005-.134-.003-.266-.02t-.261-.047q-.13-.03-.256-.071-.126-.043-.248-.097-.121-.054-.237-.12L74.103 86.99q-.314-.18-.57-.436-.095-.094-.18-.197t-.158-.214-.136-.228-.114-.24-.09-.25q-.038-.128-.064-.258t-.04-.263q-.012-.132-.012-.265 0-.134.013-.266t.039-.263q.026-.13.064-.258.04-.127.09-.25t.114-.24q.062-.118.136-.228t.159-.214q.084-.102.178-.197l9.192-9.192q.257-.256.572-.436.115-.066.237-.12.121-.055.247-.097.127-.042.256-.072.13-.03.262-.047.132-.016.265-.02t.266.005.264.032q.13.022.26.057.128.035.252.083.124.047.243.107.12.059.232.13.113.07.218.152t.202.173.184.192q.087.1.164.208.077.109.143.224z",
 ]);
 const POLLEN_ASSET = "./assets/petals/pollen.svg";
-const POLLEN_VIEWBOX = "39 31 32 32";
-const POLLEN_CACHE = { image: null, failed: false };
+// The grain paths sit in a group translated down by 7.1 in the complete pollen art.
+const POLLEN_VIEWBOX = [39, 38.1, 32, 32];
+const bodyImages = new Map();
+let pollenGrain;
 
 const antennaParts = [
   {
@@ -217,24 +219,21 @@ function drawAntennae(ctx, spriteSize, jitter, paths) {
 }
 
 function insectBaseImage(src, strip) {
-  const key = `${strip}:${src}`;
-  let entry = BEE_BASE_CACHE.get(key);
-  if (entry) return entry.image;
-
-  const image = prepareSvgImage(src, `insect-${strip}`, text => stripAntennae(text, strip));
-  entry = { image };
-  BEE_BASE_CACHE.set(key, entry);
-
+  if (bodyImages.has(src)) return bodyImages.get(src);
+  const paths = spriteLayers(src).filter(layer => layer.kind === "path");
+  const antennaCount = strip === "hornet" ? 2 : 4;
+  const body = new Set(paths.filter(layer => !HORNET_MISSILE_PATHS.has(layer.d)).slice(0, -antennaCount));
+  const image = spriteLayerTexture(src, `insect-${strip}`, layer => layer.kind !== "path" || body.has(layer));
+  bodyImages.set(src, image);
   return image;
 }
 
 function pollenImage() {
-  if (POLLEN_CACHE.failed) return null;
-  if (POLLEN_CACHE.image) return POLLEN_CACHE.image;
-
-  const image = prepareSvgImage(POLLEN_ASSET, "pollen-grain", extractPollenGrain);
-  POLLEN_CACHE.image = image;
-  return image;
+  if (!pollenGrain) {
+    const paths = spriteLayers(POLLEN_ASSET).filter(layer => layer.kind === "path").slice(0, 2);
+    pollenGrain = spriteLayerTexture(POLLEN_ASSET, "pollen-grain", layer => paths.includes(layer), {viewBox: POLLEN_VIEWBOX});
+  }
+  return pollenGrain;
 }
 
 export function prepareBeeSprites() {
@@ -244,42 +243,6 @@ export function prepareBeeSprites() {
     insectBaseImage("./assets/bumblebee.svg", "bee"),
     insectBaseImage("./assets/hornet.svg", "hornet"), pollenImage(),
   ].map(whenVisualReady));
-}
-
-function extractPollenGrain(svgText) {
-  if (typeof DOMParser === "undefined" || typeof XMLSerializer === "undefined")
-    return svgText;
-
-  const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
-  const root = doc.documentElement;
-  if (!root || root.tagName.toLowerCase() !== "svg") return svgText;
-
-  const paths = Array.from(root.querySelectorAll("path")).slice(0, 2);
-  const grain = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
-  grain.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  grain.setAttribute("viewBox", POLLEN_VIEWBOX);
-  for (const path of paths) grain.appendChild(path.cloneNode(true));
-  return new XMLSerializer().serializeToString(grain);
-}
-
-function stripAntennae(svgText, strip) {
-  if (typeof DOMParser === "undefined" || typeof XMLSerializer === "undefined")
-    return svgText;
-
-  const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
-  const root = doc.documentElement;
-  if (!root || root.tagName.toLowerCase() !== "svg") return svgText;
-
-  const paths = Array.from(root.querySelectorAll("path"));
-  if (strip === "hornet") {
-    paths.forEach((node) => {
-      if (HORNET_MISSILE_PATHS.has(node.getAttribute("d") || "")) node.remove();
-    });
-    Array.from(root.querySelectorAll("path"))
-      .slice(-2)
-      .forEach((node) => node.remove());
-  } else paths.slice(-4).forEach((node) => node.remove());
-  return new XMLSerializer().serializeToString(root);
 }
 
 function clipSvgBounds(ctx) {

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { mock } from "node:test";
 import { readFileSync } from "node:fs";
 import * as raster from "../web/src/minimap_raster.js";
 import * as legacy from "../tests/fixtures/minimap_reference.js";
@@ -189,6 +190,18 @@ function checkPixels(cache, map, colorful, subdivisions = map.minimapSubdivision
 
 try {
   {
+    const h=harness(), map=fixture();
+    h.cache.get(map,{difficulty:false});await drain(h.budget);
+    const value=h.cache.get(map,{difficulty:false});
+    assert(value?.canvas);
+    assert.equal(value.difficultyCanvas,null);
+    assert.equal(h.budget.entries.size,1,'hidden difficulty overlay allocates no raster');
+    assert.equal(h.budget.bytes,value.canvas.width*value.canvas.height*4);
+    h.cache.get(map,{difficulty:true});await drain(h.budget);
+    assert(h.cache.get(map,{difficulty:true}).difficultyCanvas);
+    h.cache.dispose();assert.equal(h.budget.bytes,0);
+  }
+  {
     const h = harness(), map = fixture();
     const before = queued;
     for (let i = 0; i < 10; i++) assert.equal(h.cache.get(map), null);
@@ -304,12 +317,16 @@ try {
     assert.equal(h.budget.bytes, 0);
     h.cache.dispose();
   }
+  // Canvas allocation failures trigger a shared two-second retry delay.
+  let clock = performance.now();
+  mock.method(performance, "now", () => clock);
   for (const failure of ["factory", "context", "upload"]) {
     const h = harness({ failure }), map = fixture();
     h.cache.get(map); await drain(h.budget);
     assert.equal(h.budget.bytes, 0, `${failure} failure must release all allocations`);
     assert.equal(h.draws, 0);
     h.cache.dispose();
+    clock += 2001;
   }
   if (process.argv.includes("--pixels")) {
     const { createCanvas } = await import("../build/render-qa/node_modules/@napi-rs/canvas/index.js");

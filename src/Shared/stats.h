@@ -1,5 +1,5 @@
 #pragma once
-#include "game_config.h"
+#include "config/values.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

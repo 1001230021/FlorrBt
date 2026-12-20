@@ -45,6 +45,7 @@ CEntity* CExpansionController::FindTargetCandidate(CMobBase* mob, float range, S
         return CNeutralMeleeController::FindTargetCandidate(mob, range, ignored, ignored_owner);
     CEntity* best = nullptr; float distance = range * range;
     mob->GameWorld()->GetSpatialGrid().ForEachInRange(mob->Pos(), range, [&](CEntity* e) {
+        if (!mob->SharesPlane(*e)) return;
         if (!dynamic_cast<CMobBase*>(e) || e == mob) return;
         float los_timer = 0.f;
         if (IsTargetUnavailable(mob, e, range, 0.f, los_timer, ignored, ignored_owner)) return;
@@ -78,6 +79,7 @@ void CExpansionController::OnTick(CMobBase* base, float dt)
         float best = std::pow(mob->GetFinalStats()->horizon, 2.f);
         mob->GameWorld()->GetSpatialGrid().ForEachInRange(mob->Pos(), std::sqrt(best), [&](CEntity* e) {
             auto* candidate = dynamic_cast<CMobBase*>(e);
+            if (!mob->SharesPlane(*e)) return;
             if (!candidate || candidate->IsDead() || candidate->IsMarkedForDes() || candidate->GetMobType() != EMobType::Garbage || candidate->GetRarity() != mob->GetRarity()) return;
             if (auto* garbage = dynamic_cast<CExpansionMob*>(candidate); garbage && garbage->Home() && garbage->Home() != mob) return;
             const float distance = DistanceSq(mob->Pos(), candidate->Pos());

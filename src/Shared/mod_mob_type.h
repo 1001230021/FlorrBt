@@ -29,6 +29,7 @@ enum class EModMobType : int
     DesertCentipedeBody = 98,
     HelCentipedeBody = 99,
     LeechBody = 100,
+    PallidAggregate = 101,
 
 };
 
@@ -39,7 +40,7 @@ struct SModMobTypeName
 };
 
 // 名称使用 snake_case，可由控制台和区域工具直接匹配。
-inline constexpr std::array<SModMobTypeName, 12> mod_mob_type_names = { {
+inline constexpr std::array<SModMobTypeName, 13> mod_mob_type_names = { {
     { static_cast<int>(EModMobType::EouWorker), "eou_worker" },
     { static_cast<int>(EModMobType::EouFood), "eou_food" },
     { static_cast<int>(EModMobType::EouCell), "eou_cell" },
@@ -52,6 +53,7 @@ inline constexpr std::array<SModMobTypeName, 12> mod_mob_type_names = { {
     { static_cast<int>(EModMobType::DesertCentipedeBody), "desert_centipede_body" },
     { static_cast<int>(EModMobType::HelCentipedeBody), "hel_centipede_body" },
     { static_cast<int>(EModMobType::LeechBody), "leech_body" },
+    { static_cast<int>(EModMobType::PallidAggregate), "pallid_aggregate" },
 
 } };
 

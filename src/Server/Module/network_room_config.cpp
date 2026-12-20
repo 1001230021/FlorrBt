@@ -77,6 +77,17 @@ bool INetworkModule::QueueRoomConfigState(CPlayer& player)
     ServerMessage message;
     message.type = static_cast<ServerMessage::Type>(0x24);
     message.service_payload = route.provider->BuildStateJson(player);
+    if (route.feature_gated && !m_server.Extensions().CanUseFeature(player, "room_config", feature_access::edit))
+    {
+        std::unique_ptr<json_t, decltype(&json_delete)> state(json_loads(message.service_payload.c_str(), 0, nullptr), json_delete);
+        if (!state || !json_is_object(state.get())) return false;
+        json_object_set_new(state.get(), "canEdit", json_false());
+        json_object_set_new(state.get(), "canStart", json_false());
+        char* encoded = json_dumps(state.get(), JSON_COMPACT);
+        if (!encoded) return false;
+        message.service_payload = encoded;
+        std::free(encoded);
+    }
     // canEdit 取决于接收者身份，因此状态消息不做去重。
     return !message.service_payload.empty() && message.service_payload.size() <= max_service_payload_size &&
            QueueMessage(player, message);
@@ -138,15 +149,6 @@ void INetworkModule::HandleRoomConfigRequest(CPlayer& player, const std::string&
         QueueRoomConfigResult(player, "", failed);
         return;
     }
-    // 世界规则可以把入口降级为只读；此时不再进入控制器。
-    if (route.feature_gated && !m_server.Extensions().CanUseFeature(player, "room_config", feature_access::edit))
-    {
-        SConfigApplyResult failed;
-        failed.errors.push_back({"room", SConfigErrorCode::Permission, "room config is read-only"});
-        reply("", failed);
-        return;
-    }
-
     json_error_t error{};
     std::unique_ptr<json_t, decltype(&json_delete)> root(json_loadb(payload.data(), payload.size(), 0, &error), json_delete);
     if (!root || !json_is_object(root.get()) || json_integer_value(json_object_get(root.get(), "v")) != 1)
@@ -157,6 +159,22 @@ void INetworkModule::HandleRoomConfigRequest(CPlayer& player, const std::string&
         return;
     }
     const std::string request_id = ReadString(root.get(), "requestId");
+    if (ReadString(root.get(), "action") == "query")
+    {
+        // 只读玩家也能主动获取配置；打开面板不依赖欢迎包的发送时机。
+        if (route.feature_gated && !m_server.Extensions().CanUseFeature(player, "room_config", feature_access::view))
+            return;
+        QueueRoomConfigSchema(player, true);
+        QueueRoomConfigState(player);
+        return;
+    }
+    if (route.feature_gated && !m_server.Extensions().CanUseFeature(player, "room_config", feature_access::edit))
+    {
+        SConfigApplyResult failed;
+        failed.errors.push_back({"room", SConfigErrorCode::Permission, "room config is read-only"});
+        reply(request_id, failed);
+        return;
+    }
     const json_t* changes = json_object_get(root.get(), "changes");
     if (!json_is_array(changes) || json_array_size(changes) == 0 || json_array_size(changes) > room_config_max_changes)
     {
@@ -207,6 +225,20 @@ void INetworkModule::HandleRoomConfigRequest(CPlayer& player, const std::string&
         return;
     }
 
+    if (const json_t* expected = json_object_get(root.get(), "expectedRevision"))
+    {
+        const std::string state = route.provider->BuildStateJson(player);
+        std::unique_ptr<json_t, decltype(&json_delete)> current(json_loads(state.c_str(), 0, nullptr), json_delete);
+        const json_t* revision = current ? json_object_get(current.get(), "revision") : nullptr;
+        if (!json_is_integer(expected) || !json_is_integer(revision) ||
+            json_integer_value(expected) != json_integer_value(revision))
+        {
+            SConfigApplyResult failed;
+            failed.errors.push_back({"room", SConfigErrorCode::StaleRevision, "配置已更新，请检查最新数值后重新应用"});
+            reply(request_id, failed);
+            return;
+        }
+    }
     const SConfigApplyResult result = route.provider->Apply(player, parsed);
     if (result.ok) m_room_config_cached[player.GetId()].valid = false;
     if (!request_id.empty())

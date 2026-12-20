@@ -1,15 +1,11 @@
+import { transitionPanel } from "./panel_motion.js";
 // 节点淡出后再隐藏，重复调用可安全逆转过渡，避免快速开关与延迟清理竞争。
 
 const activeVisibilityMotions = new WeakMap();
 const activeMotionPhases = new WeakMap();
 
-function prefersReducedMotion() {
-  return !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-}
-
 function normalizedDuration(value, fallback = 220) {
   const number = Number(value);
-  if (prefersReducedMotion()) return 0;
   return Number.isFinite(number) ? Math.max(0, number) : fallback;
 }
 
@@ -88,6 +84,15 @@ export function setAnimatedVisibility(
   );
   element.classList.add("ui-motion-target");
   applyMotionPhaseVars(element, milliseconds, targetVisible);
+  if (element.dataset?.uiMotion) {
+    transitionPanel(element, targetVisible, () => {
+      element.classList.remove(hiddenClass, "ui-motion-entering", "ui-motion-exiting");
+      element.setAttribute("aria-hidden", String(!targetVisible));
+    }, { enterDuration: milliseconds, exitDuration: milliseconds, onFinish: () => {
+      if (motion.targetVisible === false) element.classList.add(hiddenClass);
+    } });
+    return true;
+  }
   element.setAttribute("aria-hidden", targetVisible ? "false" : "true");
 
   if (targetVisible) {

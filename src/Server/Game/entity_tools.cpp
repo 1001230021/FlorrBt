@@ -2,7 +2,6 @@
 #include "controllers/melee_controller.h"
 #include "entities/mob.h"
 #include "entities/projectile.h"
-#include "gameworld.h"
 #include "player.h"
 #include <unordered_set>
 

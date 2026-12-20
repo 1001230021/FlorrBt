@@ -34,8 +34,8 @@
 | Pharaoh Crown | 每秒召唤比王冠低 3 级的濒死绷带甲虫，最低 Common |
 | Pharaoh Beetle | 濒死锁血时间与同品质绷带甲虫一致 |
 | Nazar Beetle | 三次充能；按同品质邪眼护符充能；触发后 98% 减伤期间不消耗其他充能 |
-| Nazar 减伤时间 | Super 0.5 秒、Eternal 1 秒、Unique 1 秒、Primordial 3 秒；其他品质，包括 Exotic，不启用 |
-| Exotic | 开放全部品质技能资格；基础属性倍率保持原值；Nazar 减伤是明确例外 |
+| Nazar 减伤时间 | Super 0.5 秒、Eternal 1 秒、Unique 1 秒、Primordial 3 秒；其他品质，包括 Expensive，不启用 |
+| Expensive（扩展／擴展） | 开放全部品质技能资格；基础属性倍率保持原值；Nazar 减伤是明确例外 |
 | Tomb | 10% 召唤同品质绷带甲虫；服务端不保留尸体。按用户追加意见沿用客户端现有短暂消失效果，不增加专用留影协议 |
 
 ## 素材与动画

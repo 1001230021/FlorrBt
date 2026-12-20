@@ -1,7 +1,7 @@
 import { state } from "./app_context.js";
 import { normalizeRenderScaleMode } from "./client_settings.js";
 import { t } from "./i18n.js";
-import { minRenderScale, maxAutoDpr, resizeCanvas, resolveRenderScale } from "./viewport.js";
+import { minRenderScale, maxAutoDpr, resizeCanvas, resolveRenderScale, limitRenderScale } from "./viewport.js";
 
 // 根据完整帧与后台准备开销自动调整分辨率，持续超时降低、持续空闲恢复。
 // 预算约为观测刷新间隔的四分之三。
@@ -95,7 +95,7 @@ export function updateAdaptiveRenderScale(paused = false, now = performance.now(
   const refreshMs = 1000 / Math.max(30, observedPeakFps || 60);
   const budgetMs = Math.min(12, Math.max(4.5, refreshMs * 0.75));
   const current = resolveRenderScale();
-  const autoMax = maxAutoDpr();
+  const autoMax = Math.min(maxAutoDpr(), limitRenderScale(maxAutoDpr(), state.canvasWidth || 1, state.canvasHeight || 1));
   const busy = !!(state.mapLoadPromise || state.map?.chunkBuildQueue?.length ||
     state.map?.chunkBuilding || isPreparationBusy?.() ||
     Math.abs((state.renderViewZoomPercent ?? state.viewZoomPercent) - state.viewZoomPercent) > 0.01);

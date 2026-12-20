@@ -51,19 +51,20 @@ export function buildTalentLayout(nodes) {
   const total = weights.reduce((a, b) => a + b, 0);
   const positions = new Map();
   const edges = [];
-  function place(node, depth, start, span) {
+  let outerRadius = 0;
+  function place(node, depth, start, span, parentRadius = 0) {
     if (positions.has(node.key)) return;
-    const angle = start + span / 2;
-    const bend = Math.sin(depth * 0.85) * Math.min(0.12, span * 0.16);
-    let radius = 108 * depth;
-    let position = { x: Math.cos(angle + bend) * radius, y: Math.sin(angle + bend) * radius };
-    // 拥挤分叉沿自身支路外移，保持真实前置关系。
-    for (let attempt = 0; attempt < 80; attempt++) {
-      const crowded = [...positions.values()].some(other => Math.hypot(position.x - other.x, position.y - other.y) < 84);
-      if (!crowded) break;
-      radius += 24;
-      position = { x: Math.cos(angle + bend) * radius, y: Math.sin(angle + bend) * radius };
+    // Stagger ranks within their sector, moving tight forks out for clearance.
+    let radius = depth === 1 ? 152 : parentRadius + 60;
+    let position;
+    for (;;) {
+      const offset = depth === 1 ? 0 : Math.min(31 / radius, span * .28) * (depth % 2 ? 1 : -1);
+      const angle = start + span / 2 + offset;
+      position = { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
+      if (![...positions.values()].some(p => Math.hypot(position.x-p.x, position.y-p.y) < 84)) break;
+      radius += 6;
     }
+    outerRadius = Math.max(outerRadius, radius);
     positions.set(node.key, position);
     edges.push({ from: byKey.has(node.base) ? node.base : null, to: node.key });
     const kids = children.get(node.key) || [];
@@ -71,7 +72,7 @@ export function buildTalentLayout(nodes) {
     let cursor = start;
     for (const kid of kids) {
       const part = span * weight(kid) / sum;
-      place(kid, depth + 1, cursor, part);
+      place(kid, depth + 1, cursor, part, radius);
       cursor += part;
     }
   }
@@ -82,11 +83,19 @@ export function buildTalentLayout(nodes) {
     place(node, 1, start, span);
     start += span;
   });
-  return { positions, edges, roots };
+  return { positions, edges, roots, outerRadius };
 }
 
-export function zoomTalentView(view, point, nextScale) {
-  const scale = Math.max(0.35, Math.min(1.65, nextScale));
-  const ratio = scale / view.scale;
-  return { x: point.x - (point.x - view.x) * ratio, y: point.y - (point.y - view.y) * ratio, scale };
+// Every orbit must intersect the inset viewport. In landscape the outer
+// ranks can be reached diagonally. Reserve room for the root and cost labels.
+export function fitTalentView(width, height, outerRadius) {
+  let lo = 0, hi = Math.min(1.15, width / 100, height / 108);
+  for (let i = 0; i < 16; i++) {
+    const scale = (lo + hi) / 2;
+    const dx = Math.max(0, width * .44 - 48 * scale);
+    const dy = height - 102 * scale;
+    if (outerRadius * scale <= Math.hypot(dx, dy)) lo = scale;
+    else hi = scale;
+  }
+  return { x: width / 2, y: height - 48 * lo, scale: lo };
 }

@@ -545,7 +545,7 @@
  "tilesets":[
         {
          "firstgid":1,
-         "source":"C:\/Users\/Administrator\/Desktop\/florrpack\/florr.io map_shipwreck\/tiles\/tileset.tsj"
+         "source":"..\/tiles\/tileset.tsj"
         }],
  "tilewidth":512,
  "type":"map",
